@@ -23,4 +23,9 @@
     <Compile Include="..\scene-reload\ReloadOutcome.cs" Link="App\ReloadOutcome.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="../../src/PlanetaryExpeditions/shaders/*.vert;../../src/PlanetaryExpeditions/shaders/*.frag"
+          LinkBase="shaders" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="../../src/PlanetaryExpeditions/shaders/TerrainShaderContract.targets" />
 </Project>

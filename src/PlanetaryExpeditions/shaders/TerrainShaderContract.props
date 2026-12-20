@@ -1,0 +1,18 @@
+<Project>
+  <!-- Edit this file, not the generated C# and GLSL in obj. -->
+  <ItemGroup>
+    <!-- The vertex-buffer inputs and vertex-to-fragment outputs use the same numbered slots. -->
+    <TerrainVertexSlot Include="Position" ShaderName="POSITION" Number="0" />
+    <TerrainVertexSlot Include="Normal" ShaderName="NORMAL" Number="1" />
+    <TerrainVertexSlot Include="Color" ShaderName="COLOR" Number="2" />
+    <TerrainResourceSlot Include="ShadowSet" ShaderName="SHADOW_MAP_SET" Number="0" />
+    <TerrainResourceSlot Include="ShadowBinding" ShaderName="SHADOW_MAP_BINDING" Number="0" />
+
+    <!-- Byte positions in the small block Vulkan sends to the shaders. -->
+    <TerrainPushField Include="ViewProjection" Kind="Matrix4" Offset="0" />
+    <TerrainPushField Include="LightX" Kind="Float4" Offset="64" />
+    <TerrainPushField Include="LightY" Kind="Float4" Offset="80" />
+    <TerrainPushField Include="LightDepth" Kind="Float4" Offset="96" />
+    <TerrainPushField Include="Viewport" Kind="Float2" Offset="112" />
+  </ItemGroup>
+</Project>

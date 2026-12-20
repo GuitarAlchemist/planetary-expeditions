@@ -31,4 +31,5 @@
     <None Include="..\..\LICENSES\**\*.txt" LinkBase="LICENSES" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <Import Project="shaders/TerrainShaderContract.targets" />
 </Project>

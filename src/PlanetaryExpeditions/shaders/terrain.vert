@@ -1,6 +1,5 @@
 #version 450
-#include "push.glsl"
-#include "terrain-interface.glsl"
+#include "terrain-contract.glsl"
 layout(location = ATTR_POSITION) in vec3 inPos;
 layout(location = ATTR_NORMAL) in vec3 inNormal;
 layout(location = ATTR_COLOR) in vec3 inColor;
@@ -16,11 +15,11 @@ void main()
     bool isLabel = dot(inNormal, inNormal) == 0.0;
     if (isLabel)
     {
-        gl_Position = vec4(inPos.xy / pc.viewport * 2.0 - 1.0, 0.0, 1.0);
+        gl_Position = vec4(inPos.xy / pc.Viewport * 2.0 - 1.0, 0.0, 1.0);
     }
     else
     {
-        gl_Position = pc.viewProj * vec4(inPos, 1.0);
+        gl_Position = pc.ViewProjection * vec4(inPos, 1.0);
     }
 
     outPos = inPos;

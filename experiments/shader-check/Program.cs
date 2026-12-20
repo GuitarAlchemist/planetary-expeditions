@@ -4,7 +4,7 @@
 using Brutal.ShaderCApi;
 using PlanetaryExpeditions;
 
-var folder = Path.GetFullPath(args.Length > 0 ? args[0] : "src/PlanetaryExpeditions/shaders");
+var folder = Path.GetFullPath(args.Length > 0 ? args[0] : ShaderSources.Folder);
 
 var shaders = ShaderSources.LoadTerrain(folder);
 foreach (var (name, spirv) in new[] { ("terrain.vert", shaders.Vertex), ("terrain.frag", shaders.Fragment), ("shadow.vert", shaders.Shadow) })
@@ -36,15 +36,15 @@ try
 
     Refused("a syntax error in terrain.frag", "terrain.frag", "float sky = 0.5 + 0.5 * n.y;", "float sky = 0.5 + ;", ShaderKind.FragmentShader);
     Refused("an unknown name in terrain.vert", "terrain.vert", "outColor = inColor;", "outColor = inColour;", ShaderKind.VertexShader);
-    Refused("a broken shared declaration, named in the included file", "push.glsl", "vec2 viewport;", "vec2 viewport; vex2 typo;", ShaderKind.FragmentShader, compiled: "terrain.frag");
+    Refused("a broken shared declaration, named in the included file", "terrain-contract.glsl", "vec2 Viewport;", "vec2 Viewport; vex2 typo;", ShaderKind.FragmentShader, compiled: "terrain.frag");
 
     RejectsDrift("terrain.frag", "location = VARYING_POSITION", "location = 4", "terrain.frag", s => s.TerrainFragment(), "Input inPos");
-    RejectsDrift("terrain-interface.glsl", "#define SHADOW_MAP_BINDING 0", "#define SHADOW_MAP_BINDING 1", "terrain.frag", s => s.TerrainFragment(), "shadowMap set/binding");
-    RejectsDrift("push.glsl", "vec2 viewport;", "layout(offset = 120) vec2 viewport;", "terrain.frag", s => s.PushLayout(), "Push member 2 byte offset");
+    RejectsDrift("terrain-contract.glsl", "#define SHADOW_MAP_BINDING 0", "#define SHADOW_MAP_BINDING 1", "terrain.frag", s => s.TerrainFragment(), "shadowMap set/binding");
+    RejectsDrift("terrain-contract.glsl", "layout(offset = 112) vec2 Viewport;", "layout(offset = 120) vec2 Viewport;", "terrain.frag", s => s.PushLayout(), "Push member 4 byte offset");
 
-    File.Delete(Path.Combine(copy.FullName, "push.glsl"));
+    File.Delete(Path.Combine(copy.FullName, "terrain-contract.glsl"));
     var missing = Error(() => ShaderSources.Compile(Path.Combine(copy.FullName, "shadow.vert"), ShaderKind.VertexShader));
-    Check("a missing include is refused", missing?.Contains("push.glsl", StringComparison.Ordinal) == true, missing?.Split('\n')[0] ?? "accepted");
+    Check("a missing include is refused", missing?.Contains("terrain-contract.glsl", StringComparison.Ordinal) == true, missing?.Split('\n')[0] ?? "accepted");
     var absent = Error(() => ShaderSources.LoadTerrain(Path.Combine(copy.FullName, "nowhere")));
     Check("a missing file is refused with its path", absent?.Contains("terrain.vert", StringComparison.Ordinal) == true, absent ?? "accepted");
 }

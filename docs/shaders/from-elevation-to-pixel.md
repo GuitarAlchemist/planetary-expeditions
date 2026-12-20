@@ -53,31 +53,31 @@ Before each frame, C# builds two matrices:
 ## 5. The push block, C# and GLSL side by side
 
 `DrawFrame` packs the view-projection matrix, the three light vectors and the viewport into a `TerrainPush` value and sends it with `PushConstants`. Every
-shader reads it through `push.glsl`. The two sides must agree byte for byte. The shader-check test compares the compiled SPIR-V offsets and strides with the live C# type:
+shader reads it through the generated `terrain-contract.glsl`. The two sides must agree byte for byte. The shader-check test compares the compiled SPIR-V offsets and strides with the live C# type:
 
-| Bytes | C# `TerrainPush` (`TerrainPush.cs`) | GLSL (`push.glsl`) |
+| Bytes | C# `TerrainPush` (`TerrainShaderContract.g.cs`) | GLSL (the generated `terrain-contract.glsl`) |
 |---|---|---|
-| 0 to 63 | `Matrix4x4 ViewProjection` | `mat4 viewProj` |
-| 64 to 79 | `Vector4 LightX` | `vec4 light[0]` |
-| 80 to 95 | `Vector4 LightY` | `vec4 light[1]` |
-| 96 to 111 | `Vector4 LightDepth` | `vec4 light[2]` |
-| 112 to 119 | `Vector2 Viewport` | `vec2 viewport` |
+| 0 to 63 | `Matrix4x4 ViewProjection` | `mat4 ViewProjection` |
+| 64 to 79 | `Vector4 LightX` | `vec4 LightX` |
+| 80 to 95 | `Vector4 LightY` | `vec4 LightY` |
+| 96 to 111 | `Vector4 LightDepth` | `vec4 LightDepth` |
+| 112 to 119 | `Vector2 Viewport` | `vec2 Viewport` |
 
 Two things are easy to miss:
 
 - **No transpose.** `System.Numerics` multiplies a row vector by a matrix and stores the matrix row by row. GLSL
   stores a `mat4` column by column and multiplies the matrix by a column vector. Reading one as the other is a
-  transpose, so `pc.viewProj * p` in GLSL gives the same result as `p * ViewProjection` in C#.
-- **`light` is the sun matrix by columns.** `LightX` is the first column of `SunView`, so `dot(pc.light[0], p)` is the
-  point's x as the sun sees it, `light[1]` gives y and `light[2]` gives depth.
+  transpose, so `pc.ViewProjection * p` in GLSL gives the same result as `p * ViewProjection` in C#.
+- **The light vectors are columns of the sun matrix.** `LightX` is the first column of `SunView`, so `dot(pc.LightX, p)` is the
+  point's x as the sun sees it, `LightY` gives y and `LightDepth` gives depth.
 
-If you add a field, add it at the end on both sides, and mind the [alignment rules](https://registry.khronos.org/vulkan/specs/latest/html/vkspec.html#interfaces-resources-layout):
+Add a field in [TerrainShaderContract.props](../../src/PlanetaryExpeditions/shaders/TerrainShaderContract.props) and mind the [alignment rules](https://registry.khronos.org/vulkan/specs/latest/html/vkspec.html#interfaces-resources-layout):
 GLSL starts a `vec3` on a 16-byte boundary, while C# packs `Vector3` fields 12 bytes apart.
 
 ## 6. The shadow pass: `shadow.vert`
 
 The first render pass draws every triangle into a 2048 x 2048 depth image, the shadow map, as seen from the sun.
-`shadow.vert` computes `(dot(light[0], p), dot(light[1], p), dot(light[2], p))` for each corner. There is no fragment
+`shadow.vert` computes `(dot(LightX, p), dot(LightY, p), dot(LightDepth, p))` for each corner. There is no fragment
 shader: the GPU keeps, for each texel, the depth of the surface nearest to the sun. A small depth bias keeps lit
 ground from shadowing itself. Label corners are sent outside the map.
 
@@ -86,7 +86,7 @@ F4 skips this pass. The map then stays at its cleared depth, and everything coun
 ## 7. The camera pass: `terrain.vert`
 
 The second pass draws the same triangles into the window. For each corner, `terrain.vert` sets
-`gl_Position = pc.viewProj * vec4(inPos, 1.0)` and passes the normal, colour and position on, at outputs 0, 1 and 2.
+`gl_Position = pc.ViewProjection * vec4(inPos, 1.0)` and passes the normal, colour and position on, at outputs 0, 1 and 2.
 Label corners are placed in pixels instead.
 
 The GPU then fills each triangle with pixels and blends the three corners' outputs across it. Each pixel gets its own
@@ -97,7 +97,7 @@ normal, colour and position at `terrain.frag`'s inputs 0, 1 and 2.
 1. A label pixel (zero normal) takes its colour as it is.
 2. `sunlight()` finds the pixel in the shadow map and compares depths at 3 x 3 nearby texels: 1 is fully lit, 0 is
    fully in shadow. Outside the map, the answer is lit.
-3. `toSun` is the direction to the sun, taken from `light[2]`: depth grows away from the sun, so the sun is the
+3. `toSun` is the direction to the sun, taken from `LightDepth`: depth grows away from the sun, so the sun is the
    other way.
 4. `sun = max(dot(n, toSun), 0) * sunlight()`: ground facing the sun gets more, ground facing away gets none.
 5. `sky = 0.5 + 0.5 * n.y`: a little light from above, more for ground that faces up.
@@ -165,7 +165,7 @@ is ignored by Git, so nothing from the exercise gets committed.
   `terrain.frag` with `float sky = 0.5 + ;`. The compiler refuses it with `terrain.frag:33: error: ... syntax error`,
   and the check passes only if it names that file and line. The app would stop at start with the same message.
 - **Not caught: valid GLSL that draws the wrong thing.** Remove the minus sign in
-  `vec3 toSun = -normalize(pc.light[2].xyz);`. The file still compiles and shader-check still passes. But `toSun` now
+  `vec3 toSun = -normalize(pc.LightDepth.xyz);`. The file still compiles and shader-check still passes. But `toSun` now
   points away from the sun: on nearly level ground, `dot(n, toSun)` is below 0, so `sun`
   becomes 0 almost everywhere. The ground should drop to about 0.15 of its colour, as if all of it were in shadow. This prediction was checked in the replay below.
 

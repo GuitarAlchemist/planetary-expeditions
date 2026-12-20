@@ -1,0 +1,131 @@
+<Project>
+  <Import Project="TerrainShaderContract.props" />
+
+  <UsingTask TaskName="WriteTerrainShaderContract" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <VertexSlots ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <ResourceSlots ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Fields ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <OutputDirectory ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.Globalization" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        Func<string, bool> identifier = name => Regex.IsMatch(name, @"\A[A-Za-z_][A-Za-z0-9_]*\z");
+        Func<string, int> number = value =>
+        {
+            int result;
+            return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out result) ? result : -1;
+        };
+        Action<string, string> write = (name, contents) =>
+        {
+            var path = Path.Combine(OutputDirectory, name);
+            contents = "// Generated from TerrainShaderContract.props. Do not edit.\n" + contents.Replace("\r\n", "\n");
+            if (!File.Exists(path) || File.ReadAllText(path) != contents)
+                File.WriteAllText(path, contents);
+        };
+
+        var cs = new StringBuilder("using System.Numerics;\nusing System.Runtime.InteropServices;\nnamespace PlanetaryExpeditions;\n");
+        var glsl = new StringBuilder();
+        var hlslInputs = new StringBuilder("struct TerrainVertexInput\n{\n");
+        var hlslVaryings = new StringBuilder("struct TerrainVaryings\n{\n    float4 ClipPosition : SV_Position;\n");
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var macros = new HashSet<string>(StringComparer.Ordinal);
+        var usedVertexSlots = new HashSet<int>();
+        cs.AppendLine("internal static partial class VertexLayout").AppendLine("{");
+        foreach (var item in VertexSlots)
+        {
+            var name = item.ItemSpec;
+            var macro = item.GetMetadata("ShaderName");
+            var slot = number(item.GetMetadata("Number"));
+            if (!identifier(name) || !identifier(macro) || !names.Add(name)
+                || !macros.Add("ATTR_" + macro) || !macros.Add("VARYING_" + macro)
+                || slot < 0 || !usedVertexSlots.Add(slot))
+            {
+                Log.LogError($"TerrainShaderContract.props: invalid or duplicate vertex slot '{name}'.");
+                return false;
+            }
+            cs.AppendLine($"    public const int {name}Location = {slot};");
+            glsl.AppendLine($"#define ATTR_{macro} {slot}").AppendLine($"#define VARYING_{macro} {slot}");
+            hlslInputs.AppendLine($"    [[vk::location(ATTR_{macro})]] float3 {name} : TEXCOORD{slot};");
+            hlslVaryings.AppendLine($"    [[vk::location(VARYING_{macro})]] float3 {name} : TEXCOORD{slot};");
+        }
+        cs.AppendLine("}").AppendLine("internal static class TerrainShaderBindings").AppendLine("{");
+        names.Clear();
+        foreach (var item in ResourceSlots)
+        {
+            var name = item.ItemSpec;
+            var macro = item.GetMetadata("ShaderName");
+            var slot = number(item.GetMetadata("Number"));
+            if (!identifier(name) || !identifier(macro) || !names.Add(name) || !macros.Add(macro)
+                || slot < 0 || (name == "ShadowSet" && slot != 0))
+            {
+                Log.LogError($"TerrainShaderContract.props: invalid resource slot '{name}'. The single shadow set must be 0.");
+                return false;
+            }
+            cs.AppendLine($"    public const int {name} = {slot};");
+            glsl.AppendLine($"#define {macro} {slot}");
+        }
+        var hlsl = new StringBuilder("#ifndef JEZERO_TERRAIN_CONTRACT\n#define JEZERO_TERRAIN_CONTRACT\n");
+        hlsl.Append(glsl).Append(hlslInputs).AppendLine("};").Append(hlslVaryings).AppendLine("};");
+
+        cs.AppendLine("}").AppendLine("[StructLayout(LayoutKind.Explicit)]")
+            .AppendLine("internal readonly partial struct TerrainPush").AppendLine("{");
+        glsl.AppendLine("layout(push_constant, std430, column_major) uniform Push").AppendLine("{");
+        hlsl.AppendLine("struct TerrainPush").AppendLine("{");
+        names.Clear();
+        var end = 0;
+        foreach (var item in Fields)
+        {
+            var name = item.ItemSpec;
+            var kind = item.GetMetadata("Kind");
+            var offset = number(item.GetMetadata("Offset"));
+            string csType, glslType, hlslType;
+            int size, alignment;
+            switch (kind)
+            {
+                // DXC writes HLSL row_major as SPIR-V ColMajor. Match the GLSL storage.
+                case "Matrix4": csType = "Matrix4x4"; glslType = "mat4"; hlslType = "row_major float4x4"; size = 64; alignment = 16; break;
+                case "Float4": csType = "Vector4"; glslType = "vec4"; hlslType = "float4"; size = 16; alignment = 16; break;
+                case "Float2": csType = "Vector2"; glslType = "vec2"; hlslType = "float2"; size = 8; alignment = 8; break;
+                default:
+                    Log.LogError($"TerrainShaderContract.props: unsupported push field kind '{kind}' on '{name}'.");
+                    return false;
+            }
+            // Keep this block within Vulkan's minimum guaranteed 128-byte push range.
+            if (!identifier(name) || !names.Add(name) || offset < end || offset % alignment != 0 || offset > 128 - size)
+            {
+                Log.LogError($"TerrainShaderContract.props: invalid offset '{offset}' on '{name}'; fields must be ordered, aligned, non-overlapping and fit in 128 bytes.");
+                return false;
+            }
+            cs.AppendLine($"    [FieldOffset({offset})] public readonly {csType} {name};");
+            glsl.AppendLine($"    layout(offset = {offset}) {glslType} {name};");
+            hlsl.AppendLine($"    [[vk::offset({offset})]] {hlslType} {name};");
+            end = offset + size;
+        }
+        Directory.CreateDirectory(OutputDirectory);
+        write("TerrainShaderContract.g.cs", cs.AppendLine("}").ToString());
+        write("terrain-contract.glsl", glsl.AppendLine("} pc;").ToString());
+        write("terrain-contract.hlsli", hlsl.AppendLine("};").AppendLine("[[vk::push_constant]] TerrainPush pc;")
+            .AppendLine("#endif").ToString());
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="GenerateTerrainShaderContract" BeforeTargets="AssignTargetPaths;CoreCompile">
+    <WriteTerrainShaderContract VertexSlots="@(TerrainVertexSlot)" ResourceSlots="@(TerrainResourceSlot)"
+                                Fields="@(TerrainPushField)" OutputDirectory="$(IntermediateOutputPath)" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)TerrainShaderContract.g.cs" />
+      <None Include="$(IntermediateOutputPath)terrain-contract.glsl" TargetPath="shaders/terrain-contract.glsl"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <FileWrites Include="$(IntermediateOutputPath)TerrainShaderContract.g.cs;$(IntermediateOutputPath)terrain-contract.glsl;$(IntermediateOutputPath)terrain-contract.hlsli" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -28,4 +28,17 @@ need them.
 
 No new dependency or test framework is needed for this; a few lines in the patch description are enough.
 
+## Record what the checks do not prove
+
+Use **not verified**, not **pass**, when there is no reliable check. Record the exact claim and risk, the best
+temporary evidence (or why there is none), and what will close the gap. Review an open gap before merging a
+change that relies on it, and as soon as the missing tool or evidence is available. Block the change if the
+unverified claim is necessary for it to work safely or correctly. Do not add a permanent bypass.
+
+| Not verified | Risk and temporary evidence | Reopen / close |
+|---|---|---|
+| HLSL compatibility with the terrain pipeline | The build generates the HLSL declarations, but the installed Windows SDK DXC cannot emit SPIR-V. The renderer still uses GLSL; successful GLSL checks do not count as HLSL evidence. | Before a shader uses this HLSL header, use a SPIR-V-enabled DXC, compare emitted locations, offsets and matrix storage to the C# contract, and compare a fixed GPU capture. |
+| Every texture, shadow and camera result | Shader layout checks cannot tell whether the image is correct. The fixed-camera east/west terrain-shadow replay is a sample, not coverage of all views and lighting. | For rendering changes, choose a relevant fixed view plus a negative comparison. Promote a reproducible mismatch into a regression check. |
+
+
 See [the Jezero milestone](first-milestone.md) for the checks and their limits. These GPU checks run locally when relevant; documentation-only changes do not need a Vulkan run. No push hook is required yet.

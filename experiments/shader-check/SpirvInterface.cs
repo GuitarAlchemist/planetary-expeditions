@@ -51,20 +51,20 @@ internal sealed class SpirvInterface(byte[] binary)
     {
         var (_, block) = Variable("pc", Storage.PushConstant);
         var members = Type(Op.TypeStruct, block);
-        Need(members.Length == 4, "Push must contain a matrix, light array and viewport");
+        var names = new[] { nameof(TerrainPush.ViewProjection), nameof(TerrainPush.LightX),
+            nameof(TerrainPush.LightY), nameof(TerrainPush.LightDepth), nameof(TerrainPush.Viewport) };
+        Need(members.Length == names.Length + 1, "Push field count");
+        for (uint member = 0; member < names.Length; member++)
+            Need(Member(block, member, Decoration.Offset).Single() == Offset(names[member]),
+                $"Push member {member} byte offset ({names[member]})");
+
         var matrix = Type(Op.TypeMatrix, members[1]);
-        var light = Type(Op.TypeArray, members[2]);
-        var offsets = new[] { Offset(nameof(TerrainPush.ViewProjection)), Offset(nameof(TerrainPush.LightX)), Offset(nameof(TerrainPush.Viewport)) };
-        for (uint member = 0; member < offsets.Length; member++)
-            Need(Member(block, member, Decoration.Offset).Single() == offsets[member], $"Push member {member} byte offset");
         Need(matrix[2] == 4 && FloatVector(matrix[1], 4)
             && Member(block, 0, Decoration.ColMajor).Length == 0
             && Member(block, 0, Decoration.MatrixStride).Single() == 16, "Push camera matrix layout");
-        var stride = DecorationValue(members[2], Decoration.ArrayStride);
-        Need(FloatVector(light[1], 4) && Find(Op.Constant, x => x[1] == light[2])[2] == 3
-            && stride == 16 && offsets[1] + stride == Offset(nameof(TerrainPush.LightY))
-            && offsets[1] + 2 * stride == Offset(nameof(TerrainPush.LightDepth)), "Push light array layout");
-        Need(FloatVector(members[3], 2) && offsets[2] + 8 == Marshal.SizeOf<TerrainPush>(), "Push viewport and total byte size");
+        Need(members[2..5].All(id => FloatVector(id, 4)), "Push light vector layout");
+        Need(FloatVector(members[5], 2) && Offset(names[4]) + 8 == Marshal.SizeOf<TerrainPush>(),
+            "Push viewport and total byte size");
     }
 
     private static uint Offset(string field) => (uint)Marshal.OffsetOf<TerrainPush>(field);
