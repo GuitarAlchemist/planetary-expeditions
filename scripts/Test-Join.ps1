@@ -1,7 +1,7 @@
 # Walks from the landing site across the join with the southern tile and back, in the app's real window. Three more
 # windows do the same walk with a southern tile that is missing, altered, or has a strip without data.
-# Build the app and import both tiles first; Go checks the result. Four windows show for about a minute. Keys are posted
-# to those windows only.
+# Build the app and import both tiles first; Go checks the result. Four windows show for about a minute, or two if one
+# of them has the focus. Keys are posted to those windows only.
 param(
     [string]$App = (Join-Path (Split-Path -Parent $PSScriptRoot) 'src/PlanetaryExpeditions/bin/Debug/net11.0/PlanetaryExpeditions.exe'),
     [string]$Tile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'data/cache/jezero-landing.json'),
@@ -44,11 +44,13 @@ function Read-Shared([string]$Path) {
     $stream = [IO.FileStream]::new($Path, 'Open', 'Read', 'ReadWrite')
     try { [IO.StreamReader]::new($stream).ReadToEnd() } finally { $stream.Dispose() }
 }
-function Wait-Line($Run, [string]$Pattern) {
+function Get-Lines($Run, [string]$Pattern) { @((Read-Shared $Run.Log) -split '\r?\n' | Where-Object { $_ -match "^$Pattern" }) }
+# The last line that starts with the pattern, once there are more than $Seen of them: lines from before do not count.
+function Wait-Line($Run, [string]$Pattern, [int]$Seen = 0) {
     $deadline = (Get-Date).AddSeconds(15)
     while ((Get-Date) -lt $deadline -and -not $Run.Process.HasExited) {
-        $line = (Read-Shared $Run.Log) -split '\r?\n' | Where-Object { $_ -match "^$Pattern" } | Select-Object -Last 1
-        if ($line) { return $line }
+        $lines = @(Get-Lines $Run $Pattern)
+        if ($lines.Count -gt $Seen) { return $lines[-1] }
         Start-Sleep -Milliseconds 50
     }
     throw "$($Run.Name): no '$Pattern'. App output: $(Read-Shared $Run.Log) $(Read-Shared $Run.Errors)"
@@ -73,17 +75,38 @@ function Get-North($Run) {
 $keys = @{ W = 0x57, 0x11; Shift = 0x10, 0x2A; R = 0x52, 0x13; F3 = 0x72, 0x3D; F4 = 0x73, 0x3E }
 function Set-Key($Run, [string]$Key, [bool]$Down) { [WalkWindow]::Key($Run.Window, $keys[$Key][0], $keys[$Key][1], $Down) }
 # Presses a debug key and returns the capture it takes, from where the camera stands.
+# It waits for a new VIEW line: the same view may have been shown before, as F3 twice brings it back.
 function Switch-View($Run, [string]$Key, [string]$Expected) {
+    $seen = @(Get-Lines $Run 'VIEW ').Count
     Set-Key $Run $Key $true; Set-Key $Run $Key $false
-    $line = Wait-Line $Run "VIEW $Expected;"
+    $line = Wait-Line $Run 'VIEW ' $seen
+    Assert ($line -match "^VIEW $Expected;") "$($Run.Name): after $Key, $($line -replace ';.*') instead of VIEW $Expected"
     Assert ($line -match '; camera (?<camera><[^>]+>); capture (?<path>.+\.png)$') "$($Run.Name): $line"
     [pscustomobject]@{ Camera = $Matches.camera; Path = $Matches.path }
 }
-# Holds W in each window until its own condition on the camera's place north holds.
-function Walk-Until([hashtable]$Until, [bool]$Fast, [double]$Seconds) {
+# GLFW drops a posted Shift in the window that has the focus, so if a test window takes it, that one walks at walking
+# pace. The log says which; the walk gives it more time rather than taking the focus back.
+$focusNoted = @{}
+function Note-Focus {
+    $front = [WalkWindow]::Focused()
+    foreach ($run in $runs.Values) {
+        if ($run.Window -eq $front -and -not $focusNoted[$run.Name]) { $focusNoted[$run.Name] = $true; Write-Host "$($run.Name) has the focus: it walks without Shift" }
+    }
+}
+# Holds W in each window until its own condition on the camera's place north holds. Past $Seconds, the walk goes on
+# for up to $Slack more seconds while some window still moves at least a metre every two seconds.
+function Walk-Until([hashtable]$Until, [bool]$Fast, [double]$Seconds, [double]$Slack = 0) {
     $walking = [Collections.ArrayList]@($Until.Keys)
-    $deadline = (Get-Date).AddSeconds($Seconds)
-    while ($walking.Count -gt 0 -and (Get-Date) -lt $deadline) {
+    $deadline = (Get-Date).AddSeconds($Seconds); $end = $deadline.AddSeconds($Slack)
+    $marks = @{}; $nextMark = Get-Date
+    while ($walking.Count -gt 0 -and (Get-Date) -lt $end) {
+        Note-Focus
+        if ((Get-Date) -ge $nextMark) {
+            $norths = @{}; foreach ($name in $walking) { $norths[$name] = Get-North $runs[$name] }
+            $moving = @($walking | Where-Object { $marks.ContainsKey($_) -and [math]::Abs($norths[$_] - $marks[$_]) -gt 1 })
+            if ((Get-Date) -ge $deadline -and $moving.Count -eq 0) { break }
+            $marks = $norths; $nextMark = (Get-Date).AddSeconds(2)
+        }
         foreach ($name in @($walking)) {
             $run = $runs[$name]
             Assert (-not $run.Process.HasExited) "$name stopped: $(Read-Shared $run.Errors)"
@@ -124,7 +147,7 @@ try {
     $frame = (Get-Content -Raw -LiteralPath $Tile | ConvertFrom-Json)
     $edge = $frame.localFrame.firstPixelNorth + ($frame.rows - 1) * $frame.localFrame.northPerRow # the shared row
     $near = @{}; $names | ForEach-Object { $near[$_] = { param($north) $north -lt $edge + 18 } }
-    Assert (-not (Walk-Until $near $true 45)) 'Some window did not get near the join'
+    Assert (-not (Walk-Until $near $true 45 60)) 'Some window did not get near the join'
     $names | ForEach-Object { $near[$_] = { param($north) $north -lt $edge + 8 } }
     Assert (-not (Walk-Until $near $false 10)) 'Some window did not get to the join'
     $before = Save-View $runs.joined
