@@ -12,4 +12,6 @@ pwsh -NoProfile -File ./scripts/Test-Scaffold.ps1
 
 For a fresh copy of the project skeleton, run `pwsh -NoProfile -File ./scripts/New-ExpeditionScaffold.ps1 -Destination <new-directory>`. It refuses to overwrite a differing file.
 
+Read the [contribution guide](CONTRIBUTING.md) for how we work.
+
 See [the first milestone](docs/first-milestone.md) and [the Claude Code kickoff](docs/claude-kickoff.md).
