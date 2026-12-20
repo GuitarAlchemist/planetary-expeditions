@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/Application/">
+    <Project Path="src/PlanetaryExpeditions/PlanetaryExpeditions.csproj" />
+  </Folder>
+  <Folder Name="/Shaders/">
+    <File Path="src/PlanetaryExpeditions/shaders/push.glsl" />
+    <File Path="src/PlanetaryExpeditions/shaders/shadow.vert" />
+    <File Path="src/PlanetaryExpeditions/shaders/terrain.frag" />
+    <File Path="src/PlanetaryExpeditions/shaders/terrain.vert" />
+  </Folder>
+  <Folder Name="/Tools/">
+    <Project Path="tools/TerrainImport/TerrainImport.csproj" />
+  </Folder>
+  <Folder Name="/Experiments/">
+    <Project Path="experiments/scene-reload/SceneReload.csproj" />
+    <Project Path="experiments/shader-check/ShaderCheck.csproj" />
+    <Project Path="experiments/walk-camera/WalkCameraCheck.csproj" />
+  </Folder>
+</Solution>

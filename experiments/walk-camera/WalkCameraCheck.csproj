@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+
+  <!-- The app's own camera and terrain code, which need no window. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\PlanetaryExpeditions\WalkCamera.cs" Link="App\WalkCamera.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\PendingLoad.cs" Link="App\PendingLoad.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Geometry.cs" Link="App\Geometry.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\TerrainTile.cs" Link="App\TerrainTile.cs" />
+    <Compile Include="..\scene-reload\SceneReload.cs" Link="App\SceneReload.cs" />
+    <Compile Include="..\scene-reload\ReloadOutcome.cs" Link="App\ReloadOutcome.cs" />
+  </ItemGroup>
+
+</Project>

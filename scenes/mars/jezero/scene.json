@@ -14,14 +14,21 @@
   "sources": {
     "missionMap": "https://science.nasa.gov/mission/mars-2020-perseverance/location-map/",
     "terrainCandidate": {
+      "catalog": "https://astrogeology.usgs.gov/search/map/mars_2020_terrain_relative_navigation_hirise_dtm_mosaic",
+      "productId": "JEZ_hirise_soc_006_DTM_MOLAtopography_DeltaGeoid_1m_Eqc_latTs0_lon0_blend40",
+      "doi": "10.5066/P9REJ9JN",
+      "download": "https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/mars2020_trn/HiRISE/JEZ_hirise_soc_006_DTM_MOLAtopography_DeltaGeoid_1m_Eqc_latTs0_lon0_blend40.tif",
+      "metersPerPixel": 1,
+      "coverageVerified": true
+    },
+    "rejectedTerrain": {
       "catalog": "https://www.uahirise.org/dtm/ESP_048842_1985",
       "productId": "DTEEC_048842_1985_048908_1985_U01",
-      "metersPerPixel": 1,
-      "coverageVerified": false
+      "reason": "Its western edge, 77.46147725 E, is about 600 m east of the landing reference."
     }
   },
   "reconstruction": {
-    "mesh": "not-built",
+    "mesh": "landing-tile-512px",
     "roverModel": "not-selected",
     "surfaceDetails": "not-built"
   }

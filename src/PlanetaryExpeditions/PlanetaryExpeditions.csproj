@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+  <!-- Window, Vulkan bindings and runtime GLSL compiler. See THIRD_PARTY.md for their terms. -->
+  <ItemGroup>
+    <PackageReference Include="Ahwoo.Brutal.Core" Version="[2026.10.1]" />
+    <PackageReference Include="Ahwoo.Brutal.Glfw" Version="[2026.10.4]" />
+    <PackageReference Include="Ahwoo.Brutal.Vulkan" Version="[2026.10.2]" />
+    <PackageReference Include="Ahwoo.Brutal.Vulkan.Abstractions" Version="[2026.10.2]" />
+    <PackageReference Include="Ahwoo.Brutal.ShaderC" Version="[2026.10.2]" />
+  </ItemGroup>
+
+  <!-- The reload code the console experiment checks, compiled here rather than copied. -->
+  <ItemGroup>
+    <Compile Include="..\..\experiments\scene-reload\SceneReload.cs" Link="SceneReload\SceneReload.cs" />
+    <Compile Include="..\..\experiments\scene-reload\ReloadOutcome.cs" Link="SceneReload\ReloadOutcome.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="shaders\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\scenes\synthetic\*.json" LinkBase="scenes" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\NOTICE.txt;..\..\THIRD_PARTY.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\LICENSES\**\*.txt" LinkBase="LICENSES" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

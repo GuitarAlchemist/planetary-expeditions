@@ -1,0 +1,97 @@
+{
+  "source": "https://mars.nasa.gov/mmgis-maps/M20/Layers/json/M20_waypoints.json",
+  "retrieved": "2026-12-20",
+  "note": "The landing point, then 14 rover waypoints at even steps of elevation rank.",
+  "points": [
+    {
+      "name": "sol 13",
+      "latitudeDeg": 18.44462715,
+      "longitudeDegEast": 77.45088572,
+      "elevationMeters": -2569.91
+    },
+    {
+      "name": "sol 353",
+      "latitudeDeg": 18.43285271,
+      "longitudeDegEast": 77.45211258,
+      "elevationMeters": -2575.001465
+    },
+    {
+      "name": "sol 91",
+      "latitudeDeg": 18.44388017,
+      "longitudeDegEast": 77.45220705,
+      "elevationMeters": -2569.23
+    },
+    {
+      "name": "sol 395",
+      "latitudeDeg": 18.467845,
+      "longitudeDegEast": 77.44869478,
+      "elevationMeters": -2556.352051
+    },
+    {
+      "name": "sol 434",
+      "latitudeDeg": 18.45410468,
+      "longitudeDegEast": 77.40851169,
+      "elevationMeters": -2544.689
+    },
+    {
+      "name": "sol 702",
+      "latitudeDeg": 18.45821443,
+      "longitudeDegEast": 77.40869551,
+      "elevationMeters": -2526.576416
+    },
+    {
+      "name": "sol 721",
+      "latitudeDeg": 18.47444231,
+      "longitudeDegEast": 77.38981627,
+      "elevationMeters": -2459.035156
+    },
+    {
+      "name": "sol 854",
+      "latitudeDeg": 18.48114937,
+      "longitudeDegEast": 77.36494213,
+      "elevationMeters": -2415.904785
+    },
+    {
+      "name": "sol 1000",
+      "latitudeDeg": 18.49539581,
+      "longitudeDegEast": 77.34664678,
+      "elevationMeters": -2398.466064
+    },
+    {
+      "name": "sol 1118",
+      "latitudeDeg": 18.48895955,
+      "longitudeDegEast": 77.32144777,
+      "elevationMeters": -2359.541748
+    },
+    {
+      "name": "sol 1245",
+      "latitudeDeg": 18.4910855,
+      "longitudeDegEast": 77.3006754,
+      "elevationMeters": -2338.079834
+    },
+    {
+      "name": "sol 1320",
+      "latitudeDeg": 18.46784262,
+      "longitudeDegEast": 77.29098021,
+      "elevationMeters": -2031.930908
+    },
+    {
+      "name": "sol 1805",
+      "latitudeDeg": 18.42765815,
+      "longitudeDegEast": 77.22673996,
+      "elevationMeters": -1959.455444
+    },
+    {
+      "name": "sol 1461",
+      "latitudeDeg": 18.46230471,
+      "longitudeDegEast": 77.25773994,
+      "elevationMeters": -1927.044678
+    },
+    {
+      "name": "sol 1429",
+      "latitudeDeg": 18.46021132,
+      "longitudeDegEast": 77.26162411,
+      "elevationMeters": -1860.476074
+    }
+  ]
+}
