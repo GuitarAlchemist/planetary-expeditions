@@ -2,6 +2,26 @@
 
 The plan lists reusable checks. A test cycle runs only the checks affected by a change. Log the tested commit (or identify the uncommitted diff), the fresh build, commands, verdicts, evidence paths, and remaining risks. Mark skipped checks explicitly. Keep generated evidence under `artifacts/`, out of Git.
 
+## The same CPU checks locally and in CI
+
+From the repository root, run `pwsh -NoProfile -File scripts/Test-CI.ps1`. It restores the locked dependencies,
+builds the solution and checks the shader files that the app actually ships. It needs the SDK pinned in
+`global.json`, not a GPU, terrain cache, Rider or a signed-in account. For just the shader check, run
+`dotnet run --project experiments/shader-check`.
+
+The GitHub Actions workflow calls the same script. It caches only downloaded NuGet packages, keyed by the two
+`packages.lock.json` files. It does not cache binaries, generated contracts, captures or terrain. To prove that
+a clean machine can start, the nightly job runs at 08:23 UTC without caches. You can also use `-ColdRestore` locally
+or select `cold_restore` when running the workflow manually. These runs use an empty package folder and skip the
+HTTP cache. A warm run is never evidence that cold restore works.
+
+A green CPU build is not approval to distribute a build or to claim verified GPU rendering. Keep the real Vulkan
+replay separate until there is a suitable GPU runner. Keep terrain local until the runner can fetch and verify the
+same captured data. The workflow builds and tests; it does not publish or deploy anything. It uses one standard Windows runner, with
+a 15-minute limit, and only starts when the event identifies a public repository. There is no larger runner,
+GPU rental, secret or artifact upload.
+
+
 ## Local cycles
 
 Build before testing; stop if the build fails. For the Vulkan checks, use the Windows GPU with no unrelated instance of the scene running. Follow the [setup and terrain import steps](../README.md#import-the-landing-terrain); pass `-App` if the fresh executable is outside the default build folder.

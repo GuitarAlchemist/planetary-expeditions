@@ -1,0 +1,62 @@
+name: Planetary Expeditions CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 8 * * *'
+  workflow_dispatch:
+    inputs:
+      cold_restore:
+        description: Run without the NuGet caches
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: planetary-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-check:
+    name: Build and validate shader contracts
+    # Never start this job on a private or internal repository.
+    if: ${{ toJSON(github.event.repository.private) == 'false' }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      NUGET_PACKAGES: ${{ runner.temp }}/planetary-nuget
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: ${{ github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || !inputs.cold_restore) }}
+          cache-dependency-path: |
+            src/PlanetaryExpeditions/packages.lock.json
+            experiments/shader-check/packages.lock.json
+      - name: Run the same checks as a local checkout
+        shell: pwsh
+        env:
+          COLD_RESTORE: ${{ github.event_name == 'schedule' || inputs.cold_restore }}
+        run: |
+          if ($env:COLD_RESTORE -eq 'true') {
+            ./scripts/Test-CI.ps1 -ColdRestore
+          } else {
+            ./scripts/Test-CI.ps1
+          }
+      - name: Record coverage
+        if: always()
+        shell: pwsh
+        run: |
+          @(
+            '### Scope of this runner'
+            'Checks the solution build and the shipped GLSL contract without terrain data or a GPU.'
+            'Vulkan GPU output and HLSL-to-SPIR-V: not run. See docs/qa.md.'
+          ) | Add-Content -Path $env:GITHUB_STEP_SUMMARY
