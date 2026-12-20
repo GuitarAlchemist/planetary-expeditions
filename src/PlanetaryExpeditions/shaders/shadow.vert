@@ -1,7 +1,8 @@
 #version 450
 #include "push.glsl"
-layout(location = 0) in vec3 inPos;
-layout(location = 1) in vec3 inNormal;
+#include "terrain-interface.glsl"
+layout(location = ATTR_POSITION) in vec3 inPos;
+layout(location = ATTR_NORMAL) in vec3 inNormal;
 void main()
 {
     // Label text casts no shadow: it goes outside the map.

@@ -11,9 +11,14 @@ namespace PlanetaryExpeditions;
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct Vertex(Vector3 Position, Vector3 Normal, Vector3 Color);
 
-/// <summary>Where the vertex shaders find each part of a <see cref="Vertex"/>, in bytes.</summary>
+/// <summary>Attribute locations and byte offsets for each part of a <see cref="Vertex"/>.</summary>
 internal static class VertexLayout
 {
+    // Attribute locations match ATTR_* in shaders/terrain-interface.glsl.
+    public const int PositionLocation = 0;
+    public const int NormalLocation = 1;
+    public const int ColorLocation = 2;
+
     public const int Position = 0;
     public const int Normal = 12;
     public const int Color = 24;

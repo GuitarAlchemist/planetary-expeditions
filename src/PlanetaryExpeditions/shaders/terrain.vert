@@ -1,17 +1,29 @@
 #version 450
 #include "push.glsl"
-layout(location = 0) in vec3 inPos;
-layout(location = 1) in vec3 inNormal;
-layout(location = 2) in vec3 inColor;
-layout(location = 0) out vec3 vNormal;
-layout(location = 1) out vec3 vColor;
-layout(location = 2) out vec3 vPos;
+#include "terrain-interface.glsl"
+layout(location = ATTR_POSITION) in vec3 inPos;
+layout(location = ATTR_NORMAL) in vec3 inNormal;
+layout(location = ATTR_COLOR) in vec3 inColor;
+// The GPU interpolates these outputs across each triangle.
+// Their locations match the inputs in terrain.frag.
+// Scale example: one 512 x 512 Jezero tile has 522,242 terrain triangles before clipping.
+layout(location = VARYING_POSITION) out vec3 outPos;
+layout(location = VARYING_NORMAL) out vec3 outNormal;
+layout(location = VARYING_COLOR) out vec3 outColor;
 void main()
 {
     // A zero normal marks label text, placed in pixels from the window's top left corner.
-    bool label = dot(inNormal, inNormal) == 0.0;
-    gl_Position = label ? vec4(inPos.xy / pc.viewport * 2.0 - 1.0, 0.0, 1.0) : pc.viewProj * vec4(inPos, 1.0);
-    vNormal = inNormal;
-    vColor = inColor;
-    vPos = inPos;
+    bool isLabel = dot(inNormal, inNormal) == 0.0;
+    if (isLabel)
+    {
+        gl_Position = vec4(inPos.xy / pc.viewport * 2.0 - 1.0, 0.0, 1.0);
+    }
+    else
+    {
+        gl_Position = pc.viewProj * vec4(inPos, 1.0);
+    }
+
+    outPos = inPos;
+    outNormal = inNormal;
+    outColor = inColor;
 }

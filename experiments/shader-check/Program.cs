@@ -15,6 +15,16 @@ foreach (var (name, spirv) in new[] { ("terrain.vert", shaders.Vertex), ("terrai
 VertexLayout.Check();
 Check("the Vulkan attributes read Vertex at 0, 12 and 24, 36 bytes apart", (VertexLayout.Position, VertexLayout.Normal, VertexLayout.Color, VertexLayout.Size) == (0, 12, 24, 36), "checked in memory by VertexLayout.Check");
 
+var vertex = new SpirvInterface(shaders.Vertex);
+var fragment = new SpirvInterface(shaders.Fragment);
+var shadow = new SpirvInterface(shaders.Shadow);
+vertex.TerrainVertex(shadow: false);
+shadow.TerrainVertex(shadow: true);
+fragment.TerrainFragment();
+Check("compiled terrain locations, types and shadow sampler match C#", true, "read from SPIR-V");
+foreach (var module in new[] { vertex, fragment, shadow }) module.PushLayout();
+Check("compiled push layouts match C#", true, "matrix, light array, viewport and total size");
+
 // Broken copies, in a folder of their own.
 var copy = Directory.CreateTempSubdirectory("planetary-shaders-");
 try
@@ -25,8 +35,12 @@ try
     }
 
     Refused("a syntax error in terrain.frag", "terrain.frag", "float sky = 0.5 + 0.5 * n.y;", "float sky = 0.5 + ;", ShaderKind.FragmentShader);
-    Refused("an unknown name in terrain.vert", "terrain.vert", "vColor = inColor;", "vColor = inColour;", ShaderKind.VertexShader);
+    Refused("an unknown name in terrain.vert", "terrain.vert", "outColor = inColor;", "outColor = inColour;", ShaderKind.VertexShader);
     Refused("a broken shared declaration, named in the included file", "push.glsl", "vec2 viewport;", "vec2 viewport; vex2 typo;", ShaderKind.FragmentShader, compiled: "terrain.frag");
+
+    RejectsDrift("terrain.frag", "location = VARYING_POSITION", "location = 4", "terrain.frag", s => s.TerrainFragment(), "Input inPos");
+    RejectsDrift("terrain-interface.glsl", "#define SHADOW_MAP_BINDING 0", "#define SHADOW_MAP_BINDING 1", "terrain.frag", s => s.TerrainFragment(), "shadowMap set/binding");
+    RejectsDrift("push.glsl", "vec2 viewport;", "layout(offset = 120) vec2 viewport;", "terrain.frag", s => s.PushLayout(), "Push member 2 byte offset");
 
     File.Delete(Path.Combine(copy.FullName, "push.glsl"));
     var missing = Error(() => ShaderSources.Compile(Path.Combine(copy.FullName, "shadow.vert"), ShaderKind.VertexShader));
@@ -52,6 +66,27 @@ void Refused(string name, string file, string line, string broken, ShaderKind ki
     File.WriteAllText(path, original);
     Check($"{name} is refused at {file}:{number}", message?.Contains($"{file}:{number}: error", StringComparison.Ordinal) == true, message?.Split('\n')[0] ?? "accepted");
 }
+
+// A valid shader can still disagree with the host or the previous stage.
+void RejectsDrift(string file, string before, string after, string shader, Action<SpirvInterface> check, string expected)
+{
+    var path = Path.Combine(copy.FullName, file);
+    var source = File.ReadAllText(path);
+    if (!source.Contains(before, StringComparison.Ordinal))
+        throw new InvalidOperationException($"Missing test anchor in {file}: {before}");
+    try
+    {
+        File.WriteAllText(path, source.Replace(before, after, StringComparison.Ordinal));
+        var validSpirv = ShaderSources.Compile(Path.Combine(copy.FullName, shader), ShaderKind.FragmentShader);
+        var failure = Error(() => check(new SpirvInterface(validSpirv)));
+        Check($"valid GLSL with contract drift is refused ({file})", failure?.Contains(expected, StringComparison.Ordinal) == true, failure ?? "accepted");
+    }
+    finally
+    {
+        File.WriteAllText(path, source);
+    }
+}
+
 
 static string? Error(Action compile)
 {

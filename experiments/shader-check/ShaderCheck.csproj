@@ -18,6 +18,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\PlanetaryExpeditions\ShaderSources.cs" Link="App\ShaderSources.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Geometry.cs" Link="App\Geometry.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\TerrainPush.cs" Link="App\TerrainPush.cs" />
     <Compile Include="..\scene-reload\SceneReload.cs" Link="App\SceneReload.cs" />
     <Compile Include="..\scene-reload\ReloadOutcome.cs" Link="App\ReloadOutcome.cs" />
   </ItemGroup>

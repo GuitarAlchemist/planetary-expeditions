@@ -69,8 +69,6 @@ internal sealed unsafe class VulkanRenderer : IDisposable
     private readonly List<GpuMesh> neighbors = [];
     private int frame;
 
-    [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Push(Matrix4x4 ViewProjection, Vector4 LightX, Vector4 LightY, Vector4 LightDepth, Vector2 Viewport);
 
     /// <param name="shaders">Compiled already, so that a broken file is reported before any window opens.</param>
     public VulkanRenderer(GlfwWindow window, TerrainShaders shaders)
@@ -149,7 +147,7 @@ internal sealed unsafe class VulkanRenderer : IDisposable
         }, null);
         shadowSetLayout = device.CreateDescriptorSetLayout(new DescriptorSetLayoutEx.CreateInfo
         {
-            Bindings = [new VkDescriptorSetLayoutBinding { DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit }],
+            Bindings = [new VkDescriptorSetLayoutBinding { Binding = TerrainShaderBindings.ShadowBinding, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit }],
         }, null);
         descriptorPool = device.CreateDescriptorPool(new DescriptorPoolEx.CreateInfo
         {
@@ -158,7 +156,7 @@ internal sealed unsafe class VulkanRenderer : IDisposable
         }, null);
         shadowSet = device.AllocateDescriptorSet(descriptorPool, shadowSetLayout);
         var shadowInfo = new VkDescriptorImageInfo { Sampler = shadowSampler, ImageView = shadowView, ImageLayout = VkImageLayout.DepthStencilReadOnlyOptimal };
-        device.UpdateDescriptorSets([new VkWriteDescriptorSet { DstSet = shadowSet, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &shadowInfo }], []);
+        device.UpdateDescriptorSets([new VkWriteDescriptorSet { DstSet = shadowSet, DstBinding = TerrainShaderBindings.ShadowBinding, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &shadowInfo }], []);
 
         shadowModule = Shader(device, shaders.Shadow);
         vertexModule = Shader(device, shaders.Vertex);
@@ -167,7 +165,7 @@ internal sealed unsafe class VulkanRenderer : IDisposable
         {
             StageFlags = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit,
             Offset = ByteSize.Zero,
-            Size = ByteSize.Of<Push>(),
+            Size = ByteSize.Of<TerrainPush>(),
         };
         layout = device.CreatePipelineLayout([shadowSetLayout], [pushRange], null);
         pipeline = Pipeline(device, layout, renderPass, vertexModule, fragmentModule);
@@ -322,13 +320,13 @@ internal sealed unsafe class VulkanRenderer : IDisposable
 
         var cb = commands[slot];
         cb.Begin(new VkCommandBufferBeginInfo { Flags = VkCommandBufferUsageFlags.OneTimeSubmitBit });
-        var push = new Push(
+        var push = new TerrainPush(
             viewProjection,
             new Vector4(sunView.M11, sunView.M21, sunView.M31, sunView.M41),
             new Vector4(sunView.M12, sunView.M22, sunView.M32, sunView.M42),
             new Vector4(sunView.M13, sunView.M23, sunView.M33, sunView.M43),
             new Vector2(extent.Width, extent.Height));
-        cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&push, sizeof(Push)));
+        cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&push, sizeof(TerrainPush)));
 
         var shadowExtent = new VkExtent2D { Width = ShadowSize, Height = ShadowSize };
         var shadowClear = new VkClearValue { DepthStencil = new VkClearDepthStencilValue { Depth = 1f } };
@@ -361,7 +359,7 @@ internal sealed unsafe class VulkanRenderer : IDisposable
             ClearValues = clears,
         }, VkSubpassContents.Inline);
         cb.BindPipeline(VkPipelineBindPoint.Graphics, Wireframe ? wirePipeline!.Value : pipeline);
-        cb.BindDescriptorSets(VkPipelineBindPoint.Graphics, layout, 0, [shadowSet], []);
+        cb.BindDescriptorSets(VkPipelineBindPoint.Graphics, layout, TerrainShaderBindings.ShadowSet, [shadowSet], []);
         SetArea(cb, extent);
         DrawMeshes(cb);
         cb.EndRenderPass();
@@ -754,9 +752,9 @@ internal sealed unsafe class VulkanRenderer : IDisposable
             var binding = new VkVertexInputBindingDescription { Binding = 0, Stride = ByteSize.Of<Vertex>(), InputRate = VkVertexInputRate.Vertex };
             var attributes = stackalloc VkVertexInputAttributeDescription[]
             {
-                new() { Location = 0, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = new ByteSize(VertexLayout.Position) },
-                new() { Location = 1, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = new ByteSize(VertexLayout.Normal) },
-                new() { Location = 2, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = new ByteSize(VertexLayout.Color) },
+                new() { Location = VertexLayout.PositionLocation, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = new ByteSize(VertexLayout.Position) },
+                new() { Location = VertexLayout.NormalLocation, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = new ByteSize(VertexLayout.Normal) },
+                new() { Location = VertexLayout.ColorLocation, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = new ByteSize(VertexLayout.Color) },
             };
             var vertexInput = new VkPipelineVertexInputStateCreateInfo
             {
