@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "mars-jezero",
+  "body": "Mars",
+  "mission": "Mars 2020",
+  "vehicle": "Perseverance",
+  "landingReference": {
+    "kind": "historical-landing-site",
+    "earthDate": "2021-02-18",
+    "latitudeDeg": 18.4447,
+    "longitudeDegEast": 77.4508,
+    "source": "https://psg.gsfc.nasa.gov/apps/mars/"
+  },
+  "sources": {
+    "missionMap": "https://science.nasa.gov/mission/mars-2020-perseverance/location-map/",
+    "terrainCandidate": {
+      "catalog": "https://www.uahirise.org/dtm/ESP_048842_1985",
+      "productId": "DTEEC_048842_1985_048908_1985_U01",
+      "metersPerPixel": 1,
+      "coverageVerified": false
+    }
+  },
+  "reconstruction": {
+    "mesh": "not-built",
+    "roverModel": "not-selected",
+    "surfaceDetails": "not-built"
+  }
+}
