@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/Application/">
+    <Project Path="src/PlanetaryExpeditions/PlanetaryExpeditions.csproj" />
+  </Folder>
+  <Folder Name="/Tools/">
+    <Project Path="tools/TerrainImport/TerrainImport.csproj" />
+  </Folder>
+  <Folder Name="/Experiments/">
+    <Project Path="experiments/scene-reload/SceneReload.csproj" />
+    <Project Path="experiments/walk-camera/WalkCameraCheck.csproj" />
+  </Folder>
+</Solution>
