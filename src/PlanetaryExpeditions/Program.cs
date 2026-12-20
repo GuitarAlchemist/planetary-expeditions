@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Numerics;
 using Brutal.GlfwApi;
 using Brutal.Numerics;
+using Brutal.VulkanApi;
 using PlanetaryExpeditions.SceneReload;
 
 namespace PlanetaryExpeditions;
@@ -126,7 +127,7 @@ internal static class Program
 
         // The neighbor loads in the background once the first frame is up. Until it is shown, or if it is refused, the
         // loaded tile's edge is where the ground ends.
-        Task<Neighbor>? neighbor = null;
+        var neighbor = new PendingLoad<Neighbor>();
         var neighborWanted = options.NeighborPath is not null;
         var neighborShown = false;
         var loadingSince = 0.0;
@@ -136,124 +137,126 @@ internal static class Program
         // The scene that opened the window is the first outcome to report; each finished check brings the next.
         var check = Task.FromResult<ReloadOutcome>(new Applied(reloader.Revision));
 
-        while (!window.ShouldClose && clock.Elapsed.TotalSeconds < options.Seconds)
+        // This owns the uploader until it ends. The caller disposes the renderer after Run returns or throws.
+        neighbor.RunWithDrain(
+            RunFrames,
+            unused => renderer.ReleaseUnusedNeighbor(unused.Mesh),
+            error => Console.Error.WriteLine($"NEIGHBOR cleanup also failed: {error.Message}"));
+
+        void RunFrames()
         {
-            Glfw.PollEvents();
-            var now = clock.Elapsed.TotalSeconds;
-            controls.Update((float)(now - lastFrame));
-            if (neighbor is not null)
+            while (!window.ShouldClose && clock.Elapsed.TotalSeconds < options.Seconds)
             {
-                slowestFrame = Math.Max(slowestFrame, now - Math.Max(lastFrame, loadingSince));
-            }
-
-            lastFrame = now;
-            trace?.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"{now:F4},{camera.Eye.X},{camera.Eye.Y},{camera.Eye.Z},{camera.Direction.X},{camera.Direction.Y},{camera.Direction.Z},{(neighborShown ? 1 : 0)}"));
-            if (!renderer.Ready())
-            {
-                Thread.Sleep(50); // minimized: changes wait for the window to come back
-                continue;
-            }
-
-            if (renderer.Rebuilds != rebuilds)
-            {
-                rebuilds = renderer.Rebuilds;
-                var (width, height) = renderer.Size;
-                var resizePath = options.CaptureDirectory is null ? null : Path.Combine(options.CaptureDirectory, $"{++captures:00}-window-{width}x{height}.png");
-                var resizeDrawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), resizePath);
-                Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                    $"WINDOW {width}x{height}{Looking(camera)}; camera {camera.Eye}; capture {(resizeDrawn ? resizePath ?? "off" : "missed")}"));
-                continue;
-            }
-
-            if (viewChanged)
-            {
-                viewChanged = false;
-                var viewPath = options.CaptureDirectory is null ? null : Path.Combine(options.CaptureDirectory, $"{++captures:00}-view.png");
-                var viewDrawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), viewPath);
-                Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                    $"VIEW wireframe {(renderer.Wireframe ? "on" : "off")}, shadows {(renderer.Shadows ? "on" : "off")}{Looking(camera)}; camera {camera.Eye}; capture {(viewDrawn ? viewPath ?? "off" : "missed")}"));
-                continue;
-            }
-
-            // Between two frames: the next one has the neighbor's mesh and its ground, or neither.
-            if (neighbor is { IsCompleted: true })
-            {
-                var (joined, uploaded, problem) = neighbor.GetAwaiter().GetResult();
-                neighbor = null;
-                if (joined is null || uploaded is null)
+                Glfw.PollEvents();
+                var now = clock.Elapsed.TotalSeconds;
+                controls.Update((float)(now - lastFrame));
+                if (neighbor.IsPending)
                 {
-                    Console.WriteLine($"NEIGHBOR Rejected({problem}); the ground ends at the loaded tile's edge");
+                    slowestFrame = Math.Max(slowestFrame, now - Math.Max(lastFrame, loadingSince));
                 }
-                else
+
+                lastFrame = now;
+                trace?.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                    $"{now:F4},{camera.Eye.X},{camera.Eye.Y},{camera.Eye.Z},{camera.Direction.X},{camera.Direction.Y},{camera.Direction.Z},{(neighborShown ? 1 : 0)}"));
+                if (!renderer.Ready())
                 {
-                    var before = clock.Elapsed.TotalSeconds;
-                    renderer.AddNeighbor(uploaded);
-                    stage = joined.Extend(stage);
-                    camera.Ground = stage.Ground;
-                    neighborShown = true;
-                    var after = clock.Elapsed.TotalSeconds;
-                    var neighborPath = options.CaptureDirectory is null ? null : Path.Combine(options.CaptureDirectory, $"{++captures:00}-neighbor.png");
-                    var neighborDrawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), neighborPath);
-                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                        $"NEIGHBOR Applied; loaded in {(now - loadingSince) * 1000:F0} ms, slowest frame meanwhile {slowestFrame * 1000:F1} ms, switched in {(after - before) * 1000:F2} ms{Looking(camera)}; camera {camera.Eye}; capture {(neighborDrawn ? neighborPath ?? "off" : "missed")}"));
+                    Thread.Sleep(50); // minimized: changes wait for the window to come back
                     continue;
                 }
-            }
 
-            // One check at a time, as the reloader requires. Frames go on while the file is read.
-            string? news = null;
-            string? capturePath = null;
-            if (check is { IsCompleted: true })
-            {
-                var outcome = check.GetAwaiter().GetResult();
-                check = null;
-                nextCheck = clock.Elapsed.TotalSeconds + CheckInterval;
-
-                var (name, report) = Describe(outcome);
-
-                if (outcome is Applied)
+                if (renderer.Rebuilds != rebuilds)
                 {
-                    var previousMarker = marker;
-                    (sun, marker) = Active(reloader);
-                    if (marker != previousMarker)
+                    rebuilds = renderer.Rebuilds;
+                    var (width, height) = renderer.Size;
+                    var resizePath = options.CaptureDirectory is null ? null : Path.Combine(options.CaptureDirectory, $"{++captures:00}-window-{width}x{height}.png");
+                    var resizeDrawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), resizePath);
+                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                        $"WINDOW {width}x{height}{Looking(camera)}; camera {camera.Eye}; capture {(resizeDrawn ? resizePath ?? "off" : "missed")}"));
+                    continue;
+                }
+
+                if (viewChanged)
+                {
+                    viewChanged = false;
+                    var viewPath = options.CaptureDirectory is null ? null : Path.Combine(options.CaptureDirectory, $"{++captures:00}-view.png");
+                    var viewDrawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), viewPath);
+                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                        $"VIEW wireframe {(renderer.Wireframe ? "on" : "off")}, shadows {(renderer.Shadows ? "on" : "off")}{Looking(camera)}; camera {camera.Eye}; capture {(viewDrawn ? viewPath ?? "off" : "missed")}"));
+                    continue;
+                }
+
+                // Between two frames: the next one has the neighbor's mesh and its ground, or neither.
+                if (neighbor.TakeIfCompleted() is { } candidate)
+                {
+                    var (joined, uploaded, problem) = candidate;
+                    if (joined is null || uploaded is null)
                     {
-                        renderer.SetMesh(stage.BuildMesh(marker));
+                        Console.WriteLine($"NEIGHBOR Rejected({problem}); the ground ends at the loaded tile's edge");
+                    }
+                    else
+                    {
+                        var before = clock.Elapsed.TotalSeconds;
+                        renderer.AddNeighbor(uploaded);
+                        stage = joined.Extend(stage);
+                        camera.Ground = stage.Ground;
+                        neighborShown = true;
+                        var after = clock.Elapsed.TotalSeconds;
+                        var neighborPath = options.CaptureDirectory is null ? null : Path.Combine(options.CaptureDirectory, $"{++captures:00}-neighbor.png");
+                        var neighborDrawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), neighborPath);
+                        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                            $"NEIGHBOR Applied; loaded in {(now - loadingSince) * 1000:F0} ms, slowest frame meanwhile {slowestFrame * 1000:F1} ms, switched in {(after - before) * 1000:F2} ms{Looking(camera)}; camera {camera.Eye}; capture {(neighborDrawn ? neighborPath ?? "off" : "missed")}"));
+                        continue;
                     }
                 }
 
-                // A file that stays unreadable is rejected at every check: report it once.
-                news = report == lastReport ? null : report;
-                lastReport = report;
-                if (news is not null && options.CaptureDirectory is not null)
+                // One check at a time, as the reloader requires. Frames go on while the file is read.
+                string? news = null;
+                string? capturePath = null;
+                if (check is { IsCompleted: true })
                 {
-                    capturePath = Path.Combine(options.CaptureDirectory, $"{++captures:00}-{name}.png");
+                    var outcome = check.GetAwaiter().GetResult();
+                    check = null;
+                    nextCheck = clock.Elapsed.TotalSeconds + CheckInterval;
+
+                    var (name, report) = Describe(outcome);
+
+                    if (outcome is Applied)
+                    {
+                        var previousMarker = marker;
+                        (sun, marker) = Active(reloader);
+                        if (marker != previousMarker)
+                        {
+                            renderer.SetMesh(stage.BuildMesh(marker));
+                        }
+                    }
+
+                    // A file that stays unreadable is rejected at every check: report it once.
+                    news = report == lastReport ? null : report;
+                    lastReport = report;
+                    if (news is not null && options.CaptureDirectory is not null)
+                    {
+                        capturePath = Path.Combine(options.CaptureDirectory, $"{++captures:00}-{name}.png");
+                    }
+                }
+                else if (check is null && clock.Elapsed.TotalSeconds >= nextCheck)
+                {
+                    check = reloader.CheckForChangesAsync();
+                }
+
+                var drawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), capturePath);
+                if (news is not null)
+                {
+                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                        $"RELOAD {news}; showing sun azimuth {sun.Azimuth}, elevation {sun.Elevation}{Looking(camera)}; camera {camera.Eye}; capture {(drawn ? capturePath ?? "off" : "missed")}"));
+                }
+
+                if (neighborWanted && drawn)
+                {
+                    neighborWanted = false;
+                    loadingSince = clock.Elapsed.TotalSeconds;
+                    neighbor.Start(() => LoadNeighbor(tile!, options.NeighborPath!, renderer));
                 }
             }
-            else if (check is null && clock.Elapsed.TotalSeconds >= nextCheck)
-            {
-                check = reloader.CheckForChangesAsync();
-            }
-
-            var drawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), capturePath);
-            if (news is not null)
-            {
-                Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                    $"RELOAD {news}; showing sun azimuth {sun.Azimuth}, elevation {sun.Elevation}{Looking(camera)}; camera {camera.Eye}; capture {(drawn ? capturePath ?? "off" : "missed")}"));
-            }
-
-            if (neighborWanted && drawn)
-            {
-                neighborWanted = false;
-                loadingSince = clock.Elapsed.TotalSeconds;
-                neighbor = Task.Run(() => LoadNeighbor(tile!, options.NeighborPath!, renderer));
-            }
-        }
-
-        // Closed while loading: hand the mesh over, so that the renderer frees it.
-        if (neighbor?.GetAwaiter().GetResult().Mesh is { } unused)
-        {
-            renderer.AddNeighbor(unused);
         }
     }
 
@@ -268,6 +271,11 @@ internal static class Program
         catch (Exception e) when (IsUnusableTile(e))
         {
             return new Neighbor(null, null, e.Message);
+        }
+        catch (VkResultError e) when (e.Result is VkResult.ErrorOutOfDeviceMemory or VkResult.ErrorMemoryMapFailed)
+        {
+            // These optional upload failures don't invalidate the device or the primary tile.
+            return new Neighbor(null, null, $"GPU upload unavailable: {e.Message}");
         }
     }
 

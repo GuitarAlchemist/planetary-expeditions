@@ -319,14 +319,37 @@ internal sealed unsafe class VulkanRenderer : IDisposable
     /// </summary>
     public GpuMesh Upload(Vertex[] vertices)
     {
-        var size = new ByteSize((nuint)(vertices.Length * sizeof(Vertex)));
+        if (vertices.Length == 0)
+            throw new ArgumentException("A vertex buffer needs at least one vertex.", nameof(vertices));
+
+        var size = new ByteSize(checked((nuint)vertices.Length * (nuint)sizeof(Vertex)));
         var buffer = device.CreateBuffer(new VkBufferCreateInfo { Size = size, Usage = VkBufferUsageFlags.VertexBufferBit, SharingMode = VkSharingMode.Exclusive }, null);
-        var memory = AllocateForVertices(buffer);
-        device.BindBufferMemory(buffer, memory, memoryOffset: ByteSize.Zero);
-        var mapped = device.MapMemory<Vertex>(new MapInfo(memory) { Region = new MapRegion { Size = size } });
-        vertices.AsSpan().CopyTo(new Span<Vertex>((Vertex*)mapped, vertices.Length));
-        device.UnmapMemory(memory);
-        return new GpuMesh(buffer, memory, vertices.Length);
+        VkDeviceMemory? memory = null;
+        try
+        {
+            var allocation = AllocateForVertices(buffer);
+            memory = allocation;
+            device.BindBufferMemory(buffer, allocation, memoryOffset: ByteSize.Zero);
+            var mapped = device.MapMemory<Vertex>(new MapInfo(allocation) { Region = new MapRegion { Size = size } });
+            try
+            {
+                vertices.AsSpan().CopyTo(new Span<Vertex>((Vertex*)mapped, vertices.Length));
+            }
+            finally
+            {
+                device.UnmapMemory(allocation);
+            }
+
+            return new GpuMesh(buffer, allocation, vertices.Length);
+        }
+        catch
+        {
+            // No command buffer or queue has seen this resource, so it can be rolled back immediately.
+            device.DestroyBuffer(buffer, null);
+            if (memory is { } allocated)
+                device.FreeMemory(allocated, null);
+            throw;
+        }
     }
 
     /// <summary>
@@ -358,6 +381,9 @@ internal sealed unsafe class VulkanRenderer : IDisposable
 
     /// <summary>Draws an uploaded mesh from the next frame on, before the main mesh, which is left alone.</summary>
     public void AddNeighbor(GpuMesh uploaded) => neighbors.Add(uploaded);
+
+    /// <summary>Releases an upload that was never handed to the draw loop.</summary>
+    public void ReleaseUnusedNeighbor(GpuMesh? uploaded) => Destroy(uploaded);
 
     /// <summary>Draws and presents one frame, saving it as a PNG if a path is given.</summary>
     /// <param name="sunView">World to the sun's view: orthographic, x and y from -1 to 1, depth from 0 to 1.</param>

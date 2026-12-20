@@ -110,6 +110,8 @@ internal sealed class TerrainTile
             _neighborColumn + _tile.Columns - 1 + (_neighborColumn < 0 ? 1 : 0),
             _neighborRow - (_neighborRow > 0 ? 1 : 0),
             _neighborRow + _tile.Rows - 1 + (_neighborRow < 0 ? 1 : 0));
+        if (mesh.Count == 0)
+            throw new InvalidDataException("the neighbor has no drawable terrain");
         return [.. mesh];
     }
 

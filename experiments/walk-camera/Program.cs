@@ -7,6 +7,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using System.Text.Json;
 using PlanetaryExpeditions;
 
 const float Frame = 1 / 60f;
@@ -74,6 +75,9 @@ var view = Facing(0, 10, ground: null);
 var still = Walked(view, 1, 1, 1);
 still.Look(1, 1);
 Check("a stage without ground stays fixed", still.Eye == view.Eye && still.Target == view.Target, $"{still.Eye}");
+
+CheckNeighborLifetime();
+CheckEmptyNeighbor();
 
 if (args.Length > 0)
 {
@@ -190,6 +194,158 @@ if (args.Length > 1)
         File.WriteAllText(copy, tile.ToJsonString());
         File.WriteAllBytes(Path.ChangeExtension(copy, ".f32"), bytes);
         return copy;
+    }
+}
+
+static void CheckNeighborLifetime()
+{
+    var pending = new PendingLoad<object>();
+    var completed = new object();
+    var fail = new InvalidOperationException("frame failed");
+    var cleanupFailure = new IOException("worker failed");
+    var mayComplete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var frameExiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    int released = 0;
+    var owningLoop = Task.Run(() =>
+    {
+        try
+        {
+            pending.RunWithDrain(
+                () =>
+                {
+                    pending.Start(() =>
+                    {
+                        mayComplete.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                        return completed;
+                    });
+                    frameExiting.SetResult();
+                    throw fail;
+                },
+                item =>
+                {
+                    if (!ReferenceEquals(item, completed))
+                        throw new InvalidOperationException("Wrong resource retired.");
+                    released++;
+                },
+                error => throw new InvalidOperationException("Unexpected cleanup error.", error));
+        }
+        catch (InvalidOperationException error) when (ReferenceEquals(error, fail))
+        {
+            return;
+        }
+        throw new InvalidOperationException("The frame fault did not escape.");
+    });
+
+    frameExiting.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+    Check("frame fault stays in scope while the upload owns resources", !owningLoop.IsCompleted, "worker paused");
+    mayComplete.SetResult();
+    owningLoop.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+    Check("frame failure joins and releases the unadopted upload", released == 1 && !pending.IsPending, $"released {released}");
+
+    pending.RunWithDrain(() =>
+    {
+        pending.Start(() => completed);
+        object? winner = null;
+        if (!SpinWait.SpinUntil(() => (winner = pending.TakeIfCompleted()) is not null, TimeSpan.FromSeconds(10)) ||
+            !ReferenceEquals(winner, completed))
+            throw new InvalidOperationException("No upload was adopted.");
+    }, _ => released++, error => throw new InvalidOperationException("Unexpected cleanup error.", error));
+    Check("adopted upload is not released twice", released == 1 && !pending.IsPending, $"released {released} once");
+
+    Exception? reported = null;
+    Exception? observed = null;
+    try
+    {
+        pending.RunWithDrain(() =>
+        {
+            pending.Start(() => throw cleanupFailure);
+            throw fail;
+        }, _ => released++, error => reported = error);
+    }
+    catch (Exception error)
+    {
+        observed = error;
+    }
+    Check("worker fault cannot replace the original frame fault", ReferenceEquals(observed, fail) &&
+        ReferenceEquals(reported, cleanupFailure) && !pending.IsPending, "frame fault propagated, worker fault reported");
+
+    observed = null;
+    try
+    {
+        pending.RunWithDrain(() =>
+        {
+            pending.Start(() => throw cleanupFailure);
+            throw fail;
+        }, _ => released++, _ => throw new IOException("stderr unavailable"));
+    }
+    catch (Exception error)
+    {
+        observed = error;
+    }
+    Check("secondary diagnostic failure cannot replace the frame fault",
+        ReferenceEquals(observed, fail), "frame fault propagated");
+
+    observed = null;
+    try
+    {
+        pending.RunWithDrain(() => pending.Start(() => throw cleanupFailure), _ => released++, _ => { });
+    }
+    catch (Exception error)
+    {
+        observed = error;
+    }
+    Check("worker fault propagates on normal loop exit", ReferenceEquals(observed, cleanupFailure) &&
+        !pending.IsPending, "worker fault propagated");
+}
+
+static void CheckEmptyNeighbor()
+{
+    const float noData = -9999f;
+    var folder = Directory.CreateTempSubdirectory("planetary-empty-neighbor-");
+    string primary = Path.Combine(folder.FullName, "primary.json");
+    string empty = Path.Combine(folder.FullName, "empty.json");
+    try
+    {
+        var primarySamples = Enumerable.Repeat(10f, 16).ToArray();
+        primarySamples.AsSpan(12, 4).Fill(noData);
+        Save(primary, primarySamples, firstRow: 0, firstNorth: 40);
+        Save(empty, Enumerable.Repeat(noData, 16).ToArray(), firstRow: 3, firstNorth: -50);
+        var firstTile = TerrainTile.Load(primary);
+        var primaryStage = firstTile.GroundLevelStage();
+        var joined = firstTile.JoinedTo(TerrainTile.Load(empty));
+        Exception? observed = null;
+        try
+        {
+            _ = joined.BuildNeighborMesh();
+        }
+        catch (InvalidDataException error)
+        {
+            observed = error;
+        }
+
+        Check("fully missing neighbor is rejected before Vulkan upload",
+            observed?.Message.Contains("no drawable terrain", StringComparison.Ordinal) == true &&
+            primaryStage.Ground!(0, 0) == 0,
+            observed?.Message ?? "empty geometry was accepted");
+    }
+    finally
+    {
+        foreach (var file in new[] { primary, empty, Path.ChangeExtension(primary, ".f32"), Path.ChangeExtension(empty, ".f32") })
+            File.Delete(file);
+        folder.Delete();
+    }
+
+    static void Save(string path, float[] samples, int firstRow, int firstNorth)
+    {
+        var bytes = MemoryMarshal.AsBytes(samples.AsSpan()).ToArray();
+        File.WriteAllBytes(Path.ChangeExtension(path, ".f32"), bytes);
+        File.WriteAllText(path, JsonSerializer.Serialize(new
+        {
+            columns = 4, rows = 4, noData, sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)),
+            source = new { productId = "fixture", firstColumn = 0, firstRow },
+            anchor = new { latitudeDeg = 0, longitudeDegEast = 0, elevationMeters = 10 },
+            localFrame = new { firstPixelEast = -40, firstPixelNorth = firstNorth, eastPerColumn = 30, northPerRow = -30 }
+        }));
     }
 }
 
