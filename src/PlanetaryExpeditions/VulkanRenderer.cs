@@ -4,12 +4,9 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Text;
 using Brutal;
 using Brutal.GlfwApi;
 using Brutal.Numerics;
-using Brutal.ShaderCApi;
-using Brutal.Strings;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
 
@@ -25,86 +22,6 @@ internal sealed unsafe class VulkanRenderer : IDisposable
     private const VkFormat ColorFormat = VkFormat.B8G8R8A8SRGB;
     private const VkFormat DepthFormat = VkFormat.D32SFloat;
     private const int ShadowSize = 2048;
-
-    private const string PushBlock = """
-        layout(push_constant) uniform Push
-        {
-            mat4 viewProj;
-            vec4 light[3]; // rows taking a world position to the shadow map's x, y and depth
-            vec2 viewport;
-        } pc;
-        """;
-
-    private const string VertexShader = $$"""
-        #version 450
-        {{PushBlock}}
-        layout(location = 0) in vec3 inPos;
-        layout(location = 1) in vec3 inNormal;
-        layout(location = 2) in vec3 inColor;
-        layout(location = 0) out vec3 vNormal;
-        layout(location = 1) out vec3 vColor;
-        layout(location = 2) out vec3 vPos;
-        void main()
-        {
-            // A zero normal marks label text, placed in pixels from the window's top left corner.
-            bool label = dot(inNormal, inNormal) == 0.0;
-            gl_Position = label ? vec4(inPos.xy / pc.viewport * 2.0 - 1.0, 0.0, 1.0) : pc.viewProj * vec4(inPos, 1.0);
-            vNormal = inNormal;
-            vColor = inColor;
-            vPos = inPos;
-        }
-        """;
-
-    private const string ShadowShader = $$"""
-        #version 450
-        {{PushBlock}}
-        layout(location = 0) in vec3 inPos;
-        layout(location = 1) in vec3 inNormal;
-        void main()
-        {
-            // Label text casts no shadow: it goes outside the map.
-            vec4 p = vec4(inPos, 1.0);
-            gl_Position = dot(inNormal, inNormal) == 0.0 ? vec4(2.0) : vec4(dot(pc.light[0], p), dot(pc.light[1], p), dot(pc.light[2], p), 1.0);
-        }
-        """;
-
-    private const string FragmentShader = $$"""
-        #version 450
-        {{PushBlock}}
-        layout(location = 0) in vec3 vNormal;
-        layout(location = 1) in vec3 vColor;
-        layout(location = 2) in vec3 vPos;
-        layout(set = 0, binding = 0) uniform sampler2DShadow shadowMap;
-        layout(location = 0) out vec4 outColor;
-
-        // How much of the sun reaches the point: 0 in full shadow, softened over 3 x 3 texels.
-        float sunlight()
-        {
-            vec4 p = vec4(vPos, 1.0);
-            vec3 at = vec3(vec2(dot(pc.light[0], p), dot(pc.light[1], p)) * 0.5 + 0.5, min(dot(pc.light[2], p), 1.0)); // past the map's depth: lit
-            vec2 texel = 1.0 / vec2(textureSize(shadowMap, 0));
-            float lit = 0.0;
-            for (int x = -1; x <= 1; x++)
-                for (int y = -1; y <= 1; y++)
-                    lit += texture(shadowMap, at + vec3(vec2(x, y) * texel, 0.0));
-            return lit / 9.0;
-        }
-
-        void main()
-        {
-            if (dot(vNormal, vNormal) == 0.0)
-            {
-                outColor = vec4(vColor, 1.0);
-                return;
-            }
-
-            vec3 n = normalize(vNormal);
-            vec3 toSun = -normalize(pc.light[2].xyz); // depth grows away from the sun
-            float sun = max(dot(n, toSun), 0.0) * sunlight();
-            float sky = 0.5 + 0.5 * n.y;
-            outColor = vec4(vColor * (0.05 + 0.10 * sky + 1.1 * sun), 1.0);
-        }
-        """;
 
     private readonly Instance instance;
     private readonly VkSurfaceKHR surface;
@@ -155,7 +72,8 @@ internal sealed unsafe class VulkanRenderer : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Push(Matrix4x4 ViewProjection, Vector4 LightX, Vector4 LightY, Vector4 LightDepth, Vector2 Viewport);
 
-    public VulkanRenderer(GlfwWindow window)
+    /// <param name="shaders">Compiled already, so that a broken file is reported before any window opens.</param>
+    public VulkanRenderer(GlfwWindow window, TerrainShaders shaders)
     {
         var glfwExtensions = Glfw.GetRequiredInstanceExtensions(out var extensionCount);
         var extensions = new HashSet<string>();
@@ -242,9 +160,9 @@ internal sealed unsafe class VulkanRenderer : IDisposable
         var shadowInfo = new VkDescriptorImageInfo { Sampler = shadowSampler, ImageView = shadowView, ImageLayout = VkImageLayout.DepthStencilReadOnlyOptimal };
         device.UpdateDescriptorSets([new VkWriteDescriptorSet { DstSet = shadowSet, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &shadowInfo }], []);
 
-        shadowModule = Shader(device, ShadowShader, ShaderKind.VertexShader, "shadow.vert");
-        vertexModule = Shader(device, VertexShader, ShaderKind.VertexShader, "scene.vert");
-        fragmentModule = Shader(device, FragmentShader, ShaderKind.FragmentShader, "scene.frag");
+        shadowModule = Shader(device, shaders.Shadow);
+        vertexModule = Shader(device, shaders.Vertex);
+        fragmentModule = Shader(device, shaders.Fragment);
         var pushRange = new VkPushConstantRange
         {
             StageFlags = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit,
@@ -814,15 +732,12 @@ internal sealed unsafe class VulkanRenderer : IDisposable
         SubresourceRange = new VkImageSubresourceRange { AspectMask = aspect, LevelCount = 1, LayerCount = 1 },
     };
 
-    private static VkShaderModule Shader(Device device, string source, ShaderKind kind, string name)
+    private static VkShaderModule Shader(Device device, byte[] spirv)
     {
-        var compiler = ShaderC.CreateCompiler();
-        var options = ShaderC.CreateCompilerOptions();
-        using var result = compiler.Compile(Encoding.UTF8.GetBytes(source), kind, Utf8.GetBytes(name + "\0"), Utf8.GetBytes("main\0"), options);
-        var module = device.CreateShaderModule(new VkShaderModuleCreateInfo { CodeSize = result.GetLength(), Code = (int*)result.GetBytes() }, null);
-        options.Dispose();
-        compiler.Dispose();
-        return module;
+        fixed (byte* code = spirv)
+        {
+            return device.CreateShaderModule(new VkShaderModuleCreateInfo { CodeSize = (ByteSize64)(nuint)spirv.Length, Code = (int*)code }, null);
+        }
     }
 
     /// <summary>A pipeline for the mesh. Without a fragment shader it writes biased depths only, for the shadow map.</summary>
@@ -839,9 +754,9 @@ internal sealed unsafe class VulkanRenderer : IDisposable
             var binding = new VkVertexInputBindingDescription { Binding = 0, Stride = ByteSize.Of<Vertex>(), InputRate = VkVertexInputRate.Vertex };
             var attributes = stackalloc VkVertexInputAttributeDescription[]
             {
-                new() { Location = 0, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = ByteSize.Zero },
-                new() { Location = 1, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = ByteSize.Of<float>(3) },
-                new() { Location = 2, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = ByteSize.Of<float>(6) },
+                new() { Location = 0, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = new ByteSize(VertexLayout.Position) },
+                new() { Location = 1, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = new ByteSize(VertexLayout.Normal) },
+                new() { Location = 2, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = new ByteSize(VertexLayout.Color) },
             };
             var vertexInput = new VkPipelineVertexInputStateCreateInfo
             {

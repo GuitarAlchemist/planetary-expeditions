@@ -25,6 +25,7 @@ pwsh -NoProfile -File scripts/Test-Walk.ps1       # shows a window for a few sec
 pwsh -NoProfile -File scripts/Test-Join.ps1       # shows four windows for about a minute
 pwsh -NoProfile -File scripts/Test-TerrainShadow.ps1
 dotnet run --project experiments/walk-camera -- data/cache/jezero-landing.json data/cache/jezero-landing-south.json
+dotnet run --project experiments/shader-check   # the GLSL files in src/PlanetaryExpeditions/shaders, without a GPU
 ```
 
 The renderer is adapted from HallSlice in GA BRUTAL and uses the BRUTAL packages. Read [THIRD_PARTY.md](THIRD_PARTY.md) before distributing a build.

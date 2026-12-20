@@ -1,0 +1,77 @@
+// Compiles the app's GLSL files without a window or GPU, checks the vertex layout the shaders read, and makes sure a
+// broken file is refused with its path and line. Run from the repository root:
+//   dotnet run --project experiments/shader-check
+using Brutal.ShaderCApi;
+using PlanetaryExpeditions;
+
+var folder = Path.GetFullPath(args.Length > 0 ? args[0] : "src/PlanetaryExpeditions/shaders");
+
+var shaders = ShaderSources.LoadTerrain(folder);
+foreach (var (name, spirv) in new[] { ("terrain.vert", shaders.Vertex), ("terrain.frag", shaders.Fragment), ("shadow.vert", shaders.Shadow) })
+{
+    Check($"{name} compiles to SPIR-V", spirv.Length > 20 && BitConverter.ToUInt32(spirv) == 0x07230203, $"{spirv.Length} bytes");
+}
+
+VertexLayout.Check();
+Check("the Vulkan attributes read Vertex at 0, 12 and 24, 36 bytes apart", (VertexLayout.Position, VertexLayout.Normal, VertexLayout.Color, VertexLayout.Size) == (0, 12, 24, 36), "checked in memory by VertexLayout.Check");
+
+// Broken copies, in a folder of their own.
+var copy = Directory.CreateTempSubdirectory("planetary-shaders-");
+try
+{
+    foreach (var file in Directory.GetFiles(folder))
+    {
+        File.Copy(file, Path.Combine(copy.FullName, Path.GetFileName(file)));
+    }
+
+    Refused("a syntax error in terrain.frag", "terrain.frag", "float sky = 0.5 + 0.5 * n.y;", "float sky = 0.5 + ;", ShaderKind.FragmentShader);
+    Refused("an unknown name in terrain.vert", "terrain.vert", "vColor = inColor;", "vColor = inColour;", ShaderKind.VertexShader);
+    Refused("a broken shared declaration, named in the included file", "push.glsl", "vec2 viewport;", "vec2 viewport; vex2 typo;", ShaderKind.FragmentShader, compiled: "terrain.frag");
+
+    File.Delete(Path.Combine(copy.FullName, "push.glsl"));
+    var missing = Error(() => ShaderSources.Compile(Path.Combine(copy.FullName, "shadow.vert"), ShaderKind.VertexShader));
+    Check("a missing include is refused", missing?.Contains("push.glsl", StringComparison.Ordinal) == true, missing?.Split('\n')[0] ?? "accepted");
+    var absent = Error(() => ShaderSources.LoadTerrain(Path.Combine(copy.FullName, "nowhere")));
+    Check("a missing file is refused with its path", absent?.Contains("terrain.vert", StringComparison.Ordinal) == true, absent ?? "accepted");
+}
+finally
+{
+    copy.Delete(recursive: true);
+}
+
+// Replaces one line of a copied file, then expects the compiler to name that file and line.
+void Refused(string name, string file, string line, string broken, ShaderKind kind, string? compiled = null)
+{
+    var path = Path.Combine(copy.FullName, file);
+    var original = File.ReadAllText(path);
+    var lines = original.Split('\n');
+    var number = Array.FindIndex(lines, l => l.Contains(line, StringComparison.Ordinal)) + 1;
+    Check($"{file} has the line to break", number > 0, line);
+    File.WriteAllText(path, original.Replace(line, broken, StringComparison.Ordinal));
+    var message = Error(() => ShaderSources.Compile(Path.Combine(copy.FullName, compiled ?? file), kind));
+    File.WriteAllText(path, original);
+    Check($"{name} is refused at {file}:{number}", message?.Contains($"{file}:{number}: error", StringComparison.Ordinal) == true, message?.Split('\n')[0] ?? "accepted");
+}
+
+static string? Error(Action compile)
+{
+    try
+    {
+        compile();
+        return null;
+    }
+    catch (InvalidDataException e)
+    {
+        return e.Message;
+    }
+}
+
+static void Check(string name, bool ok, string state)
+{
+    if (!ok)
+    {
+        throw new InvalidOperationException($"{name}: got {state}");
+    }
+
+    Console.WriteLine($"PASS {name}: {state}");
+}

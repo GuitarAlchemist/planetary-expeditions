@@ -1,6 +1,7 @@
 // The box builder is adapted from GuitarAlchemist/ga-brutal, HallSlice (MIT). See THIRD_PARTY.md.
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using PlanetaryExpeditions.SceneReload;
 
@@ -9,6 +10,29 @@ namespace PlanetaryExpeditions;
 /// <summary>One mesh corner. A zero normal marks label text, placed in window pixels and drawn without lighting.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct Vertex(Vector3 Position, Vector3 Normal, Vector3 Color);
+
+/// <summary>Where the vertex shaders find each part of a <see cref="Vertex"/>, in bytes.</summary>
+internal static class VertexLayout
+{
+    public const int Position = 0;
+    public const int Normal = 12;
+    public const int Color = 24;
+    public const int Size = 36;
+
+    /// <summary>Throws if the struct no longer lies in memory as the Vulkan attributes say.</summary>
+    public static void Check()
+    {
+        // Writes a vertex with a different number in each part, then reads it back as bytes.
+        var probe = new Vertex(new Vector3(1, 2, 3), new Vector3(4, 5, 6), new Vector3(7, 8, 9));
+        var floats = MemoryMarshal.Cast<Vertex, float>(MemoryMarshal.CreateReadOnlySpan(ref probe, 1)).ToArray();
+        int At(float first) => Array.IndexOf(floats, first) * sizeof(float);
+        var actual = (At(1), At(4), At(7), Unsafe.SizeOf<Vertex>());
+        if (actual != (Position, Normal, Color, Size))
+        {
+            throw new InvalidOperationException($"Vertex lies at {actual}, not at ({Position}, {Normal}, {Color}, {Size}) as the shaders read it");
+        }
+    }
+}
 
 /// <summary>
 /// What the app can show: a mesh with the view it opens on. The sun and the marker come from the scene file instead.

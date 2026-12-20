@@ -7,6 +7,7 @@
   </Folder>
   <Folder Name="/Experiments/">
     <Project Path="experiments/scene-reload/SceneReload.csproj" />
+    <Project Path="experiments/shader-check/ShaderCheck.csproj" />
     <Project Path="experiments/walk-camera/WalkCameraCheck.csproj" />
   </Folder>
 </Solution>

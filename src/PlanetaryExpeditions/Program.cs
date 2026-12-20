@@ -29,6 +29,19 @@ internal static class Program
             return 2;
         }
 
+        // Shaders and the vertex layout they read are checked first, before anything slow and before any window.
+        TerrainShaders shaders;
+        try
+        {
+            VertexLayout.Check();
+            shaders = ShaderSources.LoadTerrain(ShaderSources.Folder);
+        }
+        catch (Exception e) when (e is InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"Cannot start: shader {e.Message}");
+            return 2;
+        }
+
         // The window opens only on a valid scene: there is no last valid one to fall back to yet.
         var reloader = new SceneReloader(options.ScenePath);
         if (reloader.CheckForChangesAsync().GetAwaiter().GetResult() is Rejected(var reason))
@@ -86,7 +99,7 @@ internal static class Program
                 }
             };
 
-            using var renderer = new VulkanRenderer(window) { Shadows = options.Shadows };
+            using var renderer = new VulkanRenderer(window, shaders) { Shadows = options.Shadows };
             using var trace = options.TracePath is null ? null : new StreamWriter(options.TracePath) { AutoFlush = true };
             Console.WriteLine($"WATCHING {options.ScenePath}");
             Run(window, renderer, reloader, stage, tile, options, trace);
