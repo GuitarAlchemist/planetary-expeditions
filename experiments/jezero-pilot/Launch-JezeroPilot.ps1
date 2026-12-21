@@ -4,7 +4,7 @@ param(
   [Parameter(Mandatory)][string]$TerrainCache,
   [ValidateSet('Drone','Destinations','Telescope','Materials')][string]$Mode='Drone',
   [ValidateSet('phobos','deimos')][string]$Moon='phobos',
-  [string]$MoonFixture,[string]$MoonShapes,[string]$MarsTexture,
+  [string]$MoonFixture,[string]$MoonShapes,[string]$MarsTexture,[switch]$Sol4Rocks,
   [int]$Seconds=43200,[switch]$Hidden,[string]$CaptureDir
 )
 $ErrorActionPreference='Stop'
@@ -33,6 +33,8 @@ $replay=$Hidden -and $CaptureDir
 $assetMode=if($Mode -eq 'Telescope'){$null}else{$asset}
 $modeName=switch($Mode){'Telescope'{'pair'}'Materials'{'material-ref'} default{'drone'}}
 $vars=@{
+  PLANETARY_FOREGROUND_ROCKS=$(if($Sol4Rocks){'1'}else{[Environment]::GetEnvironmentVariable('PLANETARY_FOREGROUND_ROCKS')});
+  PLANETARY_ROCK_PATCH=$(if($Sol4Rocks){'sol4'}else{[Environment]::GetEnvironmentVariable('PLANETARY_ROCK_PATCH')});
   PLANETARY_ROBOT_ASSETS=$assetMode; PLANETARY_ROBOT_VIEW=$modeName;
   PLANETARY_MOON_DESTINATIONS=([int]($Mode -eq 'Destinations')).ToString();
   PLANETARY_MOON_FIXTURE=$(if($MoonFixture){(Resolve-Path -LiteralPath $MoonFixture).Path});

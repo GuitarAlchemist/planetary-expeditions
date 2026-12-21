@@ -15,6 +15,11 @@ internal static class ClusteredRocks
     private const float PaleStoneDustMix = 0.44f;
     private const float DarkStoneDustMix = 0.26f;
     private const float GravelMaximumHeight = 0.023f;
+    // PLANETARY_ROCK_PATCH=sol4 only. Heights are fractions of each non-slab piece's listed height.
+    private const float AngularTaper = 0.80f;
+    private const float AngularShoulder = 0.36f;
+    private const float AngularTop = 0.74f;
+    private const float AngularTopSlope = 0.50f;
     private static readonly Vector2 Origin = new(4.990911f, -5.155246f);
     private static readonly Vector2 Forward = Vector2.Normalize(new(-0.7453494f,-0.6664091f));
     private static readonly Vector2 Across = new(Forward.Y,-Forward.X);
@@ -81,14 +86,16 @@ internal static class ClusteredRocks
     private static readonly SlabKind[] SlabSequence =
         [SlabKind.Diagonal, SlabKind.Paver, SlabKind.BrokenFlake, SlabKind.Diagonal, SlabKind.BrokenFlake, SlabKind.Paver];
 
-    private static SlabProfile ProfileFor(int index) => !UseSlabProfiles ? Paver : SlabSequence[index] switch
+    private static SlabProfile ProfileFor(int index, bool sol4) => !(UseSlabProfiles || sol4) ? Paver : SlabSequence[index] switch
     {
         SlabKind.Diagonal => Diagonal,
         SlabKind.BrokenFlake => BrokenFlake,
         _ => Paver
     };
 
-    public static void AddTo(List<Vertex> mesh, Func<float,float,float?> ground)
+    // sol4 turns on the existing weathering, slab profiles, fractal slabs and gravel hierarchy together,
+    // and gives cobbles and chips a low, flat, leaning fracture face.
+    public static void AddTo(List<Vertex> mesh, Func<float,float,float?> ground, bool sol4 = false)
     {
         var start = mesh.Count;
         var random = new Random(Seed);
@@ -96,8 +103,8 @@ internal static class ClusteredRocks
         for (int i = 0; i < Slabs.Length; i++)
         {
             var slab = Slabs[i];
-            var profile = ProfileFor(i);
-            if(!FractalSlabs)
+            var profile = ProfileFor(i, sol4);
+            if(!(FractalSlabs || sol4))
             {
                 if (AddPiece(mesh, slab, profile.Left, new(-CrackGap/2,0), ground, random)) count++;
                 if (AddPiece(mesh, slab, profile.Right, new(CrackGap/2,0), ground, random)) count++;
@@ -107,8 +114,8 @@ internal static class ClusteredRocks
             // Keep the legacy random stream advancing exactly as the unmodified variant does.
             // The fractal experiment has its own per-piece seed and cannot change the surrounding cobbles.
             var legacy = new List<Vertex>();
-            AddPiece(legacy, slab, profile.Left, new(-CrackGap/2,0), ground, random);
-            AddPiece(legacy, slab, profile.Right, new(CrackGap/2,0), ground, random);
+            AddPiece(legacy, slab, profile.Left, new(-CrackGap/2,0), ground, random, sol4: sol4);
+            AddPiece(legacy, slab, profile.Right, new(CrackGap/2,0), ground, random, sol4: sol4);
 
             int seed = int.TryParse(Environment.GetEnvironmentVariable(FractalSeedVariable),
                 System.Globalization.CultureInfo.InvariantCulture, out int chosen) ? chosen : DefaultFractalSeed;
@@ -116,9 +123,9 @@ internal static class ClusteredRocks
             var right = FractalSlabOutline.Build(profile.Right, FractalSlabOutline.PieceSeed(seed, i, 1));
             var shape = new List<Vertex>();
             bool leftBuilt = AddPiece(shape, slab, left, new(-CrackGap/2,0), ground,
-                new Random(FractalSlabOutline.PieceSeed(seed, i, 2)), true, true);
+                new Random(FractalSlabOutline.PieceSeed(seed, i, 2)), true, true, sol4);
             bool rightBuilt = AddPiece(shape, slab, right, new(CrackGap/2,0), ground,
-                new Random(FractalSlabOutline.PieceSeed(seed, i, 3)), true, true);
+                new Random(FractalSlabOutline.PieceSeed(seed, i, 3)), true, true, sol4);
             if(!leftBuilt || !rightBuilt)
                 throw new InvalidDataException("Fractal slab patch contains a point outside sampled ground.");
             mesh.AddRange(shape);
@@ -133,22 +140,30 @@ internal static class ClusteredRocks
                 var radius=.39f+.11f*random.NextSingle();
                 ring[i]=new(MathF.Cos(t)*radius, MathF.Sin(t)*radius);
             }
-            if(AddPiece(mesh,cobble,ring,Vector2.Zero,ground,random)) count++;
+            if(sol4)
+            {
+                // Two corners fall onto their chords: long straight fracture edges, same vertex and draw count.
+                ring[1]=Vector2.Lerp(ring[0],ring[2],.5f);
+                ring[4]=Vector2.Lerp(ring[3],ring[5],.5f);
+            }
+            if(AddPiece(mesh,cobble,ring,Vector2.Zero,ground,random,sol4: sol4)) count++;
         }
-        var gravelCount=Weathering?AddGravel(mesh,ground):0;
-        Console.WriteLine($"ROCK PATCH CLUSTERED: {count} larger pieces, {gravelCount} surface chips, {(mesh.Count-start)/3} triangles");
+        var gravelCount=Weathering||sol4?AddGravel(mesh,ground,sol4):0;
+        Console.WriteLine($"ROCK PATCH {(sol4?"SOL4":"CLUSTERED")}: {count} larger pieces, {gravelCount} surface chips, {(mesh.Count-start)/3} triangles");
     }
 
-    private static int AddGravel(List<Vertex> mesh, Func<float,float,float?> ground)
+    private static int AddGravel(List<Vertex> mesh, Func<float,float,float?> ground, bool sol4)
     {
         var random=new Random(GravelSeed);
-        var hierarchical=Environment.GetEnvironmentVariable("PLANETARY_GRAVEL_HIERARCHY") == "1";
+        var hierarchical=sol4 || Environment.GetEnvironmentVariable("PLANETARY_GRAVEL_HIERARCHY") == "1";
         var legacyMesh=hierarchical ? new List<Vertex>() : mesh;
         var chips=new List<HierarchicalGravel.Chip>();
         var occupied=new List<(Vector2 Point,float Radius)>();
         foreach(var p in Slabs.Concat(Cobbles))
             occupied.Add((new(p.Ahead,p.Side),0.56f*MathF.Max(p.Width,p.Depth)));
         var fixedObstacles=occupied.ToArray();
+        // sol4 leaves the light background peppering where it fell, so the ground between clumps is not bare.
+        var scattered=new List<(Vector2 Point,float Radius)>();
         var count=0;
         foreach(var patch in GravelPatches)
         for(int i=0;i<patch.Attempts;i++)
@@ -164,10 +179,15 @@ internal static class ClusteredRocks
             Vector2[] hull=[new(-.44f,-.24f),new(.05f,-.48f),new(.44f,-.19f),
                 new(.35f,.40f),new(-.19f,.48f),new(-.50f,.09f)];
             var firstVertex=legacyMesh.Count;
-            if(AddPiece(legacyMesh,chip,hull,Vector2.Zero,ground,random))
+            if(AddPiece(legacyMesh,chip,hull,Vector2.Zero,ground,random,sol4: sol4))
             {
                 occupied.Add((point,0.55f*width));
-                if(hierarchical) chips.Add(new(point,0.55f*width,firstVertex,legacyMesh.Count-firstVertex));
+                if(sol4 && patch==GravelPatches[^1])
+                {
+                    mesh.AddRange(legacyMesh.GetRange(firstVertex,legacyMesh.Count-firstVertex));
+                    scattered.Add((point,0.55f*width));
+                }
+                else if(hierarchical) chips.Add(new(point,0.55f*width,firstVertex,legacyMesh.Count-firstVertex));
                 count++;
             }
         }
@@ -175,7 +195,7 @@ internal static class ClusteredRocks
         {
             var worldSeed = int.TryParse(Environment.GetEnvironmentVariable("PLANETARY_GRAVEL_LAYOUT_SEED"),
                 System.Globalization.CultureInfo.InvariantCulture, out int seed) ? seed : 321173;
-            HierarchicalGravel.Place(mesh,legacyMesh,chips,fixedObstacles,Origin,Forward,Across,ground,worldSeed);
+            HierarchicalGravel.Place(mesh,legacyMesh,chips,[.. fixedObstacles, .. scattered],Origin,Forward,Across,ground,worldSeed);
         }
         return count;
     }
@@ -197,9 +217,15 @@ internal static class ClusteredRocks
     }
 
     private static bool AddPiece(List<Vertex> mesh, Piece piece, Vector2[] outline, Vector2 crackOffset,
-                                 Func<float,float,float?> ground, Random random, bool outlineAlreadyDetailed = false, bool fracturedCap = false)
+                                 Func<float,float,float?> ground, Random random, bool outlineAlreadyDetailed = false, bool fracturedCap = false,
+                                 bool sol4 = false)
     {
-        if(Weathering && piece.Slab && !outlineAlreadyDetailed) outline=WeatheredOutline(outline,random);
+        var weathered=Weathering || sol4;
+        var angular=sol4 && !piece.Slab;
+        // The lean comes from the piece's place, not from the shared random stream.
+        var leanAngle=7.3f*piece.Ahead+3.1f*piece.Side;
+        var lean=AngularTopSlope*new Vector2(MathF.Cos(leanAngle),MathF.Sin(leanAngle));
+        if(weathered && piece.Slab && !outlineAlreadyDetailed) outline=WeatheredOutline(outline,random);
         var center=Origin+piece.Ahead*Forward+piece.Side*Across;
         var turn=Matrix3x2.CreateRotation(piece.Angle);
         var bottom=new Vector3[outline.Length];
@@ -211,26 +237,29 @@ internal static class ClusteredRocks
         var centerEn=ToEn(localCenter);
         if(ground(centerEn.X,centerEn.Y) is not {} centerHeight) return false;
         var rockColor=(piece.Slab?SlabColor:CobblesColor)*(0.88f+0.26f*random.NextSingle());
-        if(Weathering)
+        if(weathered)
             rockColor=Vector3.Lerp(rockColor,LocalDust,piece.Slab?PaleStoneDustMix:DarkStoneDustMix);
-        var taper=piece.Slab?.93f:.62f;
+        var taper=piece.Slab?.93f:angular?AngularTaper:.62f;
         for(int i=0;i<outline.Length;i++)
         {
             var edge=ToEn(outline[i]); var rim=ToEn(Vector2.Lerp(outline[i],localCenter,.04f));
             var crown=ToEn(Vector2.Lerp(localCenter,outline[i],taper));
             if(ground(edge.X,edge.Y) is not {} low||ground(rim.X,rim.Y) is not {} mid||ground(crown.X,crown.Y) is not {} high) return false;
-            var burial=Weathering && piece.Height<=GravelMaximumHeight?piece.Height*1.1f:Burial;
+            var burial=weathered && piece.Height<=GravelMaximumHeight?piece.Height*1.1f:Burial;
             bottom[i]=Geometry.World(edge.X,edge.Y,low-burial);
-            shoulder[i]=Geometry.World(rim.X,rim.Y,mid+piece.Height*(piece.Slab?.72f:.50f));
+            shoulder[i]=Geometry.World(rim.X,rim.Y,mid+piece.Height*(piece.Slab?.72f:angular?AngularShoulder:.50f));
             var roughness=fracturedCap ? FractalSlabOutline.CapHeightFraction(outline[i]) : .81f+.19f*random.NextSingle();
+            // Linear in the outline's own coordinates, so the whole top is one tilted face.
+            if(angular) roughness=AngularTop+Vector2.Dot(outline[i]-localCenter,lean);
             cap[i]=Geometry.World(crown.X,crown.Y,high+piece.Height*roughness);
         }
-        var capCenter=Geometry.World(centerEn.X,centerEn.Y,centerHeight+piece.Height*.94f);
+        var capCenter=Geometry.World(centerEn.X,centerEn.Y,centerHeight+piece.Height*(angular?AngularTop:.94f));
         var volumeCenter=Geometry.World(centerEn.X,centerEn.Y,centerHeight);
         for(int i=0;i<outline.Length;i++)
         {
             int j=(i+1)%outline.Length;
             var shade=rockColor*(.91f+.17f*random.NextSingle());
+            if(angular) shade=rockColor; // no per-wedge stripes across a flat face; lighting separates the facets
             Face(bottom[i],bottom[j],shoulder[j],shade);
             Face(bottom[i],shoulder[j],shoulder[i],shade);
             Face(shoulder[i],shoulder[j],cap[j],shade);

@@ -35,9 +35,10 @@ internal static class ForegroundRocks
     public static void AddTo(List<Vertex> mesh, Func<float,float,float?> ground)
     {
         if (!Enabled) return;
-        if (Environment.GetEnvironmentVariable("PLANETARY_ROCK_PATCH") == "clustered")
+        var patch = Environment.GetEnvironmentVariable("PLANETARY_ROCK_PATCH");
+        if (patch is "clustered" or "sol4")
         {
-            ClusteredRocks.AddTo(mesh, ground);
+            ClusteredRocks.AddTo(mesh, ground, sol4: patch == "sol4");
             return;
         }
         var random = new Random(704);

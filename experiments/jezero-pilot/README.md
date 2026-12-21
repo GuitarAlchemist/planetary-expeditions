@@ -22,6 +22,16 @@ $mars = & ./experiments/jezero-pilot/Get-MarsTexture.ps1 -CacheDir data/cache/je
 - **Telescope:** choose `-Moon phobos` or `-Moon deimos`. O toggles the view and the mouse wheel changes magnification (up to 1000×). The selected fixture determines apparent size, direction and phase at Jezero; the silhouette comes from the [measured lunar meshes](MEASURED-MOONS.md). The body orientation is illustrative, not a solved ephemeris.
 - **Replay:** append `-Hidden -Seconds 12 -CaptureDir artifacts/jezero-pilot` for a short diagnostic. No GPU validation runs on standard CI; it compiles the optional shader variants and runs CPU checks. Generated assets are excluded from the public repository.
 
+## Sol 4 foreground study
+
+Add `-Sol4Rocks` to the Jezero pilot launcher to enable a small deterministic
+patch of low fractured slabs, angular stones and clustered gravel. The patch is
+inspired by Mastcam-Z, not a map of surveyed rocks. It does not alter measured
+terrain or collision. The best view is toward the southwest near the landing
+site; some of the patch is outside the default robot framing. Leave the switch
+off for the existing baseline. Fixed-camera GPU tests confirmed the result; the
+cost and temporal stability during movement have not been measured.
+
 ## Rebuild optional assets locally
 ```powershell
 $robotAssets = 'data/cache/jezero-pilot/assets'

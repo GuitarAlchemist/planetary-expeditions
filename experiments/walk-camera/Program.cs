@@ -79,6 +79,39 @@ Check("a stage without ground stays fixed", still.Eye == view.Eye && still.Targe
 CheckNeighborLifetime();
 CheckEmptyNeighbor();
 CheckFractalSeeds();
+CheckSol4Foreground();
+
+static void CheckSol4Foreground()
+{
+    static float? Slope(float east, float north) => 0.05f * east - 0.03f * north;
+    static List<Vertex> Build(bool sol4)
+    {
+        var built = new List<Vertex>();
+        ClusteredRocks.AddTo(built, Slope, sol4);
+        return built;
+    }
+
+    var mesh = Build(true);
+    Check("sol4 foreground is deterministic", mesh.SequenceEqual(Build(true)), $"{mesh.Count / 3} triangles");
+    Check("sol4 foreground differs from clustered", !mesh.SequenceEqual(Build(false)), "compared");
+
+    // A stone is a set of triangles that share corners. Each must reach below the ground.
+    var parent = new Dictionary<Vector3, Vector3>();
+    Vector3 Root(Vector3 p)
+    {
+        while (parent[p] != p) p = parent[p];
+        return p;
+    }
+
+    foreach (var vertex in mesh) parent.TryAdd(vertex.Position, vertex.Position);
+    for (var i = 0; i < mesh.Count; i += 3)
+        for (var j = 1; j < 3; j++)
+            parent[Root(mesh[i + j].Position)] = Root(mesh[i].Position);
+
+    var stones = parent.Keys.GroupBy(Root).ToList();
+    var floating = stones.Count(stone => stone.All(p => p.Y >= Slope(p.X, -p.Z)!.Value));
+    Check("every sol4 stone reaches into the ground", stones.Count > 30 && floating == 0, $"{stones.Count} stones, {floating} floating");
+}
 
 static void CheckFractalSeeds()
 {
