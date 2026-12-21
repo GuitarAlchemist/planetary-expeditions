@@ -138,9 +138,14 @@ internal static partial class Program
             renderer.SetPilotRobots(robots.RoverMesh(), robots.HelicopterMesh());
             if (Environment.GetEnvironmentVariable("PLANETARY_LOCAL_SOIL")=="1") renderer.SetLocalTerrainMaterial(robotAssets!);
             var materialMode=Environment.GetEnvironmentVariable("PLANETARY_ROBOT_MATERIALS");
-            if((robotView is "material" or "material-ref" or "shadow-pair") && (materialMode is "1" or "probe" or "env"))
-                renderer.SetIngenuityMaterials(robotAssets!,robots.MaterialHelicopterMesh(robotAssets!),materialMode=="probe",materialMode=="env");
-            stage = robots.View(stage,robotView);
+            var materialExhibit = robotView is "material" or "material-ref" or "shadow-pair";
+            var sceneEnvironment = materialMode == "scene-env";
+            // Flight uploads a different moving mesh; do not overlay the static material model in that mode.
+            if ((materialExhibit && materialMode is ("1" or "probe" or "env" or "scene-env"))
+                || (sceneEnvironment && robotView == "pair"))
+                renderer.SetIngenuityMaterials(robotAssets!,robots.MaterialHelicopterMesh(robotAssets!),materialMode=="probe",detailedEnvironment: materialMode=="env" || sceneEnvironment,sceneEnvironment: sceneEnvironment);
+            // An explicit comparison camera takes precedence over the default robot staging view.
+            if (options.ViewPath is null) stage = robots.View(stage,robotView);
         }
         if(moonDemo is not null)
         {
@@ -149,7 +154,11 @@ internal static partial class Program
             if(Environment.GetEnvironmentVariable("PLANETARY_MOON_DISABLED")!="1") renderer.SetMoonSky(moonDemo);
         }
         var camera = new WalkCamera(stage);
-        var controls = new WalkControls(window, camera);
+        var explore = new ExploreWheel();
+        ExploreAction? cinema = null;
+        ExploreView? cinemaReturn = null;
+        float cinemaSeconds = 0;
+        var controls = new WalkControls(window, camera, () => !explore.Open && cinema is null);
         var flight = robotView == "drone" ? robots?.CreateDrone(stage) : null;
 
         var telescope = new TelescopePilot();
@@ -175,14 +184,90 @@ internal static partial class Program
             || Environment.GetEnvironmentVariable("PLANETARY_TELESCOPE")=="1";
         if(telescopeEnabled) _ = new TelescopeControls(window,telescope);
         var droneControls = flight is not null ? new DroneControls(window,flight,
-            () => currentDestination is null && !telescope.Active) : null;
+            () => currentDestination is null && !telescope.Active && !explore.Open && cinema is null) : null;
         var views=new Dictionary<MoonDestinationPilot.Destination,Stage>();
         var destinationMarker=new LandingMarker(0,0);
         if(destinationDemo)Console.WriteLine("OBSERVATION | F6: Phobos | F7: Deimos | F8: Jezero.");
 
         // To look into something odd on screen without moving: the triangles' edges, and the same view without shadows.
         var viewChanged = false;
+        void StopCinema()
+        {
+            if (cinemaReturn is { } old) camera.SetView(old.Eye, old.Target);
+            cinemaReturn = null;
+            cinema = null;
+        }
+        List<ExploreAction> Choices()
+        {
+            var actions = new List<ExploreAction> { ExploreAction.Walk };
+            if (robots?.CinemaAnchor is not null) actions.Add(ExploreAction.Orbit);
+            if (telescopeEnabled) actions.Add(ExploreAction.Scope);
+            if (destinationDemo) actions.AddRange([ExploreAction.Phobos, ExploreAction.Deimos]);
+            if (robots?.CinemaAnchor is not null) actions.Add(ExploreAction.Sweep);
+            if (flight is not null) actions.Add(ExploreAction.Drone);
+            return actions;
+        }
+        void RunExplore(GlfwWindow w, ExploreAction? choice)
+        {
+            if (choice is null) return;
+            StopCinema();
+            switch (choice.Value)
+            {
+                case ExploreAction.Orbit or ExploreAction.Sweep:
+                    cinemaReturn = new(camera.Eye, camera.Target);
+                    cinema = choice;
+                    cinemaSeconds = 0;
+                    break;
+                case ExploreAction.Scope: SceneKey(w, GlfwKey.O, GlfwKeyAction.Press); break;
+                case ExploreAction.Phobos: SceneKey(w, GlfwKey.F6, GlfwKeyAction.Press); break;
+                case ExploreAction.Deimos: SceneKey(w, GlfwKey.F7, GlfwKeyAction.Press); break;
+                case ExploreAction.Drone: flight?.Launch(); break;
+            }
+            Console.WriteLine($"EXPLORE {choice}");
+        }
+        window.OnCursorPos += (_, pos) =>
+        {
+            if (!explore.Open) return;
+            var (width, height) = window.Size;
+            explore.Point(new((float)(pos.X - width * .5), (float)(pos.Y - height * .5)));
+        };
+        window.OnMouseButton += (w, button, action, _) =>
+        {
+            if (explore.Open && button == GlfwMouseButton.Left && action == GlfwButtonAction.Press)
+                RunExplore(w, explore.Pick());
+        };
+        if (Choices().Count > 1)
+            Console.WriteLine("EXPLORE Tab: wheel, point and release or click; Escape: cancel or leave cinematic camera.");
         window.OnKey += (w, key, _, action, _) =>
+        {
+            if (key == GlfwKey.Tab)
+            {
+                if (action == GlfwKeyAction.Press && currentDestination is null && !telescope.Active && flight?.Active != true)
+                {
+                    var choices = Choices();
+                    if (choices.Count <= 1) return;
+                    explore.PressTab(choices);
+                    controls.Clear();
+                    droneControls?.Clear();
+                }
+                else if (action == GlfwKeyAction.Release) RunExplore(w, explore.ReleaseTab());
+                return;
+            }
+            if (explore.Open)
+            {
+                if (key == GlfwKey.Escape && action == GlfwKeyAction.Press) explore.Cancel();
+                return;
+            }
+            if (cinema is not null && action == GlfwKeyAction.Press
+                && key is GlfwKey.Escape or GlfwKey.F6 or GlfwKey.F7 or GlfwKey.F8 or GlfwKey.O)
+            {
+                StopCinema();
+                if (key == GlfwKey.Escape) return;
+            }
+            SceneKey(w, key, action);
+        };
+
+        void SceneKey(GlfwWindow w, GlfwKey key, GlfwKeyAction action)
         {
             if (destinationDemo && action == GlfwKeyAction.Press)
             {
@@ -234,7 +319,7 @@ internal static partial class Program
                 (renderer.Wireframe, renderer.Shadows) = key == GlfwKey.F3 ? (!renderer.Wireframe, renderer.Shadows) : (renderer.Wireframe, !renderer.Shadows);
                 viewChanged = true;
             }
-        };
+        }
 
         // The scene on screen. It changes only when a check applies a new one.
         var (sun, marker) = Active(reloader);
@@ -273,12 +358,42 @@ internal static partial class Program
         }
 
 
+        void CaptureExplore(string directory)
+        {
+            void Capture(string name)
+            {
+                renderer.SetExploreWheel(explore);
+                if (!renderer.DrawFrame(ViewProjection(stage,camera,renderer.Size),
+                    DistantViewProjection(stage,camera,renderer.Size),Geometry.SunView(sun,stage.ShadowCenter,stage.ShadowRadius),
+                    Path.Combine(directory,name+".png"))) throw new InvalidOperationException($"Explore capture failed: {name}.");
+            }
+            var walking = new ExploreView(camera.Eye, camera.Target);
+            Capture("explore-0-walk");
+            var choices = Choices();
+            foreach (var action in new[] { ExploreAction.Orbit, ExploreAction.Sweep })
+            {
+                explore.PressTab(choices);
+                explore.Point(100 * ExploreWheel.Spoke(choices.IndexOf(action),choices.Count));
+                if (action == ExploreAction.Orbit) Capture("explore-1-wheel");
+                RunExplore(window,explore.ReleaseTab());
+                var shot = RoverCinema.View(action,action == ExploreAction.Orbit ? 6 : 2,robots!.CinemaAnchor!.Value,camera.Ground!)
+                    ?? throw new InvalidOperationException("Cinema shot has missing terrain.");
+                camera.SetView(shot.Eye,shot.Target);
+                Capture(action == ExploreAction.Orbit ? "explore-2-orbit" : "explore-3-sweep");
+            }
+            StopCinema();
+            if (new ExploreView(camera.Eye,camera.Target) != walking) throw new InvalidOperationException("Camera not restored exactly.");
+            Capture("explore-4-restored");
+            Console.WriteLine("EXPLORE SMOKE exact camera restore");
+        }
+
         void RunFrames()
         {
             while (!window.ShouldClose && clock.Elapsed.TotalSeconds < options.Seconds)
             {
                 Glfw.PollEvents();
                 var now = clock.Elapsed.TotalSeconds;
+                renderer.SetExploreWheel(explore);
                 if (destinationView is { } vista)
                 {
                     if(renderer.Ready())
@@ -325,7 +440,17 @@ internal static partial class Program
                         camera.SetView(view.Eye,view.Target);
                         stage=stage with { FieldOfView=view.VerticalFov };
                     }
-                    else controls.Update(dt);
+                    else if (cinema is { } mode && !explore.Open)
+                    {
+                        if (robots?.CinemaAnchor is { } rover && camera.Ground is { } ground
+                            && RoverCinema.View(mode, cinemaSeconds, rover, ground) is { } shot)
+                        {
+                            camera.SetView(shot.Eye, shot.Target);
+                            cinemaSeconds += Math.Clamp(dt, 0, .10f);
+                        }
+                        else StopCinema();
+                    }
+                    else if (!explore.Open) controls.Update(dt);
                 }
                 if (neighbor.IsPending)
                 {
@@ -388,6 +513,9 @@ internal static partial class Program
                         camera.Ground = stage.Ground;
                         if (flight is not null && stage.Ground is { } terrain) flight.Ground=terrain;
                         neighborShown = true;
+                        if (options.Hidden && Environment.GetEnvironmentVariable("PLANETARY_EXPLORE_SMOKE") == "1"
+                            && options.CaptureDirectory is { } explorePath && robots?.CinemaAnchor is { })
+                            CaptureExplore(explorePath);
                         if (destinationSmoke && options.CaptureDirectory is { } destinationPath)
                         {
                             RunMoonDestinationSmoke(renderer,stage,sun,marker,destinationPath);
@@ -662,11 +790,11 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// The same view for the distant terrain, from 50 m to 25 km. Within 50 m that layer lies under HiRISE anyway.
+    /// The CTX pass fills the view where no HiRISE mesh is drawn. Use the same near plane so it can fill the space immediately beyond a HiRISE edge.
     /// </summary>
     private static Matrix4x4 DistantViewProjection(Stage stage, WalkCamera camera, (int Width, int Height) size, Vector3? lookDirection=null)
     {
-        var projection = Matrix4x4.CreatePerspectiveFieldOfView(stage.FieldOfView, size.Width / (float)size.Height, 50f, 25_000f);
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(stage.FieldOfView, size.Width / (float)size.Height, 0.1f, 25_000f);
         projection.M22 = -projection.M22;
         return Matrix4x4.CreateLookTo(camera.Eye,lookDirection ?? camera.Direction,Vector3.UnitY) * projection;
     }

@@ -125,7 +125,7 @@ internal static class Geometry
     }
 
     /// <summary>The 5 x 5 dots of the letters the label uses, row by row from the top.</summary>
-    private static string Glyph(char letter) => letter switch
+    internal static string Glyph(char letter) => letter switch
     {
         'A' => "0111010001111111000110001",
         'C' => "0111110000100001000001111",

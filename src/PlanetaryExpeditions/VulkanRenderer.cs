@@ -466,7 +466,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             cb.PushConstants(layout,VkShaderStageFlags.VertexBit|VkShaderStageFlags.FragmentBit,offset:0,
                 new ReadOnlySpan<byte>(&push,sizeof(TerrainPush)));
         }
-        if (moonDestination is null && (robotHud ?? overlay) is { } visibleOverlay)
+        if (moonDestination is null && (exploreHud ?? robotHud ?? overlay) is { } visibleOverlay)
         {
             cb.BindVertexBuffer(0, visibleOverlay.Buffer);
             cb.Draw(visibleOverlay.Count, 1, 0, 0);
@@ -553,6 +553,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         DestroyMaterialPilot();
         DestroyMoonSky();
         DestroyMoonDestinations();
+        DestroyExploreWheel();
         DestroyRobotHud();
         Destroy(pilotRover);
         Destroy(pilotHelicopter);

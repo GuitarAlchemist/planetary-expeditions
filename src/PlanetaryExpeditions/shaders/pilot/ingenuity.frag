@@ -102,6 +102,22 @@ void main()
     vec3 fill = mix(vec3(.10,.070,.052),vec3(.29,.24,.20),skySide);
     fill = mix(fill,vec3(.16,.13,.105),rough*.7);
     if (@ENVIRONMENT@) fill = reflectedEnvironment(reflect(-v,n),rough);
-    vec3 ambient = albedo*(1.0-metal)*(.07+.08*max(n.y,0.0)) + fill*schlick(f0,nv);
+    vec3 diffuseSky = albedo*(1.0-metal)*(.07+.08*max(n.y,0.0));
+    if (@SCENE_ENVIRONMENT@)
+    {
+        // At dusk both the sky and the soil reflected by the metal darken.
+        // The broad sunward tint is dust-colored sky, not a second sun highlight.
+        vec3 reflectedRay = reflect(-v,n);
+        float daylight = smoothstep(-.15,.22,l.y);
+        float reflectedSky = smoothstep(-.14,.22,reflectedRay.y);
+        float sunward = pow(max(0.0,dot(reflectedRay,l)),mix(12.0,2.0,rough));
+        vec3 nightSky = vec3(.025,.032,.053);
+        fill *= mix(nightSky,vec3(1.0),daylight);
+        fill += vec3(.105,.059,.030) * daylight * reflectedSky * sunward;
+        diffuseSky *= mix(nightSky,vec3(1.0),daylight);
+        // A slope may face the solar direction at night, but it cannot see the Sun below the horizon.
+        direct *= smoothstep(-.012,.018,l.y);
+    }
+    vec3 ambient = diffuseSky + fill*schlick(f0,nv);
     outColor=vec4(direct+ambient,1.0);
 }

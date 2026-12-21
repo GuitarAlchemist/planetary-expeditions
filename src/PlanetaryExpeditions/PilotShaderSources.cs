@@ -17,11 +17,12 @@ internal static class PilotShaderSources
             .Replace("@SOIL_DECLARATIONS@",soil?"#include \"local-soil.glsl\"":"",StringComparison.Ordinal)
             .Replace("@SOIL_BLEND@",soil?"litTerrain = localSurface(litTerrain,n,toSun,visibility,sky);":"",StringComparison.Ordinal));
 
-    public static byte[] IngenuityFragment(string root,int? probeLayer,bool detailedEnvironment) =>
+    public static byte[] IngenuityFragment(string root,int? probeLayer,bool detailedEnvironment,bool sceneEnvironment=false) =>
         ShaderSources.Compile(PathOf(root,"ingenuity.frag"),ShaderKind.FragmentShader,source=>source
             .Replace("@LAYER@",probeLayer is int n?FormattableString.Invariant($"{n}.0"):"material",StringComparison.Ordinal)
             .Replace("@PROBE@",Literal(probeLayer is not null),StringComparison.Ordinal)
-            .Replace("@ENVIRONMENT@",Literal(detailedEnvironment),StringComparison.Ordinal));
+            .Replace("@ENVIRONMENT@",Literal(detailedEnvironment),StringComparison.Ordinal)
+            .Replace("@SCENE_ENVIRONMENT@",Literal(sceneEnvironment),StringComparison.Ordinal));
 
     private static string Literal(bool value)=>value?"true":"false";
 }

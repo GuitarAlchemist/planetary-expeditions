@@ -20,7 +20,7 @@ internal sealed unsafe partial class VulkanRenderer
     private VkSampler materialSampler;
     private VkDescriptorSet materialSet;
 
-    public void SetIngenuityMaterials(string assets, Vertex[] texturedGeometry, bool probe, bool detailedEnvironment=false)
+    public void SetIngenuityMaterials(string assets, Vertex[] texturedGeometry, bool probe, bool detailedEnvironment=false, bool sceneEnvironment=false)
     {
         var json=File.ReadAllText(Path.Combine(assets,"ingenuity-materials.json"));
         var definition=JsonSerializer.Deserialize<MaterialLayout>(json,new JsonSerializerOptions(JsonSerializerDefaults.Web))
@@ -68,7 +68,7 @@ internal sealed unsafe partial class VulkanRenderer
         var vertex=Shader(device,ShaderSources.Compile(PilotShader("ingenuity.vert"),ShaderKind.VertexShader));
         try
         {
-            var fragment=Shader(device,PilotShaderSources.IngenuityFragment(ShaderSources.Folder,probe?definition.Layers-1:null,detailedEnvironment));
+            var fragment=Shader(device,PilotShaderSources.IngenuityFragment(ShaderSources.Folder,probe?definition.Layers-1:null,detailedEnvironment,sceneEnvironment));
             try { materialPipeline=Pipeline(device,materialPipelineLayout,renderPass,vertex,fragment); }
             finally {device.DestroyShaderModule(fragment,null);}
         }

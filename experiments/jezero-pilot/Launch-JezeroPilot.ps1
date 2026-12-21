@@ -4,7 +4,7 @@ param(
   [Parameter(Mandatory)][string]$TerrainCache,
   [ValidateSet('Drone','Destinations','Telescope','Materials')][string]$Mode='Drone',
   [ValidateSet('phobos','deimos')][string]$Moon='phobos',
-  [string]$MoonFixture,[string]$MoonShapes,[string]$MarsTexture,[switch]$Sol4Rocks,
+  [string]$MoonFixture,[string]$MoonShapes,[string]$MarsTexture,[switch]$Sol4Rocks,[switch]$Sol4View,[switch]$SceneReflections,
   [int]$Seconds=43200,[switch]$Hidden,[string]$CaptureDir
 )
 $ErrorActionPreference='Stop'
@@ -23,6 +23,10 @@ if($Mode -eq 'Telescope'){
 }elseif($Mode -eq 'Destinations' -and !$MarsTexture) {
   throw 'Use -MarsTexture with the NASA Viking texture cache. See README.md.'
 }
+if($Sol4View -and $Mode -eq 'Destinations'){
+  $view=Join-Path $PSScriptRoot 'scenes/sol4-foreground-view.json'
+  $Sol4Rocks=$true
+}
 $argv=@($scene,'--terrain',(Resolve-Path -LiteralPath "$elevation/jezero-landing.json").Path,
  '--neighbor',(Resolve-Path -LiteralPath "$elevation/jezero-landing-south.json").Path,
  '--distant',(Resolve-Path -LiteralPath "$elevation/jezero-ctx-distant.json").Path,'--seconds',"$Seconds")
@@ -31,7 +35,7 @@ if($Hidden){$argv+='--hidden'}
 if($CaptureDir){$null=New-Item -Force -ItemType Directory $CaptureDir;$argv+=@('--capture-dir',(Resolve-Path -LiteralPath $CaptureDir).Path)}
 $replay=$Hidden -and $CaptureDir
 $assetMode=if($Mode -eq 'Telescope'){$null}else{$asset}
-$modeName=switch($Mode){'Telescope'{'pair'}'Materials'{'material-ref'} default{'drone'}}
+$modeName=switch($Mode){'Telescope'{'pair'}'Materials'{'material-ref'} 'Destinations'{if($SceneReflections){'pair'}else{'drone'}} default{'drone'}}
 $vars=@{
   PLANETARY_FOREGROUND_ROCKS=$(if($Sol4Rocks){'1'}else{[Environment]::GetEnvironmentVariable('PLANETARY_FOREGROUND_ROCKS')});
   PLANETARY_ROCK_PATCH=$(if($Sol4Rocks){'sol4'}else{[Environment]::GetEnvironmentVariable('PLANETARY_ROCK_PATCH')});
@@ -40,7 +44,7 @@ $vars=@{
   PLANETARY_MOON_FIXTURE=$(if($MoonFixture){(Resolve-Path -LiteralPath $MoonFixture).Path});
   PLANETARY_MOON_SHAPES=$(if($MoonShapes){(Resolve-Path -LiteralPath $MoonShapes).Path});
   PLANETARY_MARS_TEXTURE=$(if($MarsTexture){(Resolve-Path -LiteralPath $MarsTexture).Path});
-  PLANETARY_ROBOT_MATERIALS=$(if($Mode -eq 'Materials'){'env'}else{'0'});
+  PLANETARY_ROBOT_MATERIALS=$(if($Mode -eq 'Materials'){'env'}elseif($Mode -eq 'Destinations' -and $SceneReflections){'scene-env'}else{'0'});
   PLANETARY_LOCAL_SOIL='1'; PLANETARY_SKY_STUDY='1'; PLANETARY_ROBOT_HUD=$(if($Mode -eq 'Materials'){'0'}else{'1'});
   PLANETARY_DRONE_SMOKE=([int]($replay -and $Mode -eq 'Drone')).ToString();
   PLANETARY_MOON_DESTINATION_SMOKE=([int]($replay -and $Mode -eq 'Destinations')).ToString();

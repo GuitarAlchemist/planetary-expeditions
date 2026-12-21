@@ -33,12 +33,13 @@ byte[][] pilotBinaries =
     ShaderSources.Compile(PilotShaderSources.PathOf(folder,"ingenuity.vert"),ShaderKind.VertexShader),
     PilotShaderSources.IngenuityFragment(folder,probeLayer:null,detailedEnvironment:true),
     PilotShaderSources.IngenuityFragment(folder,probeLayer:10,detailedEnvironment:false),
+    PilotShaderSources.IngenuityFragment(folder,probeLayer:null,detailedEnvironment:true,sceneEnvironment:true),
     ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon.vert"),ShaderKind.VertexShader),
     ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon.frag"),ShaderKind.FragmentShader),
     ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon-shape.vert"),ShaderKind.VertexShader),
     ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon-shape.frag"),ShaderKind.FragmentShader),
 ];
-Check("all optional Jezero shader variants compile without a GPU",pilotBinaries.All(x=>x.Length>20&&BitConverter.ToUInt32(x)==0x07230203),"10 shader variants");
+Check("all optional Jezero shader variants compile without a GPU",pilotBinaries.All(x=>x.Length>20&&BitConverter.ToUInt32(x)==0x07230203),$"{pilotBinaries.Length} shader variants");
 
 
 // Broken copies, in a folder of their own.

@@ -14,7 +14,7 @@ internal sealed class WalkControls
     private readonly HashSet<GlfwKey> _held = [];
     private (double X, double Y)? _dragFrom;
 
-    public WalkControls(GlfwWindow window, WalkCamera camera)
+    public WalkControls(GlfwWindow window, WalkCamera camera, Func<bool> enabled)
     {
         _camera = camera;
 
@@ -25,7 +25,7 @@ internal sealed class WalkControls
             {
                 _held.Remove(key);
             }
-            else if (action == GlfwKeyAction.Press)
+            else if (action == GlfwKeyAction.Press && enabled())
             {
                 _held.Add(key);
                 if (key == GlfwKey.R)
@@ -38,18 +38,20 @@ internal sealed class WalkControls
         {
             if (button == GlfwMouseButton.Right)
             {
-                _dragFrom = action == GlfwButtonAction.Press ? (w.CursorPos.X, w.CursorPos.Y) : null;
+                _dragFrom = action == GlfwButtonAction.Press && enabled() ? (w.CursorPos.X, w.CursorPos.Y) : null;
             }
         };
         window.OnCursorPos += (_, position) =>
         {
-            if (_dragFrom is { } from)
+            if (enabled() && _dragFrom is { } from)
             {
                 _camera.Look((float)(position.X - from.X) * RadiansPerPixel, (float)(from.Y - position.Y) * RadiansPerPixel);
                 _dragFrom = (position.X, position.Y);
             }
         };
     }
+
+    public void Clear() { _held.Clear(); _dragFrom = null; }
 
     /// <summary>Walks for the time since the last frame, as the held keys say.</summary>
     public void Update(float seconds) => _camera.Walk(

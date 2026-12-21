@@ -14,6 +14,7 @@ internal sealed partial class RobotPilot
     private readonly Vertex[][] rotors;
     private readonly Pose rover, parkedHeli;
     private readonly bool roverVisible, heliVisible;
+    internal Vector3? CinemaAnchor => roverVisible ? rover.Position : null;
 
     private readonly record struct Pose(Vector3 Position, Matrix4x4 Basis)
     {

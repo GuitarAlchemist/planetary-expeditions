@@ -22,6 +22,18 @@ $mars = & ./experiments/jezero-pilot/Get-MarsTexture.ps1 -CacheDir data/cache/je
 - **Telescope:** choose `-Moon phobos` or `-Moon deimos`. O toggles the view and the mouse wheel changes magnification (up to 1000×). The selected fixture determines apparent size, direction and phase at Jezero; the silhouette comes from the [measured lunar meshes](MEASURED-MOONS.md). The body orientation is illustrative, not a solved ephemeris.
 - **Replay:** append `-Hidden -Seconds 12 -CaptureDir artifacts/jezero-pilot` for a short diagnostic. No GPU validation runs on standard CI; it compiles the optional shader variants and runs CPU checks. Generated assets are excluded from the public repository.
 
+## Explore the scene
+
+Hold **Tab**, point at a card, and release to choose. **Orbit** and **Sweep**
+frame the parked rover; **Escape** returns to the preceding view. See
+[wheel controls and tests](EXPLORATION.md).
+
+With `-Mode Destinations`, add `-SceneReflections` for scene-aware reflections on
+parked Ingenuity (this mode does not fly), and `-Sol4View` to open at a wider
+study camera aimed at the rocks. Both switches are optional; the default
+flight and telescope entry points are unchanged. See the
+[reflection experiment](REFLECTIONS.md) for limits.
+
 ## Sol 4 foreground study
 
 Add `-Sol4Rocks` to the Jezero pilot launcher to enable a small deterministic

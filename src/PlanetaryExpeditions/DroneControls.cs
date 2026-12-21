@@ -14,7 +14,7 @@ internal sealed class DroneControls
         window.OnKey += (_, key, _, action, _) =>
         {
             if (action==GlfwKeyAction.Release) _held.Remove(key);
-            else if (action==GlfwKeyAction.Press)
+            else if (action==GlfwKeyAction.Press && (Flight.Active || canLaunch()))
             {
                 _held.Add(key);
                 if (key==GlfwKey.F && !Flight.Active && canLaunch()) Flight.Launch();
@@ -24,7 +24,7 @@ internal sealed class DroneControls
         window.OnMouseButton += (w,button,action,_) =>
         {
             if (button == GlfwMouseButton.Right)
-                _drag = action==GlfwButtonAction.Press ? (w.CursorPos.X,w.CursorPos.Y) : null;
+                _drag = action==GlfwButtonAction.Press && Flight.Active ? (w.CursorPos.X,w.CursorPos.Y) : null;
         };
         window.OnCursorPos += (_,p) =>
         {
@@ -33,6 +33,8 @@ internal sealed class DroneControls
             _drag=(p.X,p.Y);
         };
     }
+
+    public void Clear() { _held.Clear(); _drag = null; }
 
     // GLFW's named keys correspond to US-layout physical positions (WASD is ZQSD on AZERTY).
     public DroneFlight.Stick Read() => new(Axis(GlfwKey.W,GlfwKey.S),Axis(GlfwKey.D,GlfwKey.A),Axis(GlfwKey.Space,GlfwKey.C),
