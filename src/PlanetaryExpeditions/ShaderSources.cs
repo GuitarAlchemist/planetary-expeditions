@@ -22,13 +22,13 @@ internal static unsafe class ShaderSources
         Compile(Path.Combine(folder, "shadow.vert"), ShaderKind.VertexShader));
 
     /// <exception cref="InvalidDataException">The file is missing or does not compile. The message says where.</exception>
-    public static byte[] Compile(string path, ShaderKind kind)
+    public static byte[] Compile(string path, ShaderKind kind, Func<string,string>? configure=null)
     {
         path = Path.GetFullPath(path);
         byte[] source;
         try
         {
-            source = File.ReadAllBytes(path);
+            source = configure is null ? File.ReadAllBytes(path) : System.Text.Encoding.UTF8.GetBytes(configure(File.ReadAllText(path)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

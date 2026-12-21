@@ -1,0 +1,51 @@
+param(
+  [Parameter(Mandatory)][string]$Executable,
+  [Parameter(Mandatory)][string]$AssetCache,
+  [Parameter(Mandatory)][string]$TerrainCache,
+  [ValidateSet('Drone','Destinations','Telescope','Materials')][string]$Mode='Drone',
+  [ValidateSet('phobos','deimos')][string]$Moon='phobos',
+  [string]$MoonFixture,[string]$MoonShapes,[string]$MarsTexture,
+  [int]$Seconds=43200,[switch]$Hidden,[string]$CaptureDir
+)
+$ErrorActionPreference='Stop'
+$exe=(Resolve-Path -LiteralPath $Executable).Path
+$asset=(Resolve-Path -LiteralPath $AssetCache).Path
+$elevation=(Resolve-Path -LiteralPath $TerrainCache).Path
+$scene=Join-Path $PSScriptRoot 'scenes/sol46-illustration.json'
+$view=$null
+if($Mode -eq 'Telescope'){
+  if(!$MoonFixture){$MoonFixture=Join-Path $PSScriptRoot "scenes/moon-$Moon.json"}
+  if(!$MoonShapes){throw 'Use -MoonShapes with the measured NAIF model cache. See MEASURED-MOONS.md.'}
+  $scene=Join-Path $PSScriptRoot "scenes/moon-$Moon-scene.json"
+}elseif($Mode -eq 'Materials'){
+  $scene=Join-Path $PSScriptRoot 'scenes/material-aligned-scene.json'
+  $view=Join-Path $PSScriptRoot 'scenes/material-aligned-view.json'
+}elseif($Mode -eq 'Destinations' -and !$MarsTexture) {
+  throw 'Use -MarsTexture with the NASA Viking texture cache. See README.md.'
+}
+$argv=@($scene,'--terrain',(Resolve-Path -LiteralPath "$elevation/jezero-landing.json").Path,
+ '--neighbor',(Resolve-Path -LiteralPath "$elevation/jezero-landing-south.json").Path,
+ '--distant',(Resolve-Path -LiteralPath "$elevation/jezero-ctx-distant.json").Path,'--seconds',"$Seconds")
+if($view){$argv+=@('--view',$view)}
+if($Hidden){$argv+='--hidden'}
+if($CaptureDir){$null=New-Item -Force -ItemType Directory $CaptureDir;$argv+=@('--capture-dir',(Resolve-Path -LiteralPath $CaptureDir).Path)}
+$replay=$Hidden -and $CaptureDir
+$assetMode=if($Mode -eq 'Telescope'){$null}else{$asset}
+$modeName=switch($Mode){'Telescope'{'pair'}'Materials'{'material-ref'} default{'drone'}}
+$vars=@{
+  PLANETARY_ROBOT_ASSETS=$assetMode; PLANETARY_ROBOT_VIEW=$modeName;
+  PLANETARY_MOON_DESTINATIONS=([int]($Mode -eq 'Destinations')).ToString();
+  PLANETARY_MOON_FIXTURE=$(if($MoonFixture){(Resolve-Path -LiteralPath $MoonFixture).Path});
+  PLANETARY_MOON_SHAPES=$(if($MoonShapes){(Resolve-Path -LiteralPath $MoonShapes).Path});
+  PLANETARY_MARS_TEXTURE=$(if($MarsTexture){(Resolve-Path -LiteralPath $MarsTexture).Path});
+  PLANETARY_ROBOT_MATERIALS=$(if($Mode -eq 'Materials'){'env'}else{'0'});
+  PLANETARY_LOCAL_SOIL='1'; PLANETARY_SKY_STUDY='1'; PLANETARY_ROBOT_HUD=$(if($Mode -eq 'Materials'){'0'}else{'1'});
+  PLANETARY_DRONE_SMOKE=([int]($replay -and $Mode -eq 'Drone')).ToString();
+  PLANETARY_MOON_DESTINATION_SMOKE=([int]($replay -and $Mode -eq 'Destinations')).ToString();
+}
+$before=@{}
+try{
+  foreach($k in $vars.Keys){$before[$k]=[Environment]::GetEnvironmentVariable($k,'Process');if($null -eq $vars[$k]){Remove-Item -LiteralPath "Env:$k" -ErrorAction SilentlyContinue}else{[Environment]::SetEnvironmentVariable($k,$vars[$k],'Process')}}
+  & $exe @argv
+  if($LASTEXITCODE){throw "Pilot exited $LASTEXITCODE"}
+}finally{foreach($k in $before.Keys){if($null -eq $before[$k]){Remove-Item -LiteralPath "Env:$k" -ErrorAction SilentlyContinue}else{[Environment]::SetEnvironmentVariable($k,$before[$k],'Process')}}}

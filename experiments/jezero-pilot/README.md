@@ -1,0 +1,36 @@
+# Jezero pilot (optional)
+The standard Jezero scene remains independent of these caches. This pilot combines measured HiRISE/CTX elevation with illustrative robot placement, flight, materials and sky. The moons' selectable viewpoints do not reconstruct historical sites or assume a calibrated camera/exposure. Never add downloads, baked asset binaries, or captures to Git.
+
+## Run with existing caches
+From repository root (PowerShell), build the project as usual, then use the integrated executable, existing pilot asset directory and existing terrain cache:
+```powershell
+pwsh -File experiments/jezero-pilot/Launch-JezeroPilot.ps1 -Executable $exe -AssetCache $robotAssets -TerrainCache $terrainCache -Mode Drone
+```
+`$robotAssets` is the original pilot's `assets` directory or a rebuilt cache. `$terrainCache` is the distant-terrain experiment's `data/cache` directory containing `jezero-landing.json`, `jezero-landing-south.json`, `jezero-ctx-distant.json`, and their referenced float rasters. Leave the existing caches in place; the launcher reads them by explicit argument.
+## Visit the moons and look back at Mars
+
+With .NET Release built and the existing terrain/robot caches above, prepare the additional assets (existing Go and Python 3, no additional packages):
+
+```powershell
+$shapes = & ./experiments/jezero-pilot/Get-MoonShapes.ps1 -CacheDir data/cache/jezero-pilot/moons
+$mars = & ./experiments/jezero-pilot/Get-MarsTexture.ps1 -CacheDir data/cache/jezero-pilot/mars
+& ./experiments/jezero-pilot/Launch-JezeroPilot.ps1 -Executable $exe -AssetCache $robotAssets -TerrainCache $terrainCache -Mode Destinations -MarsTexture $mars
+& ./experiments/jezero-pilot/Launch-JezeroPilot.ps1 -Executable $exe -AssetCache $robotAssets -TerrainCache $terrainCache -Mode Telescope -Moon phobos -MoonShapes $shapes
+```
+
+- **Destinations:** F6 visits Phobos, F7 visits Deimos, F8 returns to Jezero. Aperture-free illustrative viewpoints face a globe mapped with the [NASA Viking/USGS Mars mosaic](https://science.nasa.gov/3d-resources/mars/). Their terrain and globe orientation are not location or epoch reconstructions.
+- **Telescope:** choose `-Moon phobos` or `-Moon deimos`. O toggles the view and the mouse wheel changes magnification (up to 1000×). The selected fixture determines apparent size, direction and phase at Jezero; the silhouette comes from the [measured lunar meshes](MEASURED-MOONS.md). The body orientation is illustrative, not a solved ephemeris.
+- **Replay:** append `-Hidden -Seconds 12 -CaptureDir artifacts/jezero-pilot` for a short diagnostic. No GPU validation runs on standard CI; it compiles the optional shader variants and runs CPU checks. Generated assets are excluded from the public repository.
+
+## Rebuild optional assets locally
+```powershell
+$robotAssets = 'data/cache/jezero-pilot/assets'
+pwsh -File experiments/jezero-pilot/Get-RobotSources.ps1 -AssetCache $robotAssets
+pwsh -File experiments/jezero-pilot/Bake-Robots.ps1 -AssetCache $robotAssets -Blender $blenderExecutable
+```
+The downloader verifies both SHA-256 values before promoting files into the cache. Use `-SeedCache` to copy-and-verify already-downloaded originals without network. The bake runs offline using an existing Blender. For additional textures or HUD, supply `-WithMaterials` or `-WithHud` plus an existing Python executable with Pillow (and NumPy for materials); the scripts do not install anything. HUD recipe uses installed Windows Segoe UI font files and does not redistribute them. Missing baked content may reduce visual fidelity; an existing complete pilot cache is preferred for comparing screenshots. Baked materials are illustrative, not NASA-calibrated imagery.
+
+## Credits
+- [Perseverance](https://science.nasa.gov/3d-resources/mars-2020-perseverance-rover/): NASA/Jet Propulsion Laboratory.
+- [Ingenuity](https://science.nasa.gov/3d-resources/ingenuity-mars-helicopter/): NASA/Brian E. Kumanchik.
+- Robot staging inspired by [NASA's WATSON selfie](https://science.nasa.gov/photojournal/perseverances-selfie-with-ingenuity/); not a reconstruction. NASA assets are fetched separately; respect [NASA media guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/). Existing BRUTAL and third-party notices remain in the parent project.

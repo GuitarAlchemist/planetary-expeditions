@@ -40,6 +40,9 @@ internal sealed class WalkCamera
     /// <summary>Returns to the stage's own view, exactly.</summary>
     public void Reset() => (Eye, Target) = (_stage.Eye, _stage.Target);
 
+    /// <summary>Uses the virtual flight rig or restores the walking view after landing.</summary>
+    public void SetView(Vector3 eye,Vector3 target) => (Eye,Target)=(eye,target);
+
     /// <summary>Turns right and up by some radians. It stops short of straight up and down, where right is undefined.</summary>
     public void Look(float right, float up)
     {

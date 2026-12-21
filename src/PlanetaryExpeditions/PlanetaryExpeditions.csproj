@@ -25,7 +25,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="shaders\*.vert;shaders\*.frag;shaders\*.glsl" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="shaders\*.vert;shaders\*.frag;shaders\*.glsl;shaders\pilot\*.vert;shaders\pilot\*.frag;shaders\pilot\*.glsl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\scenes\synthetic\*.json" LinkBase="scenes" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\NOTICE.txt;..\..\THIRD_PARTY.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\LICENSES\**\*.txt" LinkBase="LICENSES" CopyToOutputDirectory="PreserveNewest" />

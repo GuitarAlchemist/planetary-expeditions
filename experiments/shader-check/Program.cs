@@ -25,6 +25,22 @@ Check("compiled terrain locations, types and shadow sampler match C#", true, "re
 foreach (var module in new[] { vertex, fragment, shadow }) module.PushLayout();
 Check("compiled push layouts match C#", true, "matrix, light array, viewport and total size");
 
+byte[][] pilotBinaries =
+[
+    PilotShaderSources.Terrain(folder,dust:true,grain:true),
+    PilotShaderSources.Terrain(folder,dust:false,grain:false,centerTap:true,probe:true,shift:true),
+    PilotShaderSources.Terrain(folder,dust:true,grain:true,soil:true),
+    ShaderSources.Compile(PilotShaderSources.PathOf(folder,"ingenuity.vert"),ShaderKind.VertexShader),
+    PilotShaderSources.IngenuityFragment(folder,probeLayer:null,detailedEnvironment:true),
+    PilotShaderSources.IngenuityFragment(folder,probeLayer:10,detailedEnvironment:false),
+    ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon.vert"),ShaderKind.VertexShader),
+    ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon.frag"),ShaderKind.FragmentShader),
+    ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon-shape.vert"),ShaderKind.VertexShader),
+    ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon-shape.frag"),ShaderKind.FragmentShader),
+];
+Check("all optional Jezero shader variants compile without a GPU",pilotBinaries.All(x=>x.Length>20&&BitConverter.ToUInt32(x)==0x07230203),"10 shader variants");
+
+
 // Broken copies, in a folder of their own.
 var copy = Directory.CreateTempSubdirectory("planetary-shaders-");
 try
@@ -45,6 +61,14 @@ try
     File.Delete(Path.Combine(copy.FullName, "terrain-contract.glsl"));
     var missing = Error(() => ShaderSources.Compile(Path.Combine(copy.FullName, "shadow.vert"), ShaderKind.VertexShader));
     Check("a missing include is refused", missing?.Contains("terrain-contract.glsl", StringComparison.Ordinal) == true, missing?.Split('\n')[0] ?? "accepted");
+    // Restore the generated include before checking the other dependency on its own.
+    File.Copy(Path.Combine(folder, "terrain-contract.glsl"), Path.Combine(copy.FullName, "terrain-contract.glsl"));
+    File.Delete(Path.Combine(copy.FullName, "terrain-label.glsl"));
+    var missingLabelRule = Error(() => ShaderSources.LoadTerrain(copy.FullName));
+    Check("a missing shared label rule is refused",
+        missingLabelRule?.Contains("terrain-label.glsl", StringComparison.Ordinal) == true,
+        missingLabelRule?.Split('\n')[0] ?? "accepted");
+
     var absent = Error(() => ShaderSources.LoadTerrain(Path.Combine(copy.FullName, "nowhere")));
     Check("a missing file is refused with its path", absent?.Contains("terrain.vert", StringComparison.Ordinal) == true, absent ?? "accepted");
 }

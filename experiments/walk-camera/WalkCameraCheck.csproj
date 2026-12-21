@@ -16,6 +16,11 @@
     <Compile Include="..\..\src\PlanetaryExpeditions\TerrainTile.cs" Link="App\TerrainTile.cs" />
     <Compile Include="..\scene-reload\SceneReload.cs" Link="App\SceneReload.cs" />
     <Compile Include="..\scene-reload\ReloadOutcome.cs" Link="App\ReloadOutcome.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\ForegroundRocks.cs" Link="App\ForegroundRocks.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\ClusteredRocks.cs" Link="App\ClusteredRocks.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\FractalSlabOutline.cs" Link="App\FractalSlabOutline.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\HierarchicalGravel.cs" Link="App\HierarchicalGravel.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\RockRayExport.cs" Link="App\RockRayExport.cs" />
   </ItemGroup>
 
 </Project>

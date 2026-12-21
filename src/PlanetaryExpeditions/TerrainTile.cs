@@ -139,7 +139,10 @@ internal sealed class TerrainTile
         var mesh = new List<Vertex>((_tile.Columns - 1) * (_tile.Rows - 1) * 6);
         AddGround(mesh, 0, _tile.Columns - 1, 0, _tile.Rows - 1);
 
-        if (Height((float)marker.East, (float)marker.North) is { } ground)
+        // Exhibits and celestial destinations use their own HUD, not the terrain diagnostic labels.
+        var showDiagnosticLabels = string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PLANETARY_ROBOT_ASSETS")) &&
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PLANETARY_MOON_FIXTURE"));
+        if (showDiagnosticLabels && Height((float)marker.East, (float)marker.North) is { } ground)
         {
             AddMarkerPost(mesh, marker, ground);
         }
@@ -148,9 +151,42 @@ internal sealed class TerrainTile
             Console.WriteLine("MARKER not shown: the tile has no ground there");
         }
 
-        AddLabel(mesh, "JEZERO HIRISE TERRAIN", row: 0);
-        AddLabel(mesh, "POST AT LANDING SITE", row: 1);
-        AddLabel(mesh, "COLOR SKY SUN ASSUMED", row: 2);
+        var firstRockVertex = mesh.Count;
+        ForegroundRocks.AddTo(mesh, Height);
+        var rayExport = Environment.GetEnvironmentVariable("PLANETARY_ROCK_RAY_EXPORT");
+        if (!string.IsNullOrWhiteSpace(rayExport))
+            RockRayExport.Write(rayExport, mesh, firstRockVertex, Height);
+        if (showDiagnosticLabels)
+        {
+            AddLabel(mesh, "JEZERO HIRISE TERRAIN", row: 0);
+            AddLabel(mesh, "POST AT LANDING SITE", row: 1);
+            AddLabel(mesh, "COLOR SKY SUN ASSUMED", row: 2);
+        }
+        return [.. mesh];
+    }
+
+    /// <summary>
+    /// Distant scenery from a coarse tile such as tools/CtxImport writes: one sample in <paramref name="stride"/> each
+    /// way, with a hole wherever one of a cell's four corners has no data, so nothing is filled in. It is never part of
+    /// a stage's ground: the camera does not walk on it.
+    /// </summary>
+    public Vertex[] BuildDistantMesh(int stride)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(stride, 1);
+        var mesh = new List<Vertex>();
+        for (var row = 0; row + stride < _tile.Rows; row += stride)
+        {
+            for (var column = 0; column + stride < _tile.Columns; column += stride)
+            {
+                if (Corner(column, row) is { } a && Corner(column + stride, row) is { } b && Corner(column + stride, row + stride) is { } c && Corner(column, row + stride) is { } d)
+                {
+                    AddQuad(mesh, a, b, c, d);
+                }
+            }
+        }
+
+        if (mesh.Count == 0)
+            throw new InvalidDataException("the distant tile has no drawable terrain");
         return [.. mesh];
     }
 

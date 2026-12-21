@@ -1,0 +1,26 @@
+{
+  "utc": "2026-12-21T03:20:00Z",
+  "target": 401,
+  "sunAzimuth": 312.79931411,
+  "sunElevation": -41.892365381,
+  "moons": [
+    {
+      "id": 401,
+      "azimuth": 235.248632797,
+      "elevation": 44.11318782,
+      "arcseconds": 817.9537,
+      "phase": 69.5368,
+      "litFraction": 0.6747896,
+      "rangeKm": 6556.4694094
+    },
+    {
+      "id": 402,
+      "azimuth": 48.70324969,
+      "elevation": -67.669917644,
+      "arcseconds": 121.1203,
+      "phase": 126.0503,
+      "litFraction": 0.20573319999999998,
+      "rangeKm": 26566.398305
+    }
+  ]
+}

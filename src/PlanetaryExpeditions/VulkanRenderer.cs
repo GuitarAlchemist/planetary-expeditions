@@ -4,9 +4,12 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using Brutal;
 using Brutal.GlfwApi;
 using Brutal.Numerics;
+using Brutal.ShaderCApi;
+using Brutal.Strings;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
 
@@ -15,13 +18,33 @@ namespace PlanetaryExpeditions;
 /// <summary>
 /// Draws meshes, lit by one sun and casting their shadows, into a window of any size. It can save the frame it presents.
 /// </summary>
-internal sealed unsafe class VulkanRenderer : IDisposable
+internal sealed unsafe partial class VulkanRenderer : IDisposable
 {
     private const int FramesInFlight = 2;
     private const int ApiVersion13 = (1 << 22) | (3 << 12);
     private const VkFormat ColorFormat = VkFormat.B8G8R8A8SRGB;
     private const VkFormat DepthFormat = VkFormat.D32SFloat;
-    private const int ShadowSize = 2048;
+    private readonly int shadowSize = Environment.GetEnvironmentVariable("PLANETARY_FINE_SHADOW_MAP") == "1" ? 4096 : 2048;
+
+    private const string DustExperimentVariable = "PLANETARY_DUST_EXPERIMENT";
+    private static readonly string DustEnabledGlsl =
+        Environment.GetEnvironmentVariable(DustExperimentVariable) == "1" ? "true" : "false";
+
+    private const string GroundGrainExperimentVariable = "PLANETARY_GRAIN_EXPERIMENT";
+    private static readonly string GroundGrainEnabledGlsl =
+        Environment.GetEnvironmentVariable(GroundGrainExperimentVariable) == "1" ? "true" : "false";
+
+    // Diagnostic only: remove the 3 x 3 loop while retaining the linear comparison sampler.
+    private const string CenterShadowTapVariable = "PLANETARY_CENTER_SHADOW_TAP";
+    private static readonly string CenterShadowTapGlsl =
+        Environment.GetEnvironmentVariable(CenterShadowTapVariable) == "1" ? "true" : "false";
+
+    private static readonly string ShadowWalkProbeGlsl =
+        Environment.GetEnvironmentVariable("PLANETARY_SHADOW_WALK_PROBE") == "1" ? "true" : "false";
+    private static readonly string ShadowWalkShiftGlsl =
+        Environment.GetEnvironmentVariable("PLANETARY_SHADOW_WALK_SHIFT") == "1" ? "0.5" : "0.0";
+
+
 
     private readonly Instance instance;
     private readonly VkSurfaceKHR surface;
@@ -66,11 +89,32 @@ internal sealed unsafe class VulkanRenderer : IDisposable
     private bool stale;
 
     private GpuMesh? mesh;
+    private GpuMesh? pilotRover;
+    private GpuMesh? pilotHelicopter;
+
+    public void SetPilotRobots(Vertex[] rover, Vertex[] helicopter)
+    {
+        pilotRover = rover.Length == 0 ? null : Upload(rover);
+        pilotHelicopter = helicopter.Length == 0 ? null : Upload(helicopter);
+    }
+
+    public void SetPilotHelicopter(Vertex[] geometry)
+    {
+        device.WaitIdle(); // Capture prototype only; not for timing or production animation.
+        Destroy(pilotHelicopter);
+        pilotHelicopter = geometry.Length == 0 ? null : Upload(geometry);
+    }
     private readonly List<GpuMesh> neighbors = [];
+    private GpuMesh? distant;
+    private GpuMesh? overlay;
+    private GpuMesh? daySky;
+    private int? skySample;
+    private const string DaySkyExperimentVariable = "PLANETARY_SKY_STUDY";
+    private static readonly bool DaySkyEnabled = Environment.GetEnvironmentVariable(DaySkyExperimentVariable) == "1";
     private int frame;
 
 
-    /// <param name="shaders">Compiled already, so that a broken file is reported before any window opens.</param>
+
     public VulkanRenderer(GlfwWindow window, TerrainShaders shaders)
     {
         var glfwExtensions = Glfw.GetRequiredInstanceExtensions(out var extensionCount);
@@ -119,7 +163,7 @@ internal sealed unsafe class VulkanRenderer : IDisposable
 
         // The shadow map: what the sun sees, as depths. Beyond its edge everything is lit.
         shadowPass = CreateShadowPass(device);
-        shadowImage = device.CreateImage(DepthImage(ShadowSize, ShadowSize, VkImageUsageFlags.SampledBit), null);
+        shadowImage = device.CreateImage(DepthImage(shadowSize, shadowSize, VkImageUsageFlags.SampledBit), null);
         shadowMemory = device.AllocateMemory(physical, shadowImage, VkMemoryPropertyFlags.DeviceLocalBit, null);
         device.BindImageMemory(shadowImage, shadowMemory, ByteSize.Zero);
         shadowView = device.CreateImageView(View(shadowImage, DepthFormat, VkImageAspectFlags.DepthBit), null);
@@ -129,8 +173,8 @@ internal sealed unsafe class VulkanRenderer : IDisposable
             RenderPass = shadowPass,
             AttachmentCount = 1,
             Attachments = &shadowAttachment,
-            Width = ShadowSize,
-            Height = ShadowSize,
+            Width = shadowSize,
+            Height = shadowSize,
             Layers = 1,
         }, null);
         shadowSampler = device.CreateSampler(new VkSamplerCreateInfo
@@ -160,7 +204,7 @@ internal sealed unsafe class VulkanRenderer : IDisposable
 
         shadowModule = Shader(device, shaders.Shadow);
         vertexModule = Shader(device, shaders.Vertex);
-        fragmentModule = Shader(device, shaders.Fragment);
+        fragmentModule = Shader(device, PilotLookEnabled ? CompilePilotLook() : shaders.Fragment);
         var pushRange = new VkPushConstantRange
         {
             StageFlags = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit,
@@ -298,14 +342,40 @@ internal sealed unsafe class VulkanRenderer : IDisposable
     /// <summary>Draws an uploaded mesh from the next frame on, before the main mesh, which is left alone.</summary>
     public void AddNeighbor(GpuMesh uploaded) => neighbors.Add(uploaded);
 
+    /// <summary>
+    /// Draws distant scenery behind everything else, from the next frame on. It gets its own depth range, so that
+    /// 20 km and 0.1 m both keep their precision; nothing near can be behind it.
+    /// </summary>
+    public void SetDistant(GpuMesh uploaded) => distant = distant is null ? uploaded : throw new InvalidOperationException("The distant terrain is already set");
+
+    /// <summary>Label text drawn over everything, from the next frame on.</summary>
+    public void SetOverlay(GpuMesh uploaded) => overlay = overlay is null ? uploaded : throw new InvalidOperationException("The overlay is already set");
+
     /// <summary>Releases an upload that was never handed to the draw loop.</summary>
     public void ReleaseUnusedNeighbor(GpuMesh? uploaded) => Destroy(uploaded);
 
     /// <summary>Draws and presents one frame, saving it as a PNG if a path is given.</summary>
     /// <param name="sunView">World to the sun's view: orthographic, x and y from -1 to 1, depth from 0 to 1.</param>
     /// <returns>False when the frame could not be drawn: see <see cref="Ready"/>.</returns>
-    public bool DrawFrame(Matrix4x4 viewProjection, Matrix4x4 sunView, string? capturePath)
+    /// <param name="distantViewProjection">The same view with near and far planes for the distant terrain.</param>
+    public bool DrawFrame(Matrix4x4 viewProjection, Matrix4x4 distantViewProjection, Matrix4x4 sunView, string? capturePath)
     {
+        // A new palette is only uploaded when the sampled sun elevation changes.
+        // Replace it before resetting this frame's fence, once prior draws finish.
+        if (DaySkyEnabled && !Wireframe)
+        {
+            var awayFromSun = Vector3.Normalize(new Vector3(sunView.M13, sunView.M23, sunView.M33));
+            var next = DaySkyGradient.Sample(-awayFromSun.Y);
+            if (skySample != next)
+            {
+                var replacement = Upload(DaySkyGradient.Vertices(next));
+                device.WaitIdle();
+                Destroy(daySky);
+                daySky = replacement;
+                skySample = next;
+            }
+        }
+
         var slot = frame % FramesInFlight;
         device.WaitForFences([fences[slot]], true, -1);
         var imageIndex = 0;
@@ -328,7 +398,7 @@ internal sealed unsafe class VulkanRenderer : IDisposable
             new Vector2(extent.Width, extent.Height));
         cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&push, sizeof(TerrainPush)));
 
-        var shadowExtent = new VkExtent2D { Width = ShadowSize, Height = ShadowSize };
+        var shadowExtent = new VkExtent2D { Width = shadowSize, Height = shadowSize };
         var shadowClear = new VkClearValue { DepthStencil = new VkClearDepthStencilValue { Depth = 1f } };
         cb.BeginRenderPass(new VkRenderPassBeginInfo
         {
@@ -348,7 +418,7 @@ internal sealed unsafe class VulkanRenderer : IDisposable
         cb.EndRenderPass();
 
         var clears = stackalloc VkClearValue[2];
-        clears[0] = new VkClearValue { Color = new VkClearColorValue { Float32 = new float4(0.015f, 0.018f, 0.03f, 1f) } };
+        clears[0] = new VkClearValue { Color = new VkClearColorValue { Float32 = moonDestination is not null ? new float4(.001f,.001f,.002f,1f) : new float4(0.015f, 0.018f, 0.03f, 1f) } };
         clears[1] = new VkClearValue { DepthStencil = new VkClearDepthStencilValue { Depth = 1f } };
         cb.BeginRenderPass(new VkRenderPassBeginInfo
         {
@@ -361,7 +431,47 @@ internal sealed unsafe class VulkanRenderer : IDisposable
         cb.BindPipeline(VkPipelineBindPoint.Graphics, Wireframe ? wirePipeline!.Value : pipeline);
         cb.BindDescriptorSets(VkPipelineBindPoint.Graphics, layout, TerrainShaderBindings.ShadowSet, [shadowSet], []);
         SetArea(cb, extent);
-        DrawMeshes(cb);
+        if (moonDestination is null && daySky is not null && !Wireframe)
+        {
+            // Reuse the existing unlit screen-space vertex path, in normalized rather than pixel coordinates.
+            var skyPush = new TerrainPush(push.ViewProjection,push.LightX,push.LightY,push.LightDepth,Vector2.One);
+            cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&skyPush, sizeof(TerrainPush)));
+            cb.BindVertexBuffer(0, daySky.Buffer);
+            cb.Draw(daySky.Count, 1, 0, 0);
+            cb.ClearAttachments(
+                [new VkClearAttachment { AspectMask = VkImageAspectFlags.DepthBit, ClearValue = new VkClearValue { DepthStencil = new VkClearDepthStencilValue { Depth = 1f } } }],
+                [new VkClearRect { Rect = new VkRect2D { Extent = extent }, LayerCount = 1 }]);
+            cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&push, sizeof(TerrainPush)));
+        }
+        if (moonDestination is null) DrawMoonSky(cb,push);
+        if (moonDestination is null && distant is not null)
+        {
+            // Distant terrain first with its own depth range, then a fresh depth for everything near.
+            var far = new TerrainPush(distantViewProjection,push.LightX,push.LightY,push.LightDepth,push.Viewport);
+            cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&far, sizeof(TerrainPush)));
+            cb.BindVertexBuffer(0, distant.Buffer);
+            cb.Draw(distant.Count, 1, 0, 0);
+            cb.ClearAttachments(
+                [new VkClearAttachment { AspectMask = VkImageAspectFlags.DepthBit, ClearValue = new VkClearValue { DepthStencil = new VkClearDepthStencilValue { Depth = 1f } } }],
+                [new VkClearRect { Rect = new VkRect2D { Extent = extent }, LayerCount = 1 }]);
+            cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&push, sizeof(TerrainPush)));
+        }
+
+        DrawMeshes(cb, sceneColor: true, materialPush: push);
+        if (moonDestination is null && materialHelicopter is not null && !Wireframe)
+        {
+            DrawMaterialHelicopter(cb,push);
+            cb.BindPipeline(VkPipelineBindPoint.Graphics,pipeline);
+            cb.BindDescriptorSets(VkPipelineBindPoint.Graphics,layout,0,[shadowSet],[]);
+            cb.PushConstants(layout,VkShaderStageFlags.VertexBit|VkShaderStageFlags.FragmentBit,offset:0,
+                new ReadOnlySpan<byte>(&push,sizeof(TerrainPush)));
+        }
+        if (moonDestination is null && (robotHud ?? overlay) is { } visibleOverlay)
+        {
+            cb.BindVertexBuffer(0, visibleOverlay.Buffer);
+            cb.Draw(visibleOverlay.Count, 1, 0, 0);
+        }
+        DrawTelescopeOverlay(cb);
         cb.EndRenderPass();
         if (capturePath is not null)
         {
@@ -415,10 +525,13 @@ internal sealed unsafe class VulkanRenderer : IDisposable
         return true;
     }
 
-    private void DrawMeshes(CommandBuffer cb)
+    private void DrawMeshes(CommandBuffer cb, bool sceneColor=false, TerrainPush? materialPush=null)
     {
-        foreach (var part in neighbors.Append(mesh!))
+        if (DrawMoonDestination(cb))return;
+        foreach (var part in neighbors.Append(mesh!).Append(pilotRover).Append(sceneColor && materialHelicopter is not null && !Wireframe ? null : pilotHelicopter))
         {
+            if (part is null) continue;
+            if (ReferenceEquals(part,mesh) && materialPush is { } push && DrawTexturedTerrain(cb,push)) continue;
             cb.BindVertexBuffer(0, part.Buffer);
             cb.Draw(part.Count, 1, 0, 0);
         }
@@ -436,6 +549,17 @@ internal sealed unsafe class VulkanRenderer : IDisposable
         device.WaitIdle();
         Destroy(mesh);
         neighbors.ForEach(Destroy);
+        DestroyLocalTerrainMaterial();
+        DestroyMaterialPilot();
+        DestroyMoonSky();
+        DestroyMoonDestinations();
+        DestroyRobotHud();
+        Destroy(pilotRover);
+        Destroy(pilotHelicopter);
+        Destroy(distant);
+        DestroyTelescopeOverlay();
+        Destroy(overlay);
+        Destroy(daySky);
         for (var i = 0; i < FramesInFlight; i++)
         {
             device.DestroySemaphore(acquired[i], null);
@@ -739,7 +863,7 @@ internal sealed unsafe class VulkanRenderer : IDisposable
     }
 
     /// <summary>A pipeline for the mesh. Without a fragment shader it writes biased depths only, for the shadow map.</summary>
-    private static VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill)
+    private static VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill, bool addLight=false)
     {
         var entry = "main"u8;
         fixed (byte* entryName = entry)
@@ -777,10 +901,13 @@ internal sealed unsafe class VulkanRenderer : IDisposable
                 DepthBiasSlopeFactor = 2.5f,
             };
             var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags._1Bit };
-            var depth = new VkPipelineDepthStencilStateCreateInfo { DepthTestEnable = true, DepthWriteEnable = true, DepthCompareOp = VkCompareOp.Less };
+            var depth = new VkPipelineDepthStencilStateCreateInfo { DepthTestEnable = true, DepthWriteEnable = !addLight, DepthCompareOp = VkCompareOp.Less };
             var blendAttachment = new VkPipelineColorBlendAttachmentState
             {
                 ColorWriteMask = VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
+                BlendEnable=addLight, SrcColorBlendFactor=VkBlendFactor.One, DstColorBlendFactor=VkBlendFactor.One,
+                ColorBlendOp=VkBlendOp.Add, SrcAlphaBlendFactor=VkBlendFactor.Zero, DstAlphaBlendFactor=VkBlendFactor.One,
+                AlphaBlendOp=VkBlendOp.Add,
             };
             var blend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = fragment is null ? 0 : 1, Attachments = &blendAttachment };
             var dynamicStates = stackalloc VkDynamicState[] { VkDynamicState.Viewport, VkDynamicState.Scissor };

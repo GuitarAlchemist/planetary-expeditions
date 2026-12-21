@@ -30,6 +30,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Could not resolve app output for $Configuration." }
     $shaders = Join-Path ($appOutput.Trim()) 'shaders'
     Invoke-DotNet run --project experiments/shader-check --no-build -c $Configuration -- $shaders
+    Invoke-DotNet run --project experiments/scene-reload --no-build -c $Configuration
+    Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration
 }
 finally {
     Pop-Location

@@ -78,6 +78,20 @@ Check("a stage without ground stays fixed", still.Eye == view.Eye && still.Targe
 
 CheckNeighborLifetime();
 CheckEmptyNeighbor();
+CheckFractalSeeds();
+
+static void CheckFractalSeeds()
+{
+    Vector2[] outline = [new(-1,-1), new(1,-1), new(1,1), new(-1,1)];
+    var seed = FractalSlabOutline.PieceSeed(1729, slabIndex: 0, part: 0);
+    var contours = FractalSlabOutline.Build(outline, seed);
+    Check("same fractal seed gives the same outline",
+        contours.Length > outline.Length && contours.SequenceEqual(FractalSlabOutline.Build(outline, seed)),
+        $"{contours.Length} vertices");
+    var other = FractalSlabOutline.PieceSeed(1729, slabIndex: 0, part: 1);
+    Check("different slab pieces have different seeded outlines",
+        seed != other && !contours.SequenceEqual(FractalSlabOutline.Build(outline, other)), $"{seed}, {other}");
+}
 
 if (args.Length > 0)
 {
@@ -312,6 +326,18 @@ static void CheckEmptyNeighbor()
         Save(empty, Enumerable.Repeat(noData, 16).ToArray(), firstRow: 3, firstNorth: -50);
         var firstTile = TerrainTile.Load(primary);
         var primaryStage = firstTile.GroundLevelStage();
+        Check("distant mesh at stride 1 omits cells touching nodata",
+            firstTile.BuildDistantMesh(1).Length == 36, "six drawable cells");
+        Check("distant mesh at stride 2 takes a two-sample step",
+            firstTile.BuildDistantMesh(2).Length == 6, "one drawable cell");
+        var invalidStride = false;
+        try { _ = firstTile.BuildDistantMesh(0); }
+        catch (ArgumentOutOfRangeException) { invalidStride = true; }
+        Check("distant mesh rejects zero stride", invalidStride, "invalid argument");
+        var emptyMesh = false;
+        try { _ = TerrainTile.Load(empty).BuildDistantMesh(1); }
+        catch (InvalidDataException) { emptyMesh = true; }
+        Check("distant mesh rejects an entirely missing tile", emptyMesh, "no geometry");
         var joined = firstTile.JoinedTo(TerrainTile.Load(empty));
         Exception? observed = null;
         try

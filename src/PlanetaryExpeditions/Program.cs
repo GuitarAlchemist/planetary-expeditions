@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Brutal.GlfwApi;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
@@ -12,14 +13,19 @@ namespace PlanetaryExpeditions;
 /// Shows the synthetic test patch, or a terrain tile to walk on, and reloads the scene file while running. The camera
 /// is not in the scene file, so a reload can't move it.
 /// </summary>
-internal static class Program
+internal static partial class Program
 {
     private static readonly int2 InitialSize = new(1280, 720);
     private static readonly int2 SmallestSize = new(540, 200); // keeps the label whole
 
     private const int NoLimit = -1; // GLFW_DONT_CARE
     private const double CheckInterval = 0.25;
-    private const string Usage = "Usage: PlanetaryExpeditions [scene.json] [--terrain tile.json [--neighbor tile.json]] [--no-shadows] [--seconds N] [--capture-dir DIR] [--trace frames.csv] [--hidden]";
+    private const int DistantStride = 2; // native 20 m samples, roughly 40 m between vertices
+    private const int CoarseDistantStride = 4; // roughly 80 m
+    private const string CoarseDistantVariable = "PLANETARY_COARSE_CTX";
+    private static int SelectDistantStride() =>
+        Environment.GetEnvironmentVariable(CoarseDistantVariable) == "1" ? CoarseDistantStride : DistantStride;
+    private const string Usage = "Usage: PlanetaryExpeditions [scene.json] [--terrain tile.json [--neighbor tile.json]] [--no-shadows] [--distant ctx.json] [--view camera.json] [--seconds N] [--capture-dir DIR] [--trace frames.csv] [--hidden]";
 
     private static int Main(string[] args)
     {
@@ -66,6 +72,20 @@ internal static class Program
             return 2;
         }
 
+        var windowSize = InitialSize;
+        try
+        {
+            if (options.ViewPath is not null)
+            {
+                (stage, windowSize) = WithView(stage, options.ViewPath);
+            }
+        }
+        catch (Exception e) when (IsUnusableTile(e) || e is KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException or FormatException)
+        {
+            Console.Error.WriteLine($"Cannot start: view {options.ViewPath}: {e.Message}");
+            return 2;
+        }
+
         if (options.CaptureDirectory is not null)
         {
             Directory.CreateDirectory(options.CaptureDirectory);
@@ -88,20 +108,15 @@ internal static class Program
             using var window = Glfw.CreateWindow(new GlfwWindow.CreateInfo
             {
                 Title = stage.Title,
-                Size = InitialSize,
+                Size = windowSize,
             });
             window.SetSizeLimits(SmallestSize, new int2(NoLimit, NoLimit));
-            window.OnKey += (w, key, _, action, _) =>
-            {
-                if (key == GlfwKey.Escape && action == GlfwKeyAction.Press)
-                {
-                    w.ShouldClose = true;
-                }
-            };
+
 
             using var renderer = new VulkanRenderer(window, shaders) { Shadows = options.Shadows };
             using var trace = options.TracePath is null ? null : new StreamWriter(options.TracePath) { AutoFlush = true };
             Console.WriteLine($"WATCHING {options.ScenePath}");
+            ShowDistant(renderer, options);
             Run(window, renderer, reloader, stage, tile, options, trace);
             return 0;
         }
@@ -113,13 +128,107 @@ internal static class Program
 
     private static void Run(GlfwWindow window, VulkanRenderer renderer, SceneReloader reloader, Stage stage, TerrainTile? tile, Options options, StreamWriter? trace)
     {
+        var moonPath=Environment.GetEnvironmentVariable("PLANETARY_MOON_FIXTURE");
+        var moonDemo=moonPath is null ? null : MoonSky.Load(moonPath);
+        var robotAssets = Environment.GetEnvironmentVariable("PLANETARY_ROBOT_ASSETS");
+        var robotView = Environment.GetEnvironmentVariable("PLANETARY_ROBOT_VIEW") ?? "pair";
+        var robots = robotAssets is null ? null : new RobotPilot(robotAssets, stage);
+        if (robots is not null)
+        {
+            renderer.SetPilotRobots(robots.RoverMesh(), robots.HelicopterMesh());
+            if (Environment.GetEnvironmentVariable("PLANETARY_LOCAL_SOIL")=="1") renderer.SetLocalTerrainMaterial(robotAssets!);
+            var materialMode=Environment.GetEnvironmentVariable("PLANETARY_ROBOT_MATERIALS");
+            if((robotView is "material" or "material-ref" or "shadow-pair") && (materialMode is "1" or "probe" or "env"))
+                renderer.SetIngenuityMaterials(robotAssets!,robots.MaterialHelicopterMesh(robotAssets!),materialMode=="probe",materialMode=="env");
+            stage = robots.View(stage,robotView);
+        }
+        if(moonDemo is not null)
+        {
+            var target=moonDemo.Moons.Single(m=>m.Id==moonDemo.Target);
+            stage=stage with { Target=stage.Eye+target.Direction,FieldOfView=float.DegreesToRadians(43) };
+            if(Environment.GetEnvironmentVariable("PLANETARY_MOON_DISABLED")!="1") renderer.SetMoonSky(moonDemo);
+        }
         var camera = new WalkCamera(stage);
         var controls = new WalkControls(window, camera);
+        var flight = robotView == "drone" ? robots?.CreateDrone(stage) : null;
+
+        var telescope = new TelescopePilot();
+
+        bool telescopeSmoke = options.Hidden && Environment.GetEnvironmentVariable("PLANETARY_TELESCOPE_SMOKE")=="1";
+
+        bool droneSmoke = flight is not null && options.Hidden
+            && Environment.GetEnvironmentVariable("PLANETARY_DRONE_SMOKE") == "1";
+        var walkingFov = stage.FieldOfView;
+        DroneFlight.View? savedWalk = null;
+        var nextDroneUpload = 0.0;
+        if (robotAssets is not null && Environment.GetEnvironmentVariable("PLANETARY_ROBOT_HUD") != "0")
+            renderer.SetRobotHud(robotAssets,flight is null ? "exhibit" : "parked");
+        if (flight is not null)
+            Console.WriteLine("JEZERO DRONE  F: launch | WASD/ZQSD: fly | Space/C: rise/descend | Q/E (A/E AZERTY) or arrows: yaw | right mouse drag: chase orbit | V: onboard/chase | Shift: boost | Escape: land. Release sticks: auto survey.");
+
+        var destinationDemo = robotAssets is not null || moonDemo is not null ||
+            Environment.GetEnvironmentVariable("PLANETARY_MOON_DESTINATIONS")=="1";
+        var destinationSmoke = options.Hidden && Environment.GetEnvironmentVariable("PLANETARY_MOON_DESTINATION_SMOKE")=="1";
+        MoonDestinationPilot.Destination? currentDestination=null;
+        Stage? destinationView=null;
+        var telescopeEnabled=robotAssets is not null || moonDemo is not null || telescopeSmoke
+            || Environment.GetEnvironmentVariable("PLANETARY_TELESCOPE")=="1";
+        if(telescopeEnabled) _ = new TelescopeControls(window,telescope);
+        var droneControls = flight is not null ? new DroneControls(window,flight,
+            () => currentDestination is null && !telescope.Active) : null;
+        var views=new Dictionary<MoonDestinationPilot.Destination,Stage>();
+        var destinationMarker=new LandingMarker(0,0);
+        if(destinationDemo)Console.WriteLine("OBSERVATION | F6: Phobos | F7: Deimos | F8: Jezero.");
 
         // To look into something odd on screen without moving: the triangles' edges, and the same view without shadows.
         var viewChanged = false;
-        window.OnKey += (_, key, _, action, _) =>
+        window.OnKey += (w, key, _, action, _) =>
         {
+            if (destinationDemo && action == GlfwKeyAction.Press)
+            {
+                if (key==GlfwKey.F8 || (currentDestination is not null && key==GlfwKey.Escape))
+                {
+                    renderer.SelectMoonDestination(null);
+                    currentDestination=null;destinationView=null;
+                    return;
+                }
+                if (key is GlfwKey.F6 or GlfwKey.F7)
+                {
+                    // Keep the parked drone and the original camera/terrain intact for the return trip.
+                    if (flight?.Active==true) {Console.WriteLine("OBSERVATION Land before changing destination.");return;}
+                    if (telescope.Active)LeaveTelescope();
+                    renderer.ShowTelescopeEyepiece(false);
+                    var keyMoon=key==GlfwKey.F6?MoonDestinationPilot.Destination.Phobos:MoonDestinationPilot.Destination.Deimos;
+                    if(!views.TryGetValue(keyMoon,out var moonView))
+                    {
+                        moonView=MoonDestinationPilot.Create(keyMoon);
+                        renderer.SelectMoonDestination(keyMoon,moonView.BuildMesh(destinationMarker));
+                        views.Add(keyMoon,moonView);
+                    }else renderer.SelectMoonDestination(keyMoon);
+                    currentDestination=keyMoon;destinationView=moonView;
+                    return;
+                }
+                if(currentDestination is not null)return;
+            }
+            if (action == GlfwKeyAction.Press && key == GlfwKey.O && telescopeEnabled && flight?.Active != true)
+            {
+                if(telescope.Active) LeaveTelescope();
+                else if(telescope.Open(camera.Eye,camera.Target,stage.FieldOfView,camera.Ground))
+                    Console.WriteLine("JEZERO TELESCOPE | O/Escape close | right drag aim | wheel or +/- zoom 6x to 1000x.");
+                return;
+            }
+            if (action == GlfwKeyAction.Press && key == GlfwKey.Escape && telescope.Active)
+            {
+                LeaveTelescope();
+                return;
+            }
+
+            if (action == GlfwKeyAction.Press && key == GlfwKey.Escape)
+            {
+                if (flight?.Active == true) flight.Land();
+                else w.ShouldClose = true;
+                return;
+            }
             if (action == GlfwKeyAction.Press && key is (GlfwKey.F3 or GlfwKey.F4))
             {
                 (renderer.Wireframe, renderer.Shadows) = key == GlfwKey.F3 ? (!renderer.Wireframe, renderer.Shadows) : (renderer.Wireframe, !renderer.Shadows);
@@ -156,13 +265,68 @@ internal static class Program
             unused => renderer.ReleaseUnusedNeighbor(unused.Mesh),
             error => Console.Error.WriteLine($"NEIGHBOR cleanup also failed: {error.Message}"));
 
+        void LeaveTelescope()
+        {
+            var previous = telescope.Close();
+            camera.SetView(previous.Eye,previous.Target);
+            stage = stage with { FieldOfView=previous.VerticalFov };
+        }
+
+
         void RunFrames()
         {
             while (!window.ShouldClose && clock.Elapsed.TotalSeconds < options.Seconds)
             {
                 Glfw.PollEvents();
                 var now = clock.Elapsed.TotalSeconds;
-                controls.Update((float)(now - lastFrame));
+                if (destinationView is { } vista)
+                {
+                    if(renderer.Ready())
+                    {
+                        var station=new WalkCamera(vista);
+                        renderer.DrawFrame(ViewProjection(vista,station,renderer.Size),DistantViewProjection(vista,station,renderer.Size),
+                            Geometry.SunView(DestinationSun,vista.ShadowCenter,vista.ShadowRadius),null);
+                    }
+                    else Thread.Sleep(50);
+                    lastFrame=now;
+                    continue;
+                }
+                var dt = (float)(now-lastFrame);
+                if (telescope.Active && flight?.Active == true) LeaveTelescope();
+
+                bool droneMeshChanged = false;
+                if (flight?.Active == true && droneControls is not null)
+                {
+                    savedWalk ??= new DroneFlight.View(camera.Eye,camera.Target);
+                    var before = flight.Mode;
+                    flight.Update(dt,droneControls.Read());
+                    if (before != flight.Mode) Console.WriteLine($"DRONE {before} -> {flight.Mode}");
+                    if (flight.Active)
+                    {
+                        var rig = flight.Camera(dt);
+                        camera.SetView(rig.Eye,rig.Target);
+                        var fov = float.DegreesToRadians(flight.Onboard?57:49);
+                        if (stage.FieldOfView != fov) stage = stage with { FieldOfView=fov };
+                        droneMeshChanged = now>=nextDroneUpload;
+                    }
+                }
+                if (flight?.Active != true)
+                {
+                    if (savedWalk is { } restore)
+                    {
+                        camera.SetView(restore.Eye,restore.Target);
+                        stage = stage with { FieldOfView=walkingFov };
+                        savedWalk = null;
+                        droneMeshChanged = true; // Keep the landed mesh in its new location.
+                    }
+                    else if(telescope.Active)
+                    {
+                        var view=telescope.Update(dt);
+                        camera.SetView(view.Eye,view.Target);
+                        stage=stage with { FieldOfView=view.VerticalFov };
+                    }
+                    else controls.Update(dt);
+                }
                 if (neighbor.IsPending)
                 {
                     slowestFrame = Math.Max(slowestFrame, now - Math.Max(lastFrame, loadingSince));
@@ -177,12 +341,22 @@ internal static class Program
                     continue;
                 }
 
+                renderer.ShowTelescopeEyepiece(telescope.Active);
+                if (robotAssets is not null && Environment.GetEnvironmentVariable("PLANETARY_ROBOT_HUD") != "0")
+                    renderer.SetRobotHud(robotAssets,telescope.Active?"scope":flight is null?"exhibit":RobotHud.FlightState(flight));
+
+                if (droneMeshChanged && robots is not null && flight is not null)
+                {
+                    renderer.SetPilotHelicopter(robots.DroneMesh(flight));
+                    nextDroneUpload = now+1.0/24.0; // Pilot path; production should use a streamed transform, not upload a mesh.
+                }
+
                 if (renderer.Rebuilds != rebuilds)
                 {
                     rebuilds = renderer.Rebuilds;
                     var (width, height) = renderer.Size;
                     var resizePath = options.CaptureDirectory is null ? null : Path.Combine(options.CaptureDirectory, $"{++captures:00}-window-{width}x{height}.png");
-                    var resizeDrawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), resizePath);
+                    var resizeDrawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size,telescope.Active?telescope.OpticalDirection:null), DistantViewProjection(stage, camera, renderer.Size,telescope.Active?telescope.OpticalDirection:null), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), resizePath);
                     Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                         $"WINDOW {width}x{height}{Looking(camera)}; camera {camera.Eye}; capture {(resizeDrawn ? resizePath ?? "off" : "missed")}"));
                     continue;
@@ -192,7 +366,7 @@ internal static class Program
                 {
                     viewChanged = false;
                     var viewPath = options.CaptureDirectory is null ? null : Path.Combine(options.CaptureDirectory, $"{++captures:00}-view.png");
-                    var viewDrawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), viewPath);
+                    var viewDrawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size,telescope.Active?telescope.OpticalDirection:null), DistantViewProjection(stage, camera, renderer.Size,telescope.Active?telescope.OpticalDirection:null), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), viewPath);
                     Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                         $"VIEW wireframe {(renderer.Wireframe ? "on" : "off")}, shadows {(renderer.Shadows ? "on" : "off")}{Looking(camera)}; camera {camera.Eye}; capture {(viewDrawn ? viewPath ?? "off" : "missed")}"));
                     continue;
@@ -212,10 +386,78 @@ internal static class Program
                         renderer.AddNeighbor(uploaded);
                         stage = joined.Extend(stage);
                         camera.Ground = stage.Ground;
+                        if (flight is not null && stage.Ground is { } terrain) flight.Ground=terrain;
                         neighborShown = true;
+                        if (destinationSmoke && options.CaptureDirectory is { } destinationPath)
+                        {
+                            RunMoonDestinationSmoke(renderer,stage,sun,marker,destinationPath);
+                            return;
+                        }
+                        if (moonDemo is not null && options.Hidden && options.CaptureDirectory is { } skyPath)
+                        {
+                            if(Math.Abs((double)sun.Azimuth - moonDemo.SunAzimuth)>.0001 || Math.Abs((double)sun.Elevation-moonDemo.SunElevation)>.0001)
+                                throw new InvalidDataException("The active solar scene does not match the lunar fixture timestamp.");
+                            RunMoonSkySmoke(renderer,stage,sun,moonDemo,skyPath);
+                            return;
+                        }
+                        if (telescopeSmoke && options.CaptureDirectory is { } scopePath)
+                        {
+                            RunTelescopeSmoke(renderer,stage,sun,scopePath);
+                            return;
+                        }
+
+                        if (droneSmoke && flight is not null && robots is not null && options.CaptureDirectory is { } dronePath)
+                        {
+                            RunDroneSmoke(renderer,stage,sun,robots,flight,dronePath);
+                            return;
+                        }
+                        if ((robotView is not ("drone" or "terrain-walk")) && robots is not null && options.CaptureDirectory is { } robotOutput)
+                        {
+                            bool capturedFlight = robotView is "flight" or "heli-cam";
+                            int frames = robotView switch { "orbit" => 12, "flight" or "heli-cam" => 16, _ => 1 };
+                            for (int i = 0; i < frames; i++)
+                            {
+                                float t = robotView == "orbit" ? MathF.Tau * i / frames : i * .15f;
+                                var view = robots.View(stage,robotView,t);
+                                var pose = new WalkCamera(view);
+                                if (capturedFlight) renderer.SetPilotHelicopter(robots.HelicopterMesh(t,true));
+                                if (!renderer.DrawFrame(ViewProjection(view,pose,renderer.Size),DistantViewProjection(view,pose,renderer.Size),
+                                    Geometry.SunView(sun,stage.ShadowCenter,stage.ShadowRadius),
+                                    Path.Combine(robotOutput,$"robot-{i:D2}.png")))
+                                    throw new InvalidOperationException($"Robot frame {i} failed.");
+                            }
+                            return;
+                        }
+                        if (Environment.GetEnvironmentVariable("PLANETARY_SHADOW_WALK") == "1"
+                            && options.CaptureDirectory is { } walkDirectory)
+                        {
+                            // Diagnostic: keep the loaded mesh and Sun fixed; only change the camera at fixed steps.
+                            using var walk = new StreamWriter(Path.Combine(walkDirectory, "shadow-walk.csv"));
+                            walk.WriteLine("frame,eyeX,eyeY,eyeZ,lookX,lookY,lookZ,m11,m12,m13,m14,m21,m22,m23,m24,m31,m32,m33,m34,m41,m42,m43,m44");
+                            const int stillFrames = 3;
+                            const int walkFrames = 16;
+                            const int turnFrames = 8;
+                            for (int frame = 0; frame < stillFrames * 2 + walkFrames + turnFrames; frame++)
+                            {
+                                if (frame >= stillFrames && frame < stillFrames + walkFrames)
+                                    camera.Walk(0, 1, 1f / 30f);
+                                else if (frame >= stillFrames + walkFrames && frame < stillFrames + walkFrames + turnFrames)
+                                    camera.Look(MathF.PI / (18 * turnFrames), 0);
+                                var eye = camera.Eye;
+                                var look = camera.Direction;
+                                var light = Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius);
+                                walk.WriteLine(FormattableString.Invariant(
+                                    $"{frame},{eye.X:R},{eye.Y:R},{eye.Z:R},{look.X:R},{look.Y:R},{look.Z:R},{light.M11:R},{light.M12:R},{light.M13:R},{light.M14:R},{light.M21:R},{light.M22:R},{light.M23:R},{light.M24:R},{light.M31:R},{light.M32:R},{light.M33:R},{light.M34:R},{light.M41:R},{light.M42:R},{light.M43:R},{light.M44:R}"));
+                                if (!renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size,telescope.Active?telescope.OpticalDirection:null),
+                                    DistantViewProjection(stage, camera, renderer.Size,telescope.Active?telescope.OpticalDirection:null), light,
+                                    Path.Combine(walkDirectory, $"walk-{frame:D3}.png")))
+                                    throw new InvalidOperationException($"Shadow walk frame {frame} was not drawn.");
+                            }
+                            return;
+                        }
                         var after = clock.Elapsed.TotalSeconds;
                         var neighborPath = options.CaptureDirectory is null ? null : Path.Combine(options.CaptureDirectory, $"{++captures:00}-neighbor.png");
-                        var neighborDrawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), neighborPath);
+                        var neighborDrawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size,telescope.Active?telescope.OpticalDirection:null), DistantViewProjection(stage, camera, renderer.Size,telescope.Active?telescope.OpticalDirection:null), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), neighborPath);
                         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                             $"NEIGHBOR Applied; loaded in {(now - loadingSince) * 1000:F0} ms, slowest frame meanwhile {slowestFrame * 1000:F1} ms, switched in {(after - before) * 1000:F2} ms{Looking(camera)}; camera {camera.Eye}; capture {(neighborDrawn ? neighborPath ?? "off" : "missed")}"));
                         continue;
@@ -256,7 +498,7 @@ internal static class Program
                     check = reloader.CheckForChangesAsync();
                 }
 
-                var drawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), capturePath);
+                var drawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size,telescope.Active?telescope.OpticalDirection:null), DistantViewProjection(stage, camera, renderer.Size,telescope.Active?telescope.OpticalDirection:null), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), capturePath);
                 if (news is not null)
                 {
                     Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
@@ -270,6 +512,46 @@ internal static class Program
                     neighbor.Start(() => LoadNeighbor(tile!, options.NeighborPath!, renderer));
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// The opt-in distant terrain and the labels that say what is on screen. A distant tile that cannot be shown is
+    /// reported and left out: the HiRISE view goes on without it.
+    /// </summary>
+    private static void ShowDistant(VulkanRenderer renderer, Options options)
+    {
+        var label = new List<Vertex>();
+        if (options.DistantPath is not null)
+        {
+            try
+            {
+                var started = Stopwatch.StartNew();
+                var vertices = TerrainTile.Load(options.DistantPath).BuildDistantMesh(SelectDistantStride());
+                renderer.SetDistant(renderer.Upload(vertices));
+                Geometry.AddLabel(label, "DISTANT TERRAIN USGS", row: 3);
+                Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                    $"DISTANT Applied; {vertices.Length / 6} cells, {vertices.Length * (long)Unsafe.SizeOf<Vertex>() / 1e6:F0} MB, ready in {started.Elapsed.TotalMilliseconds:F0} ms"));
+            }
+            catch (Exception e) when (IsUnusableTile(e))
+            {
+                Console.WriteLine($"DISTANT Rejected({e.Message}); the view goes on without it");
+            }
+            catch (VkResultError e) when (e.Result is VkResult.ErrorOutOfDeviceMemory or VkResult.ErrorMemoryMapFailed)
+            {
+                Console.WriteLine($"DISTANT Rejected(GPU upload unavailable: {e.Message}); the view goes on without it");
+            }
+        }
+
+        if (options.ViewPath is not null)
+        {
+            Geometry.AddLabel(label, "CAMERA NOT REGISTERED", row: 4);
+            Console.WriteLine($"VIEW provisional camera from {options.ViewPath}; not checked against the photo");
+        }
+
+        if (label.Count > 0 && Environment.GetEnvironmentVariable("PLANETARY_ROBOT_ASSETS") is null && Environment.GetEnvironmentVariable("PLANETARY_MOON_FIXTURE") is null)
+        {
+            renderer.SetOverlay(renderer.Upload([.. label]));
         }
     }
 
@@ -299,11 +581,127 @@ internal static class Program
     /// The camera's view through a window of this size. The vertical field of view is constant, so a wider window
     /// shows more at the sides and nothing is stretched.
     /// </summary>
-    private static Matrix4x4 ViewProjection(Stage stage, WalkCamera camera, (int Width, int Height) size)
+    private static void RunTelescopeSmoke(VulkanRenderer renderer,Stage stage,LightingSettings sun,string directory)
     {
-        var projection = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4, size.Width / (float)size.Height, 0.1f, stage.ViewDistance);
+        var compass=float.DegreesToRadians(228.2f);
+        var tilt=float.DegreesToRadians(3.6f);
+        var aim=stage.Eye+Geometry.World(MathF.Sin(compass)*MathF.Cos(tilt),MathF.Cos(compass)*MathF.Cos(tilt),MathF.Sin(tilt));
+        var scope=new TelescopePilot();
+        void Capture(TelescopePilot.View view,string name,bool eyepiece)
+        {
+            renderer.ShowTelescopeEyepiece(eyepiece);
+            var shot=stage with { Eye=view.Eye,Target=view.Target,FieldOfView=view.VerticalFov };
+            var camera=new WalkCamera(shot);
+            if (!renderer.DrawFrame(ViewProjection(shot,camera,renderer.Size),DistantViewProjection(shot,camera,renderer.Size),
+                Geometry.SunView(sun,stage.ShadowCenter,stage.ShadowRadius),Path.Combine(directory,$"telescope-{name}.png")))
+                throw new InvalidOperationException($"Telescope smoke capture failed: {name}");
+            Console.WriteLine(FormattableString.Invariant(
+                $"TELESCOPE {name} eye={view.Eye} target={view.Target} field={float.RadiansToDegrees(view.VerticalFov):F5}"));
+        }
+        var wide=new TelescopePilot.View(stage.Eye,aim,stage.FieldOfView);
+        Capture(wide,"wide",false);
+        if (!scope.Open(wide.Eye,wide.Target,wide.VerticalFov,stage.Ground)) throw new InvalidOperationException("Cannot locate telescope ground.");
+        TelescopePilot.View Settle()
+        {
+            for (int i=0;i<120;i++) scope.Update(1f/60f);
+            return scope.Update(0);
+        }
+        Capture(Settle(),"12x",true);
+        scope.AdjustPower(40);
+        Capture(Settle(),"100x",true);
+        Capture(scope.Close(),"closed",false);
+    }
+
+
+    private static void RunDroneSmoke(VulkanRenderer renderer,Stage stage,LightingSettings sun,RobotPilot robots,DroneFlight flight,string directory)
+    {
+        const float dt=1f/60f;
+        if (!flight.Launch()) throw new InvalidOperationException("The drone failed to launch.");
+        void Step(int ticks,DroneFlight.Stick stick=default)
+        {
+            for (int i=0;i<ticks;i++) flight.Update(dt,stick);
+        }
+        void Capture(string mode)
+        {
+            renderer.SetPilotHelicopter(robots.DroneMesh(flight));
+            if (Environment.GetEnvironmentVariable("PLANETARY_ROBOT_ASSETS") is { } assets
+                && Environment.GetEnvironmentVariable("PLANETARY_ROBOT_HUD") != "0")
+                renderer.SetRobotHud(assets,RobotHud.FlightState(flight));
+            var view=flight.Camera(.1f);
+            var shot=stage with { Eye=view.Eye,Target=view.Target,FieldOfView=float.DegreesToRadians(flight.Onboard?57:49) };
+            var pose=new WalkCamera(shot);
+            if (!renderer.DrawFrame(ViewProjection(shot,pose,renderer.Size),DistantViewProjection(shot,pose,renderer.Size),
+                Geometry.SunView(sun,stage.ShadowCenter,stage.ShadowRadius),Path.Combine(directory,$"drone-{mode}.png")))
+                throw new InvalidOperationException($"Drone smoke capture failed: {mode}");
+            Console.WriteLine($"DRONE SMOKE {mode} mode={flight.Mode} onboard={flight.Onboard} position={flight.Position}");
+        }
+        Step(85);
+        Capture("chase");
+        flight.Orbit(1.15f,.15f);
+        for (int i=0;i<24;i++) flight.Camera(dt);
+        Capture("orbit");
+        Step(75,new DroneFlight.Stick(.7f,.6f,.4f,.5f));
+        if (flight.Mode!=DroneFlight.FlightMode.Manual) throw new InvalidOperationException("No manual takeover.");
+        flight.ToggleView();
+        Capture("onboard");
+        Step(78);
+        if (flight.Mode!=DroneFlight.FlightMode.Survey) throw new InvalidOperationException("No autopilot handover.");
+        flight.ToggleView();
+        Capture("survey");
+        flight.Land();
+        Step(480);
+        if (flight.Active) throw new InvalidOperationException("The drone did not land.");
+        Capture("landed");
+    }
+
+    private static Matrix4x4 ViewProjection(Stage stage, WalkCamera camera, (int Width, int Height) size, Vector3? lookDirection=null)
+    {
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(stage.FieldOfView, size.Width / (float)size.Height, 0.1f, stage.ViewDistance);
         projection.M22 = -projection.M22; // Vulkan's clip space has y pointing down
-        return Matrix4x4.CreateLookAt(camera.Eye, camera.Target, Vector3.UnitY) * projection;
+        return Matrix4x4.CreateLookTo(camera.Eye,lookDirection ?? camera.Direction,Vector3.UnitY) * projection;
+    }
+
+    /// <summary>
+    /// The same view for the distant terrain, from 50 m to 25 km. Within 50 m that layer lies under HiRISE anyway.
+    /// </summary>
+    private static Matrix4x4 DistantViewProjection(Stage stage, WalkCamera camera, (int Width, int Height) size, Vector3? lookDirection=null)
+    {
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(stage.FieldOfView, size.Width / (float)size.Height, 50f, 25_000f);
+        projection.M22 = -projection.M22;
+        return Matrix4x4.CreateLookTo(camera.Eye,lookDirection ?? camera.Direction,Vector3.UnitY) * projection;
+    }
+
+    /// <summary>
+    /// A fixed camera from a file such as the Sol 4 photo reference's camera-candidate.json: where it is in local
+    /// east/north/up metres, where it looks, its vertical field of view and the picture's size. It is provisional: the
+    /// file must say so, and nothing checks it against the photo.
+    /// </summary>
+    private static (Stage Stage, int2 Size) WithView(Stage stage, string path)
+    {
+        using var file = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        var root = file.RootElement;
+        if (!root.TryGetProperty("activation"u8, out var activation) || activation.GetString()?.StartsWith("provisional", StringComparison.Ordinal) != true)
+        {
+            throw new InvalidDataException("not a provisional camera candidate");
+        }
+
+        Vector3 Enu(string name)
+        {
+            var v = root.GetProperty(name).EnumerateArray().Select(e => (float)e.GetDouble()).ToArray();
+            return v.Length == 3 ? Geometry.World(v[0], v[1], v[2]) : throw new InvalidDataException($"{name} is not three numbers");
+        }
+
+        var eye = Enu("candidate_camera_enu_m");
+        var axis = Vector3.Normalize(Enu("candidate_unit_axis_enu"));
+        var fov = root.GetProperty("approximate_linear_fov_deg"u8)[1].GetDouble();
+        var pixels = root.GetProperty("pixel_dimensions"u8);
+        var size = new int2(pixels[0].GetInt32() / 2, pixels[1].GetInt32() / 2);
+        if (fov is <= 0 or >= 120 || size.X < SmallestSize.X || size.Y < SmallestSize.Y)
+        {
+            throw new InvalidDataException("the field of view or picture size is out of range");
+        }
+
+        return (stage with { Eye = eye, Target = eye + axis, FieldOfView = float.DegreesToRadians((float)fov) }, size);
     }
 
     /// <summary>Where a camera that can turn is looking, for the log.</summary>
@@ -342,6 +740,12 @@ internal static class Program
                 case "--neighbor" when i + 1 < args.Length:
                     options = options with { NeighborPath = Path.GetFullPath(args[++i]) };
                     break;
+                case "--distant" when i + 1 < args.Length:
+                    options = options with { DistantPath = Path.GetFullPath(args[++i]) };
+                    break;
+                case "--view" when i + 1 < args.Length:
+                    options = options with { ViewPath = Path.GetFullPath(args[++i]) };
+                    break;
                 case "--no-shadows":
                     options = options with { Shadows = false };
                     break;
@@ -363,7 +767,7 @@ internal static class Program
     }
 
     private sealed record Options(
-        string ScenePath, string? TerrainPath, string? NeighborPath, bool Shadows, double Seconds, string? CaptureDirectory, string? TracePath, bool Hidden);
+        string ScenePath, string? TerrainPath, string? NeighborPath, bool Shadows, double Seconds, string? CaptureDirectory, string? TracePath, bool Hidden, string? DistantPath = null, string? ViewPath = null);
 
     /// <summary>Both tiles joined and the new one's mesh, or the problem that keeps it out.</summary>
     private sealed record Neighbor(TerrainTile? Joined, VulkanRenderer.GpuMesh? Mesh, string? Problem);

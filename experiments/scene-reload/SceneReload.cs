@@ -75,7 +75,7 @@ internal sealed class SceneReloader(string configPath)
         }
 
         var validSun = double.IsFinite(sun.Azimuth) && sun.Azimuth is >= 0 and < 360
-            && double.IsFinite(sun.Elevation) && sun.Elevation is >= 0 and <= 90;
+            && double.IsFinite(sun.Elevation) && sun.Elevation is >= -90 and <= 90;
         var validMarker = double.IsFinite(marker.East) && double.IsFinite(marker.North);
 
         if (!validSun || !validMarker)

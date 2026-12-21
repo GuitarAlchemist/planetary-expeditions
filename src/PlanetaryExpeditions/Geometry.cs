@@ -48,7 +48,8 @@ internal sealed record Stage(
     Vector3 ShadowCenter,
     float ShadowRadius,
     Func<LandingMarker, Vertex[]> BuildMesh,
-    Func<float, float, float?>? Ground = null);
+    Func<float, float, float?>? Ground = null,
+    float FieldOfView = MathF.PI / 4);
 
 
 /// <summary>Coordinates and shapes the stages share.</summary>

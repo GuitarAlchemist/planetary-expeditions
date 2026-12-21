@@ -24,6 +24,8 @@ internal static class Program
             new("invalid edit",   SceneJson(999), new Rejected("sun or marker out of range"),  2,        150,     movedEye),
             new("recovery",       SceneJson(40),  new Applied(3),                              3,        40,      movedEye),
             new("unchanged file", null,           new Unchanged(),                             3,        40,      movedEye),
+            new("night scene", SceneJson(310,-41), new Applied(4), 4, 310, movedEye),
+            new("below physical minimum", SceneJson(310,-91), new Rejected("sun or marker out of range"), 4, 310, movedEye),
         ];
 
         try
@@ -48,8 +50,8 @@ internal static class Program
     }
 
     /// <summary>Builds a test scene in the same format the reloader reads.</summary>
-    private static string SceneJson(double azimuth) =>
-        JsonSerializer.Serialize(new SceneSettings(1, new LightingSettings(azimuth, 25), new LandingMarker(0, 0)));
+    private static string SceneJson(double azimuth,double elevation=25) =>
+        JsonSerializer.Serialize(new SceneSettings(1, new LightingSettings(azimuth, elevation), new LandingMarker(0, 0)));
 
     /// <summary>Checks the reload outcome, active lighting, revision, and independent camera state.</summary>
     private static async Task CheckAsync(SceneReloader reloader, CameraState camera, ReloadCase expected)
