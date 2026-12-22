@@ -19,7 +19,11 @@
   <ItemGroup>
     <Compile Include="..\..\src\PlanetaryExpeditions\ShaderSources.cs" Link="App\ShaderSources.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/PilotShaderSources.cs" Link="App/PilotShaderSources.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/PebbleLayout.cs" Link="App/PebbleLayout.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/GravelPrototype.cs" Link="App/GravelPrototype.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/RockLook.cs" Link="App/RockLook.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/DaySkyGradient.cs" Link="App/DaySkyGradient.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\StageMesh.cs" Link="App\StageMesh.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Geometry.cs" Link="App\Geometry.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\TerrainPush.cs" Link="App\TerrainPush.cs" />
     <Compile Include="..\scene-reload\SceneReload.cs" Link="App\SceneReload.cs" />

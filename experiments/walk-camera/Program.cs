@@ -24,7 +24,7 @@ static Stage Facing(float east, float north, Func<float, float, float?>? ground)
     ViewDistance: 100,
     ShadowCenter: Vector3.Zero,
     ShadowRadius: 10,
-    BuildMesh: _ => [],
+    BuildMesh: _ => new([]),
     ground);
 
 static WalkCamera Walked(Stage stage, int forward, int right, float seconds, bool fast = false)
@@ -79,6 +79,9 @@ Check("a stage without ground stays fixed", still.Eye == view.Eye && still.Targe
 CheckNeighborLifetime();
 CheckEmptyNeighbor();
 CheckFractalSeeds();
+PebbleShapeCheck.Run(Check);
+PebbleVolumeCheck.Run(Check);
+PebbleLodCheck.Run(Check);
 CheckSol4Foreground();
 
 static void CheckSol4Foreground()
@@ -182,7 +185,7 @@ if (args.Length > 1)
     var mesh = joined.BuildNeighborMesh();
     var strip = mesh[..(511 * 6)];
     var rest = mesh[(511 * 6)..(511 * 12)].ToHashSet();
-    var loaded = alone.BuildMesh(new(0, 0)).Select(v => v.Position).ToHashSet();
+    var loaded = alone.BuildMesh(new(0, 0)).Vertices.Select(v => v.Position).ToHashSet();
     var shared = strip.Where(v => rest.Contains(v)).Distinct().Count();
     Check("the meshes share every corner of the join", shared == 512 && strip.All(v => loaded.Contains(v.Position)), $"{shared} corners");
 

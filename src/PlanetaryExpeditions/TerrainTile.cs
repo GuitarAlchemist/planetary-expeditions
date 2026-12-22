@@ -134,7 +134,7 @@ internal sealed class TerrainTile
             Height);
     }
 
-    private Vertex[] BuildMesh(LandingMarker marker)
+    private StageMesh BuildMesh(LandingMarker marker)
     {
         var mesh = new List<Vertex>((_tile.Columns - 1) * (_tile.Rows - 1) * 6);
         AddGround(mesh, 0, _tile.Columns - 1, 0, _tile.Rows - 1);
@@ -156,13 +156,26 @@ internal sealed class TerrainTile
         var rayExport = Environment.GetEnvironmentVariable("PLANETARY_ROCK_RAY_EXPORT");
         if (!string.IsNullOrWhiteSpace(rayExport))
             RockRayExport.Write(rayExport, mesh, firstRockVertex, Height);
+        (List<Vertex> Mesh, List<LodStone> Stones)? finer = PebbleLod.Enabled ? ([], []) : null;
+        if (PebbleLayout.Enabled)
+        {
+            ClusteredRocks.AddReliefPebbles(mesh, DrawnHeight, PebbleShapes.Chosen, stocky: PebbleLayout.Stocky, finer: finer);
+        }
+
         if (showDiagnosticLabels)
         {
             AddLabel(mesh, "JEZERO HIRISE TERRAIN", row: 0);
             AddLabel(mesh, "POST AT LANDING SITE", row: 1);
             AddLabel(mesh, "COLOR SKY SUN ASSUMED", row: 2);
         }
-        return [.. mesh];
+
+        if (finer is { } fine)
+        {
+            // Behind everything else: a frame that refines nothing draws the mesh above, and only that.
+            Console.WriteLine($"PEBBLE LOD: {fine.Stones.Count} blocks with {PebbleLod.Levels} finer levels, {fine.Mesh.Count / 3} triangles in store; at most {PebbleLod.TriangleBudget} more drawn per frame.");
+            return StageMesh.WithFiner(mesh, fine.Mesh, fine.Stones, PebbleLod.FixedLevel);
+        }
+        return new([.. mesh]);
     }
 
     /// <summary>
@@ -218,6 +231,24 @@ internal sealed class TerrainTile
 
         var (x, y) = ((float)(column - c), (float)(row - r));
         return float.Lerp(float.Lerp(a, b, x), float.Lerp(d, e, x), y);
+    }
+
+    /// <summary>
+    /// The height of the two triangles AddGround draws between four samples. It can differ from Height by millimetres
+    /// to centimetres, enough to float or bury a pebble.
+    /// </summary>
+    private float? DrawnHeight(float east, float north)
+    {
+        var column = (east - _tile.LocalFrame.FirstPixelEast) / _tile.LocalFrame.EastPerColumn;
+        var row = (north - _tile.LocalFrame.FirstPixelNorth) / _tile.LocalFrame.NorthPerRow;
+        var (c, r) = ((int)Math.Floor(column), (int)Math.Floor(row));
+        if (Up(c, r) is not { } a || Up(c + 1, r) is not { } b || Up(c + 1, r + 1) is not { } d || Up(c, r + 1) is not { } e)
+        {
+            return null;
+        }
+
+        var (x, y) = ((float)(column - c), (float)(row - r));
+        return x >= y ? a + ((b - a) * x) + ((d - b) * y) : a + ((d - e) * x) + ((e - a) * y);
     }
 
     private Vertex? Corner(int column, int row)

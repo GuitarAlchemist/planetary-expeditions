@@ -8,7 +8,7 @@ internal sealed unsafe partial class VulkanRenderer
     private readonly Dictionary<MoonDestinationPilot.Destination,GpuMesh> moonDestinations=[];
     private GpuMesh? moonDestination;
 
-    public void SelectMoonDestination(MoonDestinationPilot.Destination? destination, Vertex[]? geometry=null)
+    public void SelectMoonDestination(MoonDestinationPilot.Destination? destination, StageMesh? geometry=null)
     {
         if(destination is not { } key) { moonDestination=null; return; }
         if(!moonDestinations.TryGetValue(key,out var mesh))
@@ -23,8 +23,7 @@ internal sealed unsafe partial class VulkanRenderer
     private bool DrawMoonDestination(CommandBuffer cb)
     {
         if(moonDestination is not { } mesh)return false;
-        cb.BindVertexBuffer(0,mesh.Buffer);
-        cb.Draw(mesh.Count,1,0,0);
+        Draw(cb,mesh);
         return true;
     }
 

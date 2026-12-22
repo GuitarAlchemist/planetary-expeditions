@@ -6,7 +6,7 @@ namespace PlanetaryExpeditions;
 internal static class PilotShaderSources
 {
     public static string PathOf(string root,string filename)=>Path.Combine(root,"pilot",filename);
-    public static byte[] Terrain(string root,bool dust,bool grain,bool centerTap=false,bool probe=false,bool shift=false,bool soil=false) =>
+    public static byte[] Terrain(string root,bool dust,bool grain,bool centerTap=false,bool probe=false,bool shift=false,bool soil=false,bool relief=false) =>
         ShaderSources.Compile(PathOf(root,"jezero-look.frag"),ShaderKind.FragmentShader,source=>source
             .Replace("@DustEnabledGlsl@",Literal(dust),StringComparison.Ordinal)
             .Replace("@GroundGrainEnabledGlsl@",Literal(grain),StringComparison.Ordinal)
@@ -14,7 +14,7 @@ internal static class PilotShaderSources
             .Replace("@ShadowWalkProbeGlsl@",Literal(probe),StringComparison.Ordinal)
             .Replace("@ShadowWalkShiftGlsl@",shift?"0.5":"0.0",StringComparison.Ordinal)
             .Replace("@DaySkyGradient.DustTransitionGlsl@",DaySkyGradient.DustTransitionGlsl,StringComparison.Ordinal)
-            .Replace("@SOIL_DECLARATIONS@",soil?"#include \"local-soil.glsl\"":"",StringComparison.Ordinal)
+            .Replace("@SOIL_DECLARATIONS@",soil?(relief?PebbleLayout.Glsl+RockLook.Glsl:"")+GravelPrototype.Chosen?.Glsl+"#include \"local-soil.glsl\"":"",StringComparison.Ordinal)
             .Replace("@SOIL_BLEND@",soil?"litTerrain = localSurface(litTerrain,n,toSun,visibility,sky);":"",StringComparison.Ordinal));
 
     public static byte[] IngenuityFragment(string root,int? probeLayer,bool detailedEnvironment,bool sceneEnvironment=false) =>

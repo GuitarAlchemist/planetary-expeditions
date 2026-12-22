@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- PROTOTYPE, to throw away (MARS-MC-01). Not in the solution on purpose. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\PlanetaryExpeditions\GravelPrototype.cs" Link="App\GravelPrototype.cs" />
+  </ItemGroup>
+
+</Project>

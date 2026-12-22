@@ -64,6 +64,9 @@ internal static class ClusteredRocks
     private static readonly Vector2[] RightOutline =
         [new(.03f,-.44f),new(.36f,-.44f),new(.50f,-.21f),new(.47f,.28f),new(.32f,.50f),new(.07f,.45f),new(-.09f,.06f)];
 
+    private static readonly Vector2[] ChipOutline =
+        [new(-.44f,-.24f),new(.05f,-.48f),new(.44f,-.19f),new(.35f,.40f),new(-.19f,.48f),new(-.50f,.09f)];
+
     private const string SlabProfileVariable = "PLANETARY_SLAB_PROFILES";
     private const string FractalSlabVariable = "PLANETARY_FRACTAL_SLABS";
     private const string FractalSeedVariable = "PLANETARY_FRACTAL_SEED";
@@ -82,6 +85,10 @@ internal static class ClusteredRocks
     private static readonly SlabProfile BrokenFlake = new(
         [new(-.46f,-.30f),new(-.30f,-.44f),new(.21f,-.38f),new(.04f,-.17f),new(.08f,.06f),new(-.26f,.33f),new(-.46f,.19f)],
         [new(.21f,-.38f),new(.46f,-.18f),new(.39f,.28f),new(.02f,.41f),new(-.26f,.33f),new(.08f,.06f),new(.04f,-.17f)]);
+
+    /// <summary>The six half slabs, for pebble-sized plates.</summary>
+    internal static readonly Vector2[][] SlabHalves =
+        [Paver.Left, Paver.Right, Diagonal.Left, Diagonal.Right, BrokenFlake.Left, BrokenFlake.Right];
 
     private static readonly SlabKind[] SlabSequence =
         [SlabKind.Diagonal, SlabKind.Paver, SlabKind.BrokenFlake, SlabKind.Diagonal, SlabKind.BrokenFlake, SlabKind.Paver];
@@ -152,6 +159,128 @@ internal static class ClusteredRocks
         Console.WriteLine($"ROCK PATCH {(sol4?"SOL4":"CLUSTERED")}: {count} larger pieces, {gravelCount} surface chips, {(mesh.Count-start)/3} triangles");
     }
 
+    /// <summary>The optional near pebbles: sol4's surface chips at the places PebbleLayout gives.</summary>
+    /// <param name="firstVertices">If given, gets the index of each pebble's first vertex.</param>
+    /// <param name="finer">If given, gets the finer levels of each block, numbered as if they followed each other in one mesh.</param>
+    public static void AddReliefPebbles(List<Vertex> mesh, Func<float,float,float?> ground, PebbleShapes.Look look, List<int>? firstVertices = null, bool stocky = false,
+        (List<Vertex> Mesh, List<LodStone> Stones)? finer = null)
+    {
+        var start = mesh.Count;
+        var pebbles = PebbleLayout.Build(out _, stocky);
+        foreach (var pebble in pebbles)
+        {
+            var random = new Random(pebble.Seed);
+            var offset = new Vector2(pebble.Place.X, -pebble.Place.Y) - Origin; // z points south
+            var width = 2f * pebble.Radius;
+            var piece = new Piece(Vector2.Dot(offset,Forward), Vector2.Dot(offset,Across), width,
+                width*(.72f+.28f*random.NextSingle()), pebble.Tall, false, MathF.Tau*random.NextSingle());
+            var first = mesh.Count;
+            firstVertices?.Add(first);
+            AddPiece(mesh, piece, ChipOutline, Vector2.Zero, ground, random, sol4: true);
+            // The painted pebbles' own recipe (stoneColor in local-soil.glsl), so the two kinds match side by side.
+            var tone = random.NextSingle();
+            var grey = new Vector3(Vector3.Dot(LocalDust, new(.2126f,.7152f,.0722f)));
+            var color = Vector3.Lerp(grey, LocalDust, .35f+.45f*tone)*(.62f+.55f*tone);
+            if (look != PebbleShapes.Look.Single)
+            {
+                // Built after the single shape: the same draws give the same tone, and its peak is the height to keep.
+                var peak = mesh.Skip(first).Max(v => v.Position.Y);
+                mesh.RemoveRange(first, mesh.Count-first);
+                var shape = PebbleShapes.Make(pebble);
+                AddShaped(mesh, piece, shape, peak, ground);
+                if (finer is { } fine && pebble.Raise > 1)
+                {
+                    var ranges = new VertexRange[PebbleLod.Levels];
+                    for (var level = 1; level <= ranges.Length; level++)
+                    {
+                        var from = fine.Mesh.Count;
+                        AddShaped(fine.Mesh, piece, shape, peak, ground, PebbleLod.Refine(shape, pebble.Seed, level));
+                        for (var i = from; i < fine.Mesh.Count; i++)
+                            fine.Mesh[i] = fine.Mesh[i] with { Color = color };
+                        ranges[level-1] = new(from, fine.Mesh.Count-from);
+                    }
+
+                    var place = mesh.Skip(first).Aggregate(Vector3.Zero, (sum, v) => sum + v.Position)/(mesh.Count-first);
+                    fine.Stones.Add(new(place, width, new(first, mesh.Count-first), [.. ranges]));
+                }
+            }
+
+            for (var i = first; i < mesh.Count; i++)
+                mesh[i] = mesh[i] with { Color = color };
+        }
+        Console.WriteLine($"RELIEF PEBBLES: {pebbles.Count} invented pebbles, {(mesh.Count-start)/3} triangles, {look} shapes, {pebbles.Count(p => p.Raise > 1)} raised into blocks; HiRISE geometry unchanged.");
+    }
+
+    private static void AddShaped(List<Vertex> mesh, Piece piece, PebbleShapes.Shape shape, float peak, Func<float,float,float?> ground, PebbleLod.Detail? detail = null)
+    {
+        var center = Origin+piece.Ahead*Forward+piece.Side*Across;
+        var turn = Matrix3x2.CreateRotation(piece.Angle);
+        var count = shape.Outline.Length;
+        var middle = PebbleShapes.Middle(shape.Outline);
+        var top = new (Vector2 Place, float Ground, float Fraction)[count+1];
+        for (var i = 0; i < count; i++)
+            top[i] = At(Vector2.Lerp(middle, shape.Outline[i], shape.Taper), shape.Top[i]);
+        top[count] = At(shape.Crown, shape.CrownTop);
+        // Exactly as high as the single shape: the highest point touches its peak, none passes it.
+        var height = top.Min(t => (peak-t.Ground)/t.Fraction);
+        if (detail is not null)
+        {
+            // The finer stone keeps the ordinary one's middle, crown and height.
+            count = detail.Outline.Length;
+            top = [.. detail.Outline.Select((p, i) => At(Vector2.Lerp(middle, p, shape.Taper), detail.Top[i])), top[^1]];
+        }
+
+        var outline = detail?.Outline ?? shape.Outline;
+        var burial = piece.Height<=GravelMaximumHeight ? piece.Height*1.1f : Burial;
+        var bottom = new Vector3[count];
+        var shoulder = new Vector3[count];
+        for (var i = 0; i < count; i++)
+        {
+            var edge = At(outline[i], 0);
+            var rim = At(Vector2.Lerp(outline[i], middle, .04f), 0);
+            bottom[i] = Geometry.World(edge.Place.X, edge.Place.Y, edge.Ground-burial);
+            shoulder[i] = Geometry.World(rim.Place.X, rim.Place.Y, rim.Ground+height*(detail?.Shoulder[i] ?? shape.Shoulder));
+        }
+
+        var cap = top.Select(t => Geometry.World(t.Place.X, t.Place.Y, t.Ground+height*t.Fraction)).ToArray();
+        var flat = detail?.Outline.Select(p =>
+        {
+            var place = Vector2.Lerp(Vector2.Lerp(middle, p, shape.Taper), shape.Crown, PebbleLod.Detail.Flat);
+            var t = At(place, float.Lerp(shape.Level+Vector2.Dot(p-middle, shape.Lean), shape.CrownTop, PebbleLod.Detail.Flat));
+            return Geometry.World(t.Place.X, t.Place.Y, t.Ground+height*t.Fraction);
+        }).ToArray() ?? [];
+        for (var i = 0; i < count; i++)
+        {
+            var j = (i+1)%count;
+            Face(bottom[i], bottom[j], shoulder[j]);
+            Face(bottom[i], shoulder[j], shoulder[i]);
+            Face(shoulder[i], shoulder[j], cap[j]);
+            Face(shoulder[i], cap[j], cap[i]);
+            if (detail is not { Dented: true })
+            {
+                Face(cap[i], cap[j], cap[count]);
+                continue;
+            }
+
+            Face(cap[i], cap[j], flat[j]);
+            Face(cap[i], flat[j], flat[i]);
+            Face(flat[i], flat[j], cap[count]);
+        }
+
+        (Vector2 Place, float Ground, float Fraction) At(Vector2 point, float fraction)
+        {
+            var place = center+Vector2.Transform(point*new Vector2(piece.Width,piece.Depth), turn);
+            return (place, ground(place.X, place.Y) ?? throw new InvalidDataException("A pebble lies outside the ground."), fraction);
+        }
+
+        // The outline runs counterclockwise seen from above, so every face turns the same way: outwards.
+        void Face(Vector3 a, Vector3 b, Vector3 c)
+        {
+            var normal = Vector3.Normalize(Vector3.Cross(b-a, c-a));
+            mesh.Add(new(a,normal,default)); mesh.Add(new(b,normal,default)); mesh.Add(new(c,normal,default));
+        }
+    }
+
     private static int AddGravel(List<Vertex> mesh, Func<float,float,float?> ground, bool sol4)
     {
         var random=new Random(GravelSeed);
@@ -176,10 +305,8 @@ internal static class ClusteredRocks
             if(occupied.Any(o=>Vector2.DistanceSquared(o.Point,point)<MathF.Pow(o.Radius+0.65f*width,2)))continue;
             var chip=new Piece(point.X,point.Y,width,width*(.54f+.40f*random.NextSingle()),
                 MathF.Min(GravelMaximumHeight,width*(.14f+.16f*random.NextSingle())),false,MathF.Tau*random.NextSingle());
-            Vector2[] hull=[new(-.44f,-.24f),new(.05f,-.48f),new(.44f,-.19f),
-                new(.35f,.40f),new(-.19f,.48f),new(-.50f,.09f)];
             var firstVertex=legacyMesh.Count;
-            if(AddPiece(legacyMesh,chip,hull,Vector2.Zero,ground,random,sol4: sol4))
+            if(AddPiece(legacyMesh,chip,ChipOutline,Vector2.Zero,ground,random,sol4: sol4))
             {
                 occupied.Add((point,0.55f*width));
                 if(sol4 && patch==GravelPatches[^1])

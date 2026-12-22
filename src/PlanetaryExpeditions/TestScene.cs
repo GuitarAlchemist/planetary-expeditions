@@ -22,7 +22,7 @@ internal static class TestScene
         ShadowRadius: 30, // encloses the patch, corner to corner, and what stands on it
         Build);
 
-    private static Vertex[] Build(LandingMarker marker)
+    private static StageMesh Build(LandingMarker marker)
     {
         var mesh = new List<Vertex>();
         AddGround(mesh);
@@ -32,7 +32,7 @@ internal static class TestScene
 
         AddLabel(mesh, "SYNTHETIC TEST PATCH", row: 0);
         AddLabel(mesh, "NOT MARS TERRAIN", row: 1);
-        return [.. mesh];
+        return new([.. mesh]);
     }
 
     private static float GroundHeight(float east, float north) =>

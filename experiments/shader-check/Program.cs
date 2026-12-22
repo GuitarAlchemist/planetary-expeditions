@@ -30,6 +30,7 @@ byte[][] pilotBinaries =
     PilotShaderSources.Terrain(folder,dust:true,grain:true),
     PilotShaderSources.Terrain(folder,dust:false,grain:false,centerTap:true,probe:true,shift:true),
     PilotShaderSources.Terrain(folder,dust:true,grain:true,soil:true),
+    PilotShaderSources.Terrain(folder,dust:false,grain:false,soil:true,relief:true),
     ShaderSources.Compile(PilotShaderSources.PathOf(folder,"ingenuity.vert"),ShaderKind.VertexShader),
     PilotShaderSources.IngenuityFragment(folder,probeLayer:null,detailedEnvironment:true),
     PilotShaderSources.IngenuityFragment(folder,probeLayer:10,detailedEnvironment:false),
@@ -41,6 +42,9 @@ byte[][] pilotBinaries =
 ];
 Check("all optional Jezero shader variants compile without a GPU",pilotBinaries.All(x=>x.Length>20&&BitConverter.ToUInt32(x)==0x07230203),$"{pilotBinaries.Length} shader variants");
 
+
+var pebbles = PebbleLayout.Build(out var closestDraw, stocky: true);
+Check("the relief pebbles are the same draw on the CPU and the GPU", pebbles.Count > 0 && closestDraw > 2e-5f, $"{pebbles.Count} pebbles, closest draw {closestDraw:E1} from going the other way");
 
 // Broken copies, in a folder of their own.
 var copy = Directory.CreateTempSubdirectory("planetary-shaders-");
