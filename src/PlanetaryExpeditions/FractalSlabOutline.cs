@@ -13,15 +13,14 @@ internal static class FractalSlabOutline
     public static int PieceSeed(int baseSeed, int slabIndex, int part) =>
         unchecked(baseSeed + 104729 * (1 + slabIndex) + 8191 * part);
 
-    public static Vector2[] Build(Vector2[] outline, int seed)
+    public static Vector2[] Build(Vector2[] outline, int seed, int levels = Levels, float amplitude = InitialAmplitude, float minimumEdge = MinimumEdge)
     {
         var random = new Random(seed);
         var center = Vector2.Zero;
         foreach (var point in outline) center += point;
         center /= outline.Length;
         var contour = outline;
-        var amplitude = InitialAmplitude;
-        for (int level = 0; level < Levels; level++)
+        for (int level = 0; level < levels; level++)
         {
             var next = new List<Vector2>(contour.Length * 2);
             for (int i = 0; i < contour.Length; i++)
@@ -31,7 +30,7 @@ internal static class FractalSlabOutline
                 next.Add(a);
                 var edge = b - a;
                 var length = edge.Length();
-                if (length < MinimumEdge) continue;
+                if (length < minimumEdge) continue;
                 var midpoint = Vector2.Lerp(a,b,.36f+.28f*random.NextSingle());
                 const float MaximumRadialFraction = .22f;
                 var towardCenter = center - midpoint;

@@ -265,19 +265,38 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     }
 
     /// <summary>Replaces the mesh, once the GPU is done with the old one.</summary>
-    public void SetMesh(Vertex[] vertices)
+    public void SetMesh(StageMesh stageMesh)
     {
         device.WaitIdle();
         Destroy(mesh);
         mesh = null;
-        mesh = Upload(vertices);
+        mesh = Upload(stageMesh);
     }
+
+    // The whole mesh, or if it has finer levels, those the last update chose.
+    private static void Draw(CommandBuffer cb, GpuMesh part)
+    {
+        cb.BindVertexBuffer(0, part.Buffer);
+        if (part.Lod is not { } lod)
+        {
+            cb.Draw(part.Count, 1, 0, 0);
+            return;
+        }
+
+        foreach (var range in lod.Draws)
+        {
+            cb.Draw(range.Count, 1, range.First, 0);
+        }
+    }
+
+    /// <summary>Uploads a stage's mesh. The levels it draws start afresh and belong to this copy alone.</summary>
+    private GpuMesh Upload(StageMesh stageMesh) => Upload(stageMesh.Vertices.AsSpan()) with { Lod = PebbleLod.For(stageMesh) };
 
     /// <summary>
     /// Copies a mesh to memory the GPU can read, without drawing it. Any thread may call it while frames are drawn:
     /// it uses no queue or command buffer, and nothing else knows the new buffer yet.
     /// </summary>
-    public GpuMesh Upload(Vertex[] vertices)
+    public GpuMesh Upload(ReadOnlySpan<Vertex> vertices)
     {
         if (vertices.Length == 0)
             throw new ArgumentException("A vertex buffer needs at least one vertex.", nameof(vertices));
@@ -293,7 +312,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             var mapped = device.MapMemory<Vertex>(new MapInfo(allocation) { Region = new MapRegion { Size = size } });
             try
             {
-                vertices.AsSpan().CopyTo(new Span<Vertex>((Vertex*)mapped, vertices.Length));
+                vertices.CopyTo(new Span<Vertex>((Vertex*)mapped, vertices.Length));
             }
             finally
             {
@@ -376,6 +395,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             }
         }
 
+        mesh?.Lod?.Update(viewProjection, extent.Height);
         var slot = frame % FramesInFlight;
         device.WaitForFences([fences[slot]], true, -1);
         var imageIndex = 0;
@@ -532,8 +552,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         {
             if (part is null) continue;
             if (ReferenceEquals(part,mesh) && materialPush is { } push && DrawTexturedTerrain(cb,push)) continue;
-            cb.BindVertexBuffer(0, part.Buffer);
-            cb.Draw(part.Count, 1, 0, 0);
+            Draw(cb, part);
         }
     }
 
@@ -695,7 +714,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     }
 
     /// <summary>A mesh in memory the GPU can read. The renderer frees it once it is drawn.</summary>
-    internal sealed record GpuMesh(VkBuffer Buffer, VkDeviceMemory Memory, int Count);
+    internal sealed record GpuMesh(VkBuffer Buffer, VkDeviceMemory Memory, int Count, PebbleLod? Lod = null);
 
     /// <summary>The first GPU, discrete ones first, with a queue family that draws and presents to the window.</summary>
     private static (PhysicalDevice Gpu, int Family) PickGpu(Instance instance, VkSurfaceKHR surface)
