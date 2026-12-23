@@ -150,6 +150,7 @@ internal sealed class SpirvMath
             46 => (x[0][c] * (1 - x[2][c])) + (x[1][c] * x[2][c]),
             48 => x[1][c] < x[0][c] ? 0 : 1, // step, for a broken copy only
             49 => Smooth(Math.Clamp((x[2][c] - x[0][c]) / (x[1][c] - x[0][c]), 0, 1)),
+            68 => (x[0][(c + 1) % 3] * x[1][(c + 2) % 3]) - (x[0][(c + 2) % 3] * x[1][(c + 1) % 3]), // cross
             69 => x[0][c] / MathF.Sqrt(x[0].Sum(v => v * v)),
             _ => throw new NotSupportedException($"GLSL built-in {function} is not needed by the sky, so it is not run here"),
         };

@@ -48,5 +48,8 @@
     <File Path="experiments/mars-clouds/views/dawn.json" />
     <File Path="experiments/mars-clouds/views/high.json" />
     <File Path="experiments/mars-dust-devil/README.md" />
+    <File Path="experiments/solar-disc/README.md" />
+    <File Path="experiments/solar-disc/check.go" />
+    <File Path="experiments/solar-disc/check_test.go" />
   </Folder>
 </Solution>

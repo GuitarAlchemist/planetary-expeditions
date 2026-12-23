@@ -58,9 +58,11 @@ internal static partial class Program
         }
 
         VkSampleCountFlags samples;
+        bool solarDisc;
         try
         {
             samples = SceneMultisampling.Parse(Environment.GetEnvironmentVariable(SceneMultisampling.Variable));
+            solarDisc = SolarDisc.Enabled(Environment.GetEnvironmentVariable(SolarDisc.Variable));
         }
         catch (InvalidDataException e)
         {
@@ -178,6 +180,7 @@ internal static partial class Program
 
 
             using var renderer = new VulkanRenderer(window, shaders, samples) { Shadows = options.Shadows };
+            if (solarDisc) renderer.SetSolarDisc();
             using var trace = options.TracePath is null ? null : new StreamWriter(options.TracePath) { AutoFlush = true };
             Console.WriteLine($"WATCHING {options.ScenePath}");
             ShowDistant(renderer, options);
@@ -620,7 +623,9 @@ internal static partial class Program
                             CaptureExplore(explorePath);
                         if (destinationSmoke && options.CaptureDirectory is { } destinationPath)
                         {
-                            RunMoonDestinationSmoke(renderer,stage,sun,marker,destinationPath);
+                            if (Environment.GetEnvironmentVariable("PLANETARY_SOLAR_DISC_SMOKE")=="1")
+                                RunSolarDiscSmoke(renderer,stage,marker,destinationPath);
+                            else RunMoonDestinationSmoke(renderer,stage,sun,marker,destinationPath);
                             return;
                         }
                         if (moonDemo is not null && options.Hidden && options.CaptureDirectory is { } skyPath)

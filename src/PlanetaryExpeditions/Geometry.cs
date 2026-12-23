@@ -61,7 +61,7 @@ internal static class Geometry
     public static Vector3 World(float east, float north, float up) => new(east, up, -north);
 
     /// <summary>The unit vector towards the sun: azimuth clockwise from north, elevation above the horizon.</summary>
-    private static Vector3 SunDirection(LightingSettings sun)
+    public static Vector3 SunDirection(LightingSettings sun)
     {
         var (azimuthSin, azimuthCos) = Math.SinCos(double.DegreesToRadians(sun.Azimuth));
         var (elevationSin, elevationCos) = Math.SinCos(double.DegreesToRadians(sun.Elevation));

@@ -405,6 +405,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     /// <param name="distantViewProjection">The same view with near and far planes for the distant terrain.</param>
     public bool DrawFrame(Matrix4x4 viewProjection, Matrix4x4 distantViewProjection, Matrix4x4 sunView, string? capturePath)
     {
+        if (solarDisc is not null) SolarDisc.Direction(sunView); // refuses a light without direction before anything is recorded
+
         // A new palette is only uploaded when the sampled sun elevation changes.
         // Replace it before resetting this frame's fence, once prior draws finish.
         if (DaySkyEnabled && !Wireframe)
@@ -493,6 +495,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
                 [new VkClearRect { Rect = new VkRect2D { Extent = extent }, LayerCount = 1 }]);
             cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&push, sizeof(TerrainPush)));
         }
+        DrawSolarDisc(cb);
         if (moonDestination is null) DrawMoonSky(cb,push);
         if (moonDestination is null && distant is not null)
         {
@@ -605,6 +608,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         DestroyMaterialPilot();
         DestroyMoonSky();
         DestroyDustDevil();
+        DestroySolarDisc();
         DestroyMoonDestinations();
         DestroyExploreWheel();
         DestroyRobotHud();

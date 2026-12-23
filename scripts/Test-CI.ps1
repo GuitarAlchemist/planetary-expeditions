@@ -48,6 +48,8 @@ try {
             $env:GOPROXY = 'off'
             go test -count=1 -v ./...
             if ($LASTEXITCODE -ne 0) { throw 'Render scope comparator tests failed.' }
+            go test -count=1 -v ../solar-disc/check.go ../solar-disc/check_test.go
+            if ($LASTEXITCODE -ne 0) { throw 'Solar disc oracle tests failed.' }
         } finally {
             $env:GOTOOLCHAIN = $previousToolchain
             $env:GOPROXY = $previousProxy

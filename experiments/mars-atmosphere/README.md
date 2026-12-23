@@ -41,7 +41,7 @@ On one RTX 5080 at 2560 x 1440, the post-shadow picture pass took 0.649 ms at th
 ## Limits
 
 - No photo was matched, and no color or brightness was calibrated.
-- There is no sun disc or lens flare. The glow does not brighten the ground, and hills do not cut shadows through the haze.
+- The sun's disc is a separate opt-in, `PLANETARY_SOLAR_DISC=1`: see [the disc experiment](../solar-disc/README.md). There is no lens flare. The glow does not brighten the ground, and hills do not cut shadows through the haze.
 - Direct sunlight is not dimmed or tinted by the dust.
 - The dusk ends with the sun 12 degrees down, like the existing sky. NASA describes a glow lasting up to two hours, which is longer.
 - The haze has the same density at every height. That is fine for ground a few hundred metres high, not for an orbital view.

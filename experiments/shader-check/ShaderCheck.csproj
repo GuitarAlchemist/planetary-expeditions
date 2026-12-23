@@ -23,6 +23,7 @@
     <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/GravelPrototype.cs" Link="App/GravelPrototype.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/RockLook.cs" Link="App/RockLook.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Atmosphere/DaySkyGradient.cs" Link="App/DaySkyGradient.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Astronomy/SolarDisc.cs" Link="App/SolarDisc.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\StageMesh.cs" Link="App\StageMesh.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Geometry.cs" Link="App\Geometry.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Atmosphere\DustDevil.cs" Link="App\DustDevil.cs" />

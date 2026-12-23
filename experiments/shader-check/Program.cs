@@ -41,6 +41,8 @@ Check("compiled push layouts match C#", true, "matrix, light array, viewport and
     ("moon-fragment", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon.frag"),ShaderKind.FragmentShader)),
     ("moon-shape-vertex", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon-shape.vert"),ShaderKind.VertexShader)),
     ("moon-shape-fragment", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon-shape.frag"),ShaderKind.FragmentShader)),
+    ("solar-disc-vertex", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"solar-disc.vert"),ShaderKind.VertexShader)),
+    ("solar-disc-fragment", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"solar-disc.frag"),ShaderKind.FragmentShader)),
 ];
 Check("all optional Jezero shader variants compile without a GPU",pilotBinaries.All(x=>x.Bytes.Length>20&&BitConverter.ToUInt32(x.Bytes)==0x07230203),$"{pilotBinaries.Length} shader variants");
 
@@ -56,6 +58,7 @@ Check("the atmosphere uses the same inputs, shadow map and push constants",true,
 
 MarsCloudCheck.Run(folder, Check);
 DustDevilCheck.Run(folder, Check);
+SolarDiscCheck.Run(folder, Check);
 
 Check("unconfigured Jezero source is valid GLSL", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"jezero-look.frag"),ShaderKind.FragmentShader).Length > 20,"no template substitution");
 var ingenuityPath = PilotShaderSources.PathOf(folder,"ingenuity.frag");
