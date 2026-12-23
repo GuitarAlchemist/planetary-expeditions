@@ -52,13 +52,15 @@ try {
             if ($LASTEXITCODE -ne 0) { throw 'Solar disc oracle tests failed.' }
             go -C ../render-qa test -count=1 ./...
             if ($LASTEXITCODE -ne 0) { throw 'Render QA routing tests failed.' }
+            go -C ../ray-oracle test -count=1 -v ./...
+            if ($LASTEXITCODE -ne 0) { throw 'CPU ray oracle tests failed.' }
         } finally {
             $env:GOTOOLCHAIN = $previousToolchain
             $env:GOPROXY = $previousProxy
             Pop-Location
         }
     } else {
-        Write-Warning 'NOT_MEASURED: render-scope, solar-disc and render-qa CPU tests require locally installed Go 1.22+.'
+        Write-Warning 'NOT_MEASURED: render-scope, solar-disc, render-qa and ray-oracle CPU tests require locally installed Go 1.22+.'
     }
     if (Get-Command duckdb -ErrorAction SilentlyContinue) {
         & ./experiments/render-evidence/Test-RenderEvidence.ps1

@@ -15,6 +15,12 @@
     <Project Path="experiments/msaa-check/MsaaCheck.csproj" />
   </Folder>
   <Folder Name="/Render Harness/">
+    <File Path="experiments/ray-oracle/go.mod" />
+    <File Path="experiments/ray-oracle/main.go" />
+    <File Path="experiments/ray-oracle/oracle_test.go" />
+    <File Path="experiments/ray-oracle/oracle.go" />
+    <File Path="experiments/ray-oracle/README.md" />
+    <File Path="experiments/ray-oracle/receipt.v1.json" />
     <File Path="experiments/render-qa/README.md" />
     <File Path="experiments/render-qa/go.mod" />
     <File Path="experiments/render-qa/main.go" />
