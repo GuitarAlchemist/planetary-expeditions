@@ -1,0 +1,5 @@
+- launch: 3
+- forward: 5
+- camera: onboard
+- capture: panorama
+- land: 16

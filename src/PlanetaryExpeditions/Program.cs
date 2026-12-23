@@ -35,6 +35,28 @@ internal static partial class Program
             return 2;
         }
 
+        DroneRecipe? recipe = null;
+        if (DroneRecipe.Enabled(Environment.GetEnvironmentVariable(DroneRecipe.Variable)))
+        {
+            try
+            {
+                DroneRecipe.ValidateContext(options.Hidden, options.NeighborPath is not null,
+                    options.CaptureDirectory is not null, Environment.GetEnvironmentVariable("PLANETARY_ROBOT_VIEW")=="drone"
+                    && Environment.GetEnvironmentVariable("PLANETARY_ROBOT_ASSETS") is not null,
+                    Environment.GetEnvironmentVariable("PLANETARY_DRONE_SMOKE")=="1"
+                    || Environment.GetEnvironmentVariable("PLANETARY_TELESCOPE_SMOKE")=="1"
+                    || Environment.GetEnvironmentVariable("PLANETARY_MOON_DESTINATION_SMOKE")=="1"
+                    || Environment.GetEnvironmentVariable("PLANETARY_EXPLORE_SMOKE")=="1"
+                    || Environment.GetEnvironmentVariable("PLANETARY_MOON_FIXTURE") is not null);
+                recipe = DroneRecipe.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"demos","jezero.yaml")));
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"Cannot start: drone recipe {e.Message}");
+                return 2;
+            }
+        }
+
         // Shaders and the vertex layout they read are checked first, before anything slow and before any window.
         TerrainShaders shaders;
         try
@@ -117,8 +139,13 @@ internal static partial class Program
             using var trace = options.TracePath is null ? null : new StreamWriter(options.TracePath) { AutoFlush = true };
             Console.WriteLine($"WATCHING {options.ScenePath}");
             ShowDistant(renderer, options);
-            Run(window, renderer, reloader, stage, tile, options, trace);
+            Run(window, renderer, reloader, stage, tile, options, trace, recipe);
             return 0;
+        }
+        catch (InvalidDataException e) when (recipe is not null)
+        {
+            Console.Error.WriteLine($"Drone recipe failed: {e.Message}");
+            return 2;
         }
         finally
         {
@@ -126,7 +153,7 @@ internal static partial class Program
         }
     }
 
-    private static void Run(GlfwWindow window, VulkanRenderer renderer, SceneReloader reloader, Stage stage, TerrainTile? tile, Options options, StreamWriter? trace)
+    private static void Run(GlfwWindow window, VulkanRenderer renderer, SceneReloader reloader, Stage stage, TerrainTile? tile, Options options, StreamWriter? trace, DroneRecipe? recipe)
     {
         var moonPath=Environment.GetEnvironmentVariable("PLANETARY_MOON_FIXTURE");
         var moonDemo=moonPath is null ? null : MoonSky.Load(moonPath);
@@ -167,6 +194,8 @@ internal static partial class Program
 
         bool droneSmoke = flight is not null && options.Hidden
             && Environment.GetEnvironmentVariable("PLANETARY_DRONE_SMOKE") == "1";
+        if (recipe is not null && flight is null) throw new InvalidDataException("Recipe has no virtual drone on the loaded terrain.");
+        bool recipeCompleted=false;
         var walkingFov = stage.FieldOfView;
         DroneFlight.View? savedWalk = null;
         var nextDroneUpload = 0.0;
@@ -350,6 +379,7 @@ internal static partial class Program
             unused => renderer.ReleaseUnusedNeighbor(unused.Mesh),
             error => Console.Error.WriteLine($"NEIGHBOR cleanup also failed: {error.Message}"));
 
+        if(recipe is not null && !recipeCompleted) throw new InvalidDataException("Recipe never reached the neighbor-ready capture seam.");
         void LeaveTelescope()
         {
             var previous = telescope.Close();
@@ -534,6 +564,13 @@ internal static partial class Program
                             return;
                         }
 
+                        if (recipe is not null && flight is not null && robots is not null && options.CaptureDirectory is { } recipePath)
+                        {
+                            recipe.Replay(flight, view=>CaptureDroneView(renderer,stage,sun,robots,flight,recipePath,"recipe-panorama",view));
+                            recipeCompleted=true;
+                            Console.WriteLine("DRONE RECIPE completed and landed.");
+                            return;
+                        }
                         if (droneSmoke && flight is not null && robots is not null && options.CaptureDirectory is { } dronePath)
                         {
                             RunDroneSmoke(renderer,stage,sun,robots,flight,dronePath);
@@ -749,20 +786,7 @@ internal static partial class Program
         {
             for (int i=0;i<ticks;i++) flight.Update(dt,stick);
         }
-        void Capture(string mode)
-        {
-            renderer.SetPilotHelicopter(robots.DroneMesh(flight));
-            if (Environment.GetEnvironmentVariable("PLANETARY_ROBOT_ASSETS") is { } assets
-                && Environment.GetEnvironmentVariable("PLANETARY_ROBOT_HUD") != "0")
-                renderer.SetRobotHud(assets,RobotHud.FlightState(flight));
-            var view=flight.Camera(.1f);
-            var shot=stage with { Eye=view.Eye,Target=view.Target,FieldOfView=float.DegreesToRadians(flight.Onboard?57:49) };
-            var pose=new WalkCamera(shot);
-            if (!renderer.DrawFrame(ViewProjection(shot,pose,renderer.Size),DistantViewProjection(shot,pose,renderer.Size),
-                Geometry.SunView(sun,stage.ShadowCenter,stage.ShadowRadius),Path.Combine(directory,$"drone-{mode}.png")))
-                throw new InvalidOperationException($"Drone smoke capture failed: {mode}");
-            Console.WriteLine($"DRONE SMOKE {mode} mode={flight.Mode} onboard={flight.Onboard} position={flight.Position}");
-        }
+        void Capture(string mode) => CaptureDroneView(renderer,stage,sun,robots,flight,directory,mode,flight.Camera(.1f));
         Step(85);
         Capture("chase");
         flight.Orbit(1.15f,.15f);
@@ -781,6 +805,20 @@ internal static partial class Program
         if (flight.Active) throw new InvalidOperationException("The drone did not land.");
         Capture("landed");
     }
+
+    private static void CaptureDroneView(VulkanRenderer renderer,Stage stage,LightingSettings sun,RobotPilot robots,DroneFlight flight,string directory,string mode,DroneFlight.View view)
+        {
+            renderer.SetPilotHelicopter(robots.DroneMesh(flight));
+            if (Environment.GetEnvironmentVariable("PLANETARY_ROBOT_ASSETS") is { } assets
+                && Environment.GetEnvironmentVariable("PLANETARY_ROBOT_HUD") != "0")
+                renderer.SetRobotHud(assets,RobotHud.FlightState(flight));
+            var shot=stage with { Eye=view.Eye,Target=view.Target,FieldOfView=float.DegreesToRadians(flight.Onboard?57:49) };
+            var pose=new WalkCamera(shot);
+            if (!renderer.DrawFrame(ViewProjection(shot,pose,renderer.Size),DistantViewProjection(shot,pose,renderer.Size),
+                Geometry.SunView(sun,stage.ShadowCenter,stage.ShadowRadius),Path.Combine(directory,$"drone-{mode}.png")))
+                throw new InvalidOperationException($"Drone smoke capture failed: {mode}");
+            Console.WriteLine($"DRONE SMOKE {mode} mode={flight.Mode} onboard={flight.Onboard} position={flight.Position}");
+        }
 
     private static Matrix4x4 ViewProjection(Stage stage, WalkCamera camera, (int Width, int Height) size, Vector3? lookDirection=null)
     {

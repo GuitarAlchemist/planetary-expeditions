@@ -33,6 +33,7 @@ try {
     Invoke-DotNet run --project experiments/scene-reload --no-build -c $Configuration
     Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration
     Invoke-DotNet run --project experiments/explore-check --no-build -c $Configuration
+    Invoke-DotNet run --project experiments/demo-dsl --no-build -c $Configuration
 }
 finally {
     Pop-Location

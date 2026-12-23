@@ -23,3 +23,5 @@ Before distributing a build to end users, that licence requires:
 - [NOTICE.txt](NOTICE.txt) alongside the app (the build already copies it).
 
 The logo and the credits are **not implemented**, so builds are for local use only for now. The packages' native notices must also be collected for a release.
+
+The optional virtual demo recipe reads YAML using [YamlDotNet 16.3.0](https://github.com/aaubry/YamlDotNet) (MIT, copyright (c) Antoine Aubry and contributors, [licence](LICENSES/YamlDotNet-MIT.txt)).

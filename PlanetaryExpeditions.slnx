@@ -10,5 +10,6 @@
     <Project Path="experiments/shader-check/ShaderCheck.csproj" />
     <Project Path="experiments/walk-camera/WalkCameraCheck.csproj" />
     <Project Path="experiments/explore-check/ExploreCheck.csproj" />
+    <Project Path="experiments/demo-dsl/DemoDsl.csproj" />
   </Folder>
 </Solution>

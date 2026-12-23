@@ -5,7 +5,7 @@ param(
   [ValidateSet('Drone','Destinations','Telescope','Materials')][string]$Mode='Drone',
   [ValidateSet('phobos','deimos')][string]$Moon='phobos',
   [string]$MoonFixture,[string]$MoonShapes,[string]$MarsTexture,[switch]$Sol4Rocks,[switch]$Sol4View,[switch]$SceneReflections,[switch]$ReliefPebbles,[switch]$VariedPebbles,
-  [int]$Seconds=43200,[switch]$Hidden,[string]$CaptureDir
+  [int]$Seconds=43200,[switch]$Hidden,[string]$CaptureDir,[switch]$DroneRecipe
 )
 $ErrorActionPreference='Stop'
 $exe=(Resolve-Path -LiteralPath $Executable).Path
@@ -34,6 +34,7 @@ if($view){$argv+=@('--view',$view)}
 if($Hidden){$argv+='--hidden'}
 if($CaptureDir){$null=New-Item -Force -ItemType Directory $CaptureDir;$argv+=@('--capture-dir',(Resolve-Path -LiteralPath $CaptureDir).Path)}
 $replay=$Hidden -and $CaptureDir
+if($DroneRecipe -and (!$replay -or $Mode -ne "Drone")){throw "DroneRecipe requires -Hidden -CaptureDir and -Mode Drone."}
 $assetMode=if($Mode -eq 'Telescope'){$null}else{$asset}
 $modeName=switch($Mode){'Telescope'{'pair'}'Materials'{'material-ref'} 'Destinations'{if($SceneReflections){'pair'}else{'drone'}} default{'drone'}}
 $vars=@{
@@ -48,7 +49,8 @@ $vars=@{
   PLANETARY_MARS_TEXTURE=$(if($MarsTexture){(Resolve-Path -LiteralPath $MarsTexture).Path});
   PLANETARY_ROBOT_MATERIALS=$(if($Mode -eq 'Materials'){'env'}elseif($Mode -eq 'Destinations' -and $SceneReflections){'scene-env'}else{'0'});
   PLANETARY_LOCAL_SOIL='1'; PLANETARY_SKY_STUDY='1'; PLANETARY_ROBOT_HUD=$(if($Mode -eq 'Materials'){'0'}else{'1'});
-  PLANETARY_DRONE_SMOKE=([int]($replay -and $Mode -eq 'Drone')).ToString();
+  PLANETARY_DRONE_RECIPE=([int]$DroneRecipe.IsPresent).ToString();
+  PLANETARY_DRONE_SMOKE=([int]($replay -and $Mode -eq 'Drone' -and !$DroneRecipe)).ToString();
   PLANETARY_MOON_DESTINATION_SMOKE=([int]($replay -and $Mode -eq 'Destinations')).ToString();
 }
 $before=@{}
