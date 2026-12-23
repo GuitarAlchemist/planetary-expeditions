@@ -20,6 +20,8 @@ float mineralTone(ivec2 cell)
     return float(v >> 8u) / 16777215.0;
 }
 
+// Sample one signed, zero-centered grain band at a fixed scale in world metres.
+// Fade the band as a pixel covers a cell, so distant grains do not shimmer.
 float grainBand(vec2 worldMeters, vec2 footprintMeters, float cellMeters)
 {
     vec2 grid = worldMeters / cellMeters;
@@ -33,6 +35,8 @@ float grainBand(vec2 worldMeters, vec2 footprintMeters, float cellMeters)
 }
 
 // How much of the sun reaches the point: 0 in full shadow, softened over 3 x 3 texels.
+// Return direct Sun visibility in [0, 1], before applying the surface angle.
+// The center tap and texel shift are diagnostic controls for the walking replay.
 float sunlight()
 {
     vec4 p = vec4(vPos, 1.0);
@@ -48,6 +52,7 @@ float sunlight()
 }
 
 @SOIL_DECLARATIONS@
+// Keep labels unlit; shade near terrain from the Sun, then layer the soil detail.
 void main()
 {
     if (isLabelVertex(vNormal))

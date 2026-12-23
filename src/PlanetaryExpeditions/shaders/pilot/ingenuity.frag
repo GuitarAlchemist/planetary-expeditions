@@ -15,6 +15,8 @@ layout(location=0) out vec4 outColor;
 
 const float Pi = 3.14159265;
 
+// Sample the terrain shadow map in the robot's world coordinates.
+// Return direct Sun visibility; the material and surface angle are applied later.
 float sunlight()
 {
     vec4 point = vec4(worldPosition, 1);
@@ -28,6 +30,7 @@ float sunlight()
     return lit / 9.0;
 }
 
+// Convert the sampled tangent-space normal to world space without changing the mesh.
 vec3 detailNormal(vec3 n, vec3 sampled)
 {
     // Rebuild a tangent basis from the UV derivatives. Degenerate UVs use the mesh normal.
@@ -44,11 +47,13 @@ vec3 detailNormal(vec3 n, vec3 sampled)
     return normalize(t*sampled.x + b*sampled.y + n*sampled.z);
 }
 
+// Approximate Fresnel: f0 is reflectance at normal incidence; grazing reflections strengthen.
 vec3 schlick(vec3 f0, float cosine)
 {
     return f0 + (1.0-f0)*pow(1.0-cosine,5.0);
 }
 
+// Look up indirect reflection by world direction and interpolate the baked roughness levels.
 vec3 reflectedEnvironment(vec3 r, float rough)
 {
     // The six layers are prefiltered with increasing GGX roughness, not normal texture mips.
@@ -63,6 +68,7 @@ vec3 reflectedEnvironment(vec3 r, float rough)
 }
 
 
+// Read the chosen material layer and keep direct Sun and environment lighting separate.
 void main()
 {
     vec3 lookup = vec3(uv, @LAYER@);
