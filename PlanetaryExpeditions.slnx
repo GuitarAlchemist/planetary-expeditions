@@ -12,9 +12,11 @@
     <Project Path="experiments/explore-check/ExploreCheck.csproj" />
     <Project Path="experiments/demo-dsl/DemoDsl.csproj" />
     <Project Path="experiments/real-text-check/RealTextCheck.csproj" />
+    <Project Path="experiments/msaa-check/MsaaCheck.csproj" />
   </Folder>
   <Folder Name="/Render Harness/">
     <File Path="scripts/Test-CI.ps1" />
+    <File Path="experiments/msaa-check/README.md" />
     <File Path="experiments/mars-atmosphere/Capture.ps1" />
     <File Path="experiments/mars-atmosphere/Measure.ps1" />
     <File Path="experiments/mars-atmosphere/GpuTimeReceipt.ps1" />

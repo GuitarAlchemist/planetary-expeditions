@@ -2,7 +2,6 @@
 // See THIRD_PARTY.md for the revision and what changed.
 
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using Brutal;
@@ -117,8 +116,9 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
 
 
-    public VulkanRenderer(GlfwWindow window, TerrainShaders shaders)
+    public VulkanRenderer(GlfwWindow window, TerrainShaders shaders, VkSampleCountFlags samples = SceneMultisampling.Off)
     {
+        sceneSamples = samples;
         var glfwExtensions = Glfw.GetRequiredInstanceExtensions(out var extensionCount);
         var extensions = new HashSet<string>();
         for (var i = 0; i < extensionCount; i++)
@@ -140,6 +140,14 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         surface = new VkSurfaceKHR((nint)rawSurface);
         (physical, var family) = PickGpu(instance, surface);
         Console.WriteLine($"GPU type {physical.GetProperties().DeviceType}");
+        if (MultisamplingRefusal(physical, samples) is { } refusal)
+        {
+            instance.DestroySurfaceKHR(surface, null);
+            instance.Dispose();
+            throw new MultisamplingUnsupportedException(refusal);
+        }
+
+        if (Multisampled) Console.WriteLine($"MSAA on: {(int)samples} samples in the window's pass, averaged into its image; one in the shadow map.");
 
         var features = new VkPhysicalDeviceFeatures { FillModeNonSolid = physical.GetFeatures().FillModeNonSolid };
         var priority = 1.0f;
@@ -160,7 +168,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             throw new NotSupportedException("The window offers no sRGB BGRA format");
         }
 
-        renderPass = CreateRenderPass(device);
+        renderPass = CreateRenderPass(device, samples);
         CreateSwapchain(physical.GetSurfaceCapabilitiesKHR(surface));
 
         // The shadow map: what the sun sees, as depths. Beyond its edge everything is lit.
@@ -669,7 +677,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         images = new VkImage[device.GetSwapchainImagesKHR_Count(swapchain)];
         device.GetSwapchainImagesKHR_Write(swapchain, images);
 
-        depthImage = device.CreateImage(DepthImage(extent.Width, extent.Height), null);
+        CreateSceneColor();
+        depthImage = device.CreateImage(DepthImage(extent.Width, extent.Height) with { Samples = sceneSamples }, null);
         depthMemory = device.AllocateMemory(physical, depthImage, VkMemoryPropertyFlags.DeviceLocalBit, null);
         device.BindImageMemory(depthImage, depthMemory, ByteSize.Zero);
         depthView = device.CreateImageView(View(depthImage, DepthFormat, VkImageAspectFlags.DepthBit), null);
@@ -677,16 +686,17 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         views = new VkImageView[images.Length];
         framebuffers = new VkFramebuffer[images.Length];
         renderDone = new VkSemaphore[images.Length];
-        var pair = stackalloc VkImageView[] { default, depthView };
+        var attached = stackalloc VkImageView[] { default, depthView, default }; // in the order of the pass's attachments
         for (var i = 0; i < images.Length; i++)
         {
             views[i] = device.CreateImageView(View(images[i], ColorFormat, VkImageAspectFlags.ColorBit), null);
-            pair[0] = views[i];
+            attached[0] = Multisampled ? sceneColorView : views[i];
+            attached[2] = views[i]; // read only when multisampled
             framebuffers[i] = device.CreateFramebuffer(new VkFramebufferCreateInfo
             {
                 RenderPass = renderPass,
-                AttachmentCount = 2,
-                Attachments = pair,
+                AttachmentCount = Multisampled ? 3 : 2,
+                Attachments = attached,
                 Width = extent.Width,
                 Height = extent.Height,
                 Layers = 1,
@@ -716,6 +726,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         device.DestroyImageView(depthView, null);
         device.DestroyImage(depthImage, null);
         device.FreeMemory(depthMemory, null);
+        DestroySceneColor();
         device.DestroySwapchainKHR(swapchain, null);
     }
 
@@ -825,34 +836,11 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }, null);
     }
 
-    /// <summary>One subpass: colour to present, depth cleared and discarded.</summary>
-    private static VkRenderPass CreateRenderPass(Device device)
+    /// <summary>One subpass: colour to present, depth cleared and discarded. Several samples end averaged in the window's image.</summary>
+    private static VkRenderPass CreateRenderPass(Device device, VkSampleCountFlags samples)
     {
-        Span<VkAttachmentDescription> attachments =
-        [
-            new()
-            {
-                Format = ColorFormat,
-                Samples = VkSampleCountFlags._1Bit,
-                LoadOp = VkAttachmentLoadOp.Clear,
-                StoreOp = VkAttachmentStoreOp.Store,
-                StencilLoadOp = VkAttachmentLoadOp.DontCare,
-                StencilStoreOp = VkAttachmentStoreOp.DontCare,
-                InitialLayout = VkImageLayout.Undefined,
-                FinalLayout = VkImageLayout.PresentSrcKHR,
-            },
-            new()
-            {
-                Format = DepthFormat,
-                Samples = VkSampleCountFlags._1Bit,
-                LoadOp = VkAttachmentLoadOp.Clear,
-                StoreOp = VkAttachmentStoreOp.DontCare,
-                StencilLoadOp = VkAttachmentLoadOp.DontCare,
-                StencilStoreOp = VkAttachmentStoreOp.DontCare,
-                InitialLayout = VkImageLayout.Undefined,
-                FinalLayout = VkImageLayout.DepthStencilAttachmentOptimal,
-            },
-        ];
+        var attachments = SceneMultisampling.Attachments(ColorFormat, DepthFormat, samples);
+        var resolveRef = new VkAttachmentReference { Attachment = 2, Layout = VkImageLayout.ColorAttachmentOptimal };
         var colorRef = new VkAttachmentReference { Attachment = 0, Layout = VkImageLayout.ColorAttachmentOptimal };
         var depthRef = new VkAttachmentReference { Attachment = 1, Layout = VkImageLayout.DepthStencilAttachmentOptimal };
         var subpass = new VkSubpassDescription
@@ -860,25 +848,22 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             PipelineBindPoint = VkPipelineBindPoint.Graphics,
             ColorAttachmentCount = 1,
             ColorAttachments = &colorRef,
+            ResolveAttachments = samples == SceneMultisampling.Off ? null : &resolveRef,
             DepthStencilAttachment = &depthRef,
         };
-        var dependency = new VkSubpassDependency
+        var dependency = SceneMultisampling.Dependency(samples);
+        fixed (VkAttachmentDescription* described = attachments)
         {
-            SrcSubpass = VK.SUBPASS_EXTERNAL,
-            DstSubpass = 0,
-            SrcStageMask = VkPipelineStageFlags.ColorAttachmentOutputBit | VkPipelineStageFlags.LateFragmentTestsBit,
-            DstStageMask = VkPipelineStageFlags.ColorAttachmentOutputBit | VkPipelineStageFlags.EarlyFragmentTestsBit,
-            DstAccessMask = VkAccessFlags.ColorAttachmentWriteBit | VkAccessFlags.DepthStencilAttachmentWriteBit,
-        };
-        return device.CreateRenderPass(new VkRenderPassCreateInfo
-        {
-            AttachmentCount = attachments.Length,
-            Attachments = (VkAttachmentDescription*)Unsafe.AsPointer(ref attachments[0]),
-            SubpassCount = 1,
-            Subpasses = &subpass,
-            DependencyCount = 1,
-            Dependencies = &dependency,
-        }, null);
+            return device.CreateRenderPass(new VkRenderPassCreateInfo
+            {
+                AttachmentCount = attachments.Length,
+                Attachments = described,
+                SubpassCount = 1,
+                Subpasses = &subpass,
+                DependencyCount = 1,
+                Dependencies = &dependency,
+            }, null);
+        }
     }
 
     /// <summary>A colour image's layout change.</summary>
@@ -911,10 +896,10 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     }
 
     /// <summary>
-    /// A pipeline for the mesh. Without a fragment shader it writes biased depths only, for the shadow map. addLight adds
-    /// the shader's light to the picture; veil also dims what is behind by the shader's alpha. Neither writes depth.
+    /// A mesh pipeline uses its pass's sample count. Without a fragment shader it writes biased shadow depths at 1x.
+    /// addLight adds light; veil also dims what is behind by its alpha. Neither writes depth.
     /// </summary>
-    private static VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill, bool addLight=false, bool veil=false)
+    private VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill, bool addLight=false, bool veil=false)
     {
         var entry = "main"u8;
         fixed (byte* entryName = entry)
@@ -951,7 +936,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
                 DepthBiasConstantFactor = 2f,
                 DepthBiasSlopeFactor = 2.5f,
             };
-            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags._1Bit };
+            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = SceneMultisampling.PipelineSamples(fragment is not null, sceneSamples) };
             var depth = new VkPipelineDepthStencilStateCreateInfo { DepthTestEnable = true, DepthWriteEnable = !(addLight || veil), DepthCompareOp = VkCompareOp.Less };
             var blendAttachment = new VkPipelineColorBlendAttachmentState
             {

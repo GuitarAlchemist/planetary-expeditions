@@ -37,6 +37,9 @@ flight and telescope entry points are unchanged. See the
 Add `-Atmosphere` for dust haze over distant ground and a bluish glow around a low sun.
 It is optional and never applies on the moons. See the [Mars atmosphere study](../mars-atmosphere/README.md).
 
+Add `-Msaa 2` for smoother outlines of rocks, robots and hills. It is off by default, and the app refuses to
+start if the GPU cannot do it. See the [MSAA experiment](../msaa-check/README.md) for checks and limits.
+
 ## Sol 4 foreground study
 
 Add `-Sol4Rocks` to the Jezero pilot launcher to enable a small deterministic

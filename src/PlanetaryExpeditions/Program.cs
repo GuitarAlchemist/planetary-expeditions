@@ -57,6 +57,17 @@ internal static partial class Program
             }
         }
 
+        VkSampleCountFlags samples;
+        try
+        {
+            samples = SceneMultisampling.Parse(Environment.GetEnvironmentVariable(SceneMultisampling.Variable));
+        }
+        catch (InvalidDataException e)
+        {
+            Console.Error.WriteLine($"Cannot start: {e.Message}");
+            return 2;
+        }
+
         // Shaders and the vertex layout they read are checked first, before anything slow and before any window.
         TerrainShaders shaders;
         try
@@ -166,7 +177,7 @@ internal static partial class Program
             window.SetSizeLimits(SmallestSize, new int2(NoLimit, NoLimit));
 
 
-            using var renderer = new VulkanRenderer(window, shaders) { Shadows = options.Shadows };
+            using var renderer = new VulkanRenderer(window, shaders, samples) { Shadows = options.Shadows };
             using var trace = options.TracePath is null ? null : new StreamWriter(options.TracePath) { AutoFlush = true };
             Console.WriteLine($"WATCHING {options.ScenePath}");
             ShowDistant(renderer, options);
@@ -177,6 +188,11 @@ internal static partial class Program
         catch (InvalidDataException e) when (recipe is not null)
         {
             Console.Error.WriteLine($"Drone recipe failed: {e.Message}");
+            return 2;
+        }
+        catch (MultisamplingUnsupportedException e)
+        {
+            Console.Error.WriteLine($"Cannot start: {e.Message}");
             return 2;
         }
         finally

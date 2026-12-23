@@ -7,7 +7,8 @@ param(
   [string]$MoonFixture,[string]$MoonShapes,[string]$MarsTexture,[switch]$Sol4Rocks,[switch]$Sol4View,[switch]$SceneReflections,[switch]$ReliefPebbles,[switch]$VariedPebbles,[switch]$Atmosphere,[switch]$Clouds,[switch]$MoonRegolith,[switch]$LowMoonSun,[switch]$DustDevil,[ValidateRange(0,21)][double]$DustDevilSecond,
   [int]$Seconds=43200,[switch]$Hidden,[string]$CaptureDir,[switch]$DroneRecipe,
   [ValidateSet(15,30)][int]$VideoFps,
-  [switch]$RealText,[ValidateSet('en','fr')][string]$TextLanguage
+  [switch]$RealText,[ValidateSet('en','fr')][string]$TextLanguage,
+  [ValidateSet(1,2)][int]$Msaa
 )
 $ErrorActionPreference='Stop'
 if($Clouds -and !$Atmosphere){throw "-Clouds requires -Atmosphere."}
@@ -56,6 +57,7 @@ $vars=@{
   PLANETARY_MARS_DUST_DEVIL_SECONDS=$(if($PSBoundParameters.ContainsKey('DustDevilSecond') -and $DustDevil){$DustDevilSecond.ToString('R',[Globalization.CultureInfo]::InvariantCulture)}else{[Environment]::GetEnvironmentVariable('PLANETARY_MARS_DUST_DEVIL_SECONDS')});
   PLANETARY_REAL_TEXT=$(if($RealText){'1'}else{[Environment]::GetEnvironmentVariable('PLANETARY_REAL_TEXT')});
   PLANETARY_TEXT_LANG=$(if($TextLanguage){$TextLanguage}else{[Environment]::GetEnvironmentVariable('PLANETARY_TEXT_LANG')});
+  PLANETARY_MSAA=$(if($Msaa){"$Msaa"}else{[Environment]::GetEnvironmentVariable('PLANETARY_MSAA')});
   PLANETARY_ROBOT_ASSETS=$assetMode; PLANETARY_ROBOT_VIEW=$modeName;
   PLANETARY_MOON_DESTINATIONS=([int]($Mode -eq 'Destinations')).ToString();
   PLANETARY_MOON_REGOLITH=$(if($MoonRegolith){'1'}); PLANETARY_MOON_LOW_SUN=$(if($LowMoonSun){'1'});
