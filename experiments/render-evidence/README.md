@@ -1,0 +1,22 @@
+# Render evidence projections (DuckDB)
+
+The renderer, capture runner, deterministic scope checker, metric collectors and advisory reviewers have different responsibilities. This module ingests existing receipts, retains their SHA-256 and projects facts in a local in-memory DuckDB. No application database, extension, service or model; no global score. DuckDB CLI 1.5.x is sufficient. No installation is performed by the scripts.
+
+`New-RenderEvidenceBundle.ps1` receives a JSON input spec with schema `planetary.render-evidence-input.v1`:
+
+- `scope_runs`: entries `{id,revision,plan,report}`. The source plan explicitly lists required IDs; the report must carry the SHA-256 of that exact plan. Label the actual rendered revision or uncommitted diff, not the latest branch. The bundle preserves the proof status rather than substituting a similar run.
+- `metric_files`: paths to canonical JSON arrays of `{experiment_id,context_key,axis,metric,unit,variant,repeat_id,value,evidence_sha256}`; adapters collect these from raw, versioned metrics. The SHA identifies the raw metric evidence; the importer also pins the canonical metric file. Full context includes camera, Sun, resolution, hardware, sampling and comparator version. Compare compatible trials only; duplicate trial keys and invalid numeric evidence are excluded and counted in coverage. Missing metrics do not turn into zero; this is not a mandatory metric acquisition plan.
+- `annotation_files`: paths to IX annotation JSONL schema v2. Preserve author, source, evidence pointer, path/line, certainty, truth value and claim. An annotation alone is not proof.
+- `opinion_files`: paths to advisory-only blind review JSON (separate opinions, confidence, and scope); no opinion participates in deterministic verdicts.
+
+Paths are relative to the input spec by default. Declare additional approved local artifact folders in `allowed_roots` for cross-worktree inputs; files outside those roots, network paths and reparse points are refused. Inputs are bounded to 100 files, 8 MiB each, 32 MiB total. Save inputs and generated artifacts in `artifacts/`. The importer refuses incompatible report hashes, keeps required checks missing, and does not redefine the capture plan. An unavailable optional source remains explicitly `NOT_MEASURED` in the sources list. Hashes identify bytes, not authenticity. The SQL reads a single bounded local JSON bundle, disables extension autoload/install, then disables external access for the aggregation.
+
+```powershell
+& ./experiments/render-evidence/New-RenderEvidenceBundle.ps1 -Spec ./artifacts/input.json -Output ./artifacts/bundle.json
+& ./experiments/render-evidence/Query-RenderEvidence.ps1 -Bundle ./artifacts/bundle.json -Output ./artifacts/evidence-report.json
+& ./experiments/render-evidence/Test-RenderEvidence.ps1
+```
+
+The query emits separate required facts, experiment verdicts, metric summaries grouped by context/axis/unit/variant, annotation provenance and opinions. A required false PASS with outside pixels is still FAIL; missing, duplicate, advisory substitutes and changed required check kinds remain NOT_MEASURED. The DuckDB query uses a snapshot of the exact validated and hashed bundle bytes. The synthetic tests refuse an incompatible receipt hash and prove that opinions never erase a failure. DuckDB in-memory projection does not authenticate a dishonest importer; use the original scope checker/receipts as primary evidence. The output is suitable for a later radar visualization without coercing all axes onto one artificial score.
+
+Initial actual run, 2026-12-23 (DuckDB 1.5.3): 12 required cloud scope checks and 57 lunar index scope checks passed; 36 typed timing observations across two experiments with context and unit; 5 IX annotations and 4 prior blind still-image opinions. The advisory review is from a separate earlier anti-aliasing experiment, not a visual verdict on clouds or the lunar index. No temporal or subjective inference from these counts.

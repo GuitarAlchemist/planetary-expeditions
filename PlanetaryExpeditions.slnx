@@ -28,6 +28,11 @@
     <File Path="experiments/render-scope/main.go" />
     <File Path="experiments/render-scope/scope_test.go" />
     <File Path="experiments/render-scope/README.md" />
+    <File Path="experiments/render-evidence/README.md" />
+    <File Path="experiments/render-evidence/evidence.sql" />
+    <File Path="experiments/render-evidence/New-RenderEvidenceBundle.ps1" />
+    <File Path="experiments/render-evidence/Query-RenderEvidence.ps1" />
+    <File Path="experiments/render-evidence/Test-RenderEvidence.ps1" />
     <File Path="experiments/mars-clouds/README.md" />
     <File Path="experiments/mars-clouds/off-shader-baseline-20ccfb6.txt" />
     <File Path="experiments/mars-clouds/suns/plus5.json" />

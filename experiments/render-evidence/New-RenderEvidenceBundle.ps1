@@ -1,0 +1,74 @@
+# Ingest versioned files into a bounded, portable JSON bundle. DuckDB only aggregates this bundle.
+param([Parameter(Mandatory)][string]$Spec,[Parameter(Mandatory)][string]$Output)
+$ErrorActionPreference='Stop'
+if(Test-Path -LiteralPath $Output){throw 'Refusing to overwrite a bundle.'}
+$Spec=(Resolve-Path -LiteralPath $Spec).Path
+$sourceRoot=Split-Path -Parent $Spec
+$script:roots=@($sourceRoot)
+$script:inputCount=0; $script:inputBytes=0L
+function Read-Snapshot([string]$Path) {
+    if(![IO.Path]::IsPathRooted($Path)){$Path=Join-Path $sourceRoot $Path}
+    $resolved=(Resolve-Path -LiteralPath $Path).Path
+    if($resolved.StartsWith('\\')){throw 'Network/device paths are not evidence roots.'}
+    if(!@($script:roots | Where-Object{$resolved.StartsWith($_.TrimEnd('\','/')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)}).Count){throw 'Input is outside declared artifact roots.'}
+    $item=Get-Item -LiteralPath $resolved
+    $cursor=$item
+    while($cursor){if(($cursor.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'Reparse points are not accepted as inputs.'};$cursor=if($cursor -is [IO.FileInfo]){$cursor.Directory}else{$cursor.Parent}}
+    $script:inputCount++
+    if($script:inputCount -gt 100){throw 'Input count exceeds limit.'}
+    if($item.PSIsContainer -or $item.Length -gt 8MB){throw "Invalid input size/type: $Path"}
+    $bytes=[IO.File]::ReadAllBytes($item.FullName)
+    if($bytes.Length -gt 8MB){throw 'Input grew past limit.'}
+    $script:inputBytes+=$bytes.Length; if($script:inputBytes -gt 32MB){throw 'Total input exceeds 32 MiB.'}
+    [pscustomobject]@{text=[Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF);sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))}
+}
+$specData=(Read-Snapshot $Spec).text|ConvertFrom-Json
+if($specData.schema -ne 'planetary.render-evidence-input.v1'){throw 'Unsupported evidence input spec.'}
+foreach($root in $specData.allowed_roots){
+    if(![IO.Path]::IsPathRooted($root)){$root=Join-Path $sourceRoot $root}
+    $r=(Resolve-Path -LiteralPath $root).Path
+    if($r.StartsWith('\\') -or !(Get-Item -LiteralPath $r).PSIsContainer){throw 'Expected a local artifact directory.'}
+    $script:roots+=$r
+}
+$experiments=@();$checks=@();$metrics=@();$annotations=@();$opinions=@();$sources=@()
+foreach($r in $specData.scope_runs){
+    $e=[ordered]@{id=$r.id;revision=$r.revision;plan_sha256=$null;report_sha256=$null;source_status='NOT_MEASURED';reported_status='NOT_MEASURED';required_ids=@();required_checks=@()}
+    try{
+        $p=Read-Snapshot $r.plan;$plan=$p.text|ConvertFrom-Json
+        if($plan.schema -ne 'planetary.render-scope.v1' -or @($plan.required_ids).Count -eq 0){throw 'Invalid required plan.'}
+        $expected=@($plan.required_ids); $map=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+        foreach($c in $plan.checks){if(!$c.id -or $map.ContainsKey($c.id) -or $c.kind -notin 'exact','masked','observed'){throw 'Duplicate/invalid plan check ID or kind.'};$map[$c.id]=$c.kind}
+        if(@($expected|Sort-Object -CaseSensitive -Unique).Count -ne $expected.Count -or @($expected|Where-Object {!$_ -or !$map.ContainsKey($_) -or $map[$_] -eq 'observed'}).Count -or @($map.Keys|Where-Object {$map[$_] -ne 'observed' -and $_ -cnotin $expected}).Count){throw 'Required-ID and kind set does not match plan checks.'}
+        $e.plan_sha256=$p.sha256;$e.required_ids=$expected;$e.required_checks=@($expected|ForEach-Object{@{check_id=$_;kind=$map[$_]}})
+        $receipt=Read-Snapshot $r.report;$report=$receipt.text|ConvertFrom-Json
+        $e.report_sha256=$receipt.sha256
+        if($report.schema -ne 'planetary.render-scope.v1' -or $report.plan_sha256 -ine $p.sha256){throw 'Report does not match its pinned plan.'}
+        $e.source_status='AVAILABLE';$e.reported_status=$report.status
+        $reportIds=@($report.checks.id)
+        if(@($reportIds|Sort-Object -CaseSensitive -Unique).Count -ne $reportIds.Count -or $reportIds.Count -ne $map.Count -or @($report.checks|Where-Object {!$_.id -or !$map.ContainsKey($_.id) -or $map[$_.id] -cne $_.kind}).Count){$e.source_status='NOT_MEASURED'}
+        foreach($c in $report.checks){$checks+=@{experiment_id=$r.id;check_id=$c.id;kind=$c.kind;status=$c.status;changed_rgb_pixels=$c.changed_rgb_pixels;mask_pixels=$c.mask_pixels;inside_changed_rgb_pixels=$c.inside_changed_rgb_pixels;outside_changed_rgb_pixels=$c.outside_changed_rgb_pixels;total_pixels=$c.total_pixels}}
+        $sources+=@{kind='scope';name=$r.id;status=$e.source_status;sha256=$receipt.sha256;reason=if($e.source_status -ne 'AVAILABLE'){'Report check IDs or kinds differ from plan'}else{$null}}
+    }catch{$sources+=@{kind='scope';name=$r.id;status='NOT_MEASURED';sha256=$e.report_sha256;reason=$_.Exception.Message}}
+    $experiments+=$e
+}
+foreach($path in $specData.metric_files){
+    try{$s=Read-Snapshot $path;$rows=$s.text|ConvertFrom-Json
+        foreach($m in $rows){$metrics+=@{experiment_id=$m.experiment_id;context_key=$m.context_key;axis=$m.axis;metric=$m.metric;unit=$m.unit;variant=$m.variant;repeat_id=$m.repeat_id;value=$m.value;evidence_sha256=$m.evidence_sha256}}
+        $sources+=@{kind='metrics';name=(Split-Path -Leaf $path);status='AVAILABLE';sha256=$s.sha256;reason=$null}
+    }catch{$sources+=@{kind='metrics';name=(Split-Path -Leaf $path);status='NOT_MEASURED';sha256=$null;reason=$_.Exception.Message}}
+}
+foreach($path in $specData.annotation_files){
+    try{$s=Read-Snapshot $path;$rows=@($s.text -split '\r?\n'|Where-Object {$_ -ne ''}|ForEach-Object{$_|ConvertFrom-Json})
+        if(!$rows.Count -or @($rows|Where-Object {$_.schema_version -ne 2}).Count){throw 'Invalid IX annotation stream.'}
+        foreach($a in $rows){$annotations+=@{id=$a.id;kind=$a.kind;claim=$a.claim;truth_value=$a.truth_value;certainty=$a.certainty;confidence=$a.confidence;author=$a.source.author;path=$a.location.path;line_start=$a.location.line_start;line_end=$a.location.line_end;evidence=$a.source.evidence;source_sha256=$s.sha256}}
+        $sources+=@{kind='annotations';name=(Split-Path -Leaf $path);status='AVAILABLE';sha256=$s.sha256;reason=$null}
+    }catch{$sources+=@{kind='annotations';name=(Split-Path -Leaf $path);status='NOT_MEASURED';sha256=$null;reason=$_.Exception.Message}}
+}
+foreach($path in $specData.opinion_files){
+    try{$s=Read-Snapshot $path;$o=$s.text|ConvertFrom-Json
+        if($o.advisoryOnly -ne $true -or !$o.pairs){throw 'Expected advisory-only review.'}
+        foreach($pair in $o.pairs){$opinions+=@{id=$pair.id;context_key=$o.source;reviewer=$o.reviewerType;opinion=$pair.opinion;confidence=$pair.confidence;observation=$pair.observation;temporal_motion=$o.temporalMotion;source_sha256=$s.sha256}}
+        $sources+=@{kind='opinions';name=(Split-Path -Leaf $path);status='AVAILABLE';sha256=$s.sha256;reason=$null}
+    }catch{$sources+=@{kind='opinions';name=(Split-Path -Leaf $path);status='NOT_MEASURED';sha256=$null;reason=$_.Exception.Message}}
+}
+@{schema='planetary.render-evidence.v1';experiments=$experiments;checks=$checks;metrics=$metrics;annotations=$annotations;opinions=$opinions;sources=$sources}|ConvertTo-Json -Depth 16|Set-Content -LiteralPath $Output

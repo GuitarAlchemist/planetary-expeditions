@@ -52,6 +52,11 @@ try {
     } else {
         Write-Warning 'NOT_MEASURED: render-scope CPU tests require locally installed Go 1.22+.'
     }
+    if (Get-Command duckdb -ErrorAction SilentlyContinue) {
+        & ./experiments/render-evidence/Test-RenderEvidence.ps1
+    } else {
+        Write-Warning 'NOT_MEASURED: evidence projection CPU tests require the locally installed DuckDB CLI.'
+    }
 }
 finally {
     Pop-Location
