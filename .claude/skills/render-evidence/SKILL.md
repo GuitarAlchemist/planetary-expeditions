@@ -5,6 +5,8 @@ description: Run a bounded Planetary rendering experiment. Use when modifying sh
 
 # Render evidence cycle
 
+For parallel experiments, the root can [propose a bounded leaf](../../../experiments/render-qa/README.md) from a reviewed registry and a current attempt ledger. A proposal is not a reservation, a GPU measurement or an integration decision.
+
 Work in an isolated branch/worktree with one owner. The GPU is exclusive: before launching a capture, verify the workstation and that no other game or benchmark owns it. Keep the existing experience available and the experiment opt-in until its evidence supports promotion.
 
 1. **Declare the contrast.** Record the hypothesis, exact baseline revision, candidate diff, affected axis, invariant witnesses, camera/sun/seed/assets/resolution/raster/simulation-time conditions, metric units, required check IDs and acceptance bounds. Select a held-out view or condition before tuning. If any comparator changes, rerun both revisions under the same new comparator; never splice incompatible scores. Finish when the plan identifies both render revisions and all required evidence.
