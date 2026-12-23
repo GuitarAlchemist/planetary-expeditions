@@ -27,5 +27,12 @@
     <File Path="experiments/render-scope/main.go" />
     <File Path="experiments/render-scope/scope_test.go" />
     <File Path="experiments/render-scope/README.md" />
+    <File Path="experiments/mars-clouds/README.md" />
+    <File Path="experiments/mars-clouds/off-shader-baseline-20ccfb6.txt" />
+    <File Path="experiments/mars-clouds/suns/plus5.json" />
+    <File Path="experiments/mars-clouds/suns/minus5.json" />
+    <File Path="experiments/mars-clouds/suns/minus10.json" />
+    <File Path="experiments/mars-clouds/views/dawn.json" />
+    <File Path="experiments/mars-clouds/views/high.json" />
   </Folder>
 </Solution>

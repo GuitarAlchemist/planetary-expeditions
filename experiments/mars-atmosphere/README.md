@@ -46,4 +46,4 @@ On one RTX 5080 at 2560 x 1440, the post-shadow picture pass took 0.649 ms at th
 - The dusk ends with the sun 12 degrees down, like the existing sky. NASA describes a glow lasting up to two hours, which is longer.
 - The haze has the same density at every height. That is fine for ground a few hundred metres high, not for an orbital view.
 - Phobos and Deimos seen from Jezero are not dimmed by it.
-- Ice clouds and dust devils are left for separate prototypes.
+- Ice clouds are a separate opt-in prototype on top of this sky, `PLANETARY_MARS_CLOUDS=1`: see [the cloud experiment](../mars-clouds/README.md). Dust devils are left for another one.

@@ -68,6 +68,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     private readonly VkPipelineLayout layout;
     private readonly VkPipeline pipeline;
     private readonly VkPipeline airlessPipeline; // the same one, unless the atmosphere is on: then for the moons
+    private readonly VkPipeline? cloudSkyPipeline; // the sky alone, with ice clouds: ground, robots and moons keep theirs
     private readonly VkPipeline? wirePipeline;
     private readonly VkCommandPool[] pools = new VkCommandPool[FramesInFlight];
     private readonly CommandBuffer[] commands = new CommandBuffer[FramesInFlight];
@@ -221,7 +222,15 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             try { pipeline = Pipeline(device, layout, renderPass, vertexModule, air); }
             finally { device.DestroyShaderModule(air, null); }
             Console.WriteLine("ATMOSPHERE on: dust haze and glow around the sun at Jezero, none on the moons; assumed amounts, not measured.");
+            if (CloudSky is { } sky)
+            {
+                var cloudy = Shader(device, CompilePilotLook(atmosphere: true, cloudSky: sky));
+                try { cloudSkyPipeline = Pipeline(device, layout, renderPass, vertexModule, cloudy); }
+                finally { device.DestroyShaderModule(cloudy, null); }
+                Console.WriteLine($"MARS CLOUDS on ({sky}): a thin ice sheet at an assumed 45 km, seeded and still; not observed weather.");
+            }
         }
+        else if (CloudSky is not null) Console.WriteLine("MARS CLOUDS off: they need PLANETARY_ATMOSPHERE=1.");
         wirePipeline = features.FillModeNonSolid ? Pipeline(device, layout, renderPass, vertexModule, fragmentModule, VkPolygonMode.Line) : null;
         shadowPipeline = Pipeline(device, layout, shadowPass, shadowModule, fragment: null);
 
@@ -468,7 +477,9 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             var skyPush = new TerrainPush(push.ViewProjection,push.LightX,push.LightY,push.LightDepth,Vector2.One);
             cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&skyPush, sizeof(TerrainPush)));
             cb.BindVertexBuffer(0, daySky.Buffer);
+            if (cloudSkyPipeline is { } cloudy) cb.BindPipeline(VkPipelineBindPoint.Graphics, cloudy);
             cb.Draw(daySky.Count, 1, 0, 0);
+            if (cloudSkyPipeline is not null) cb.BindPipeline(VkPipelineBindPoint.Graphics, pipeline);
             cb.ClearAttachments(
                 [new VkClearAttachment { AspectMask = VkImageAspectFlags.DepthBit, ClearValue = new VkClearValue { DepthStencil = new VkClearDepthStencilValue { Depth = 1f } } }],
                 [new VkClearRect { Rect = new VkRect2D { Extent = extent }, LayerCount = 1 }]);
@@ -603,6 +614,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         device.DestroyPipeline(shadowPipeline, null);
         device.DestroyPipeline(pipeline, null);
         if (AtmosphereEnabled) device.DestroyPipeline(airlessPipeline, null);
+        if (cloudSkyPipeline is { } cloudy) device.DestroyPipeline(cloudy, null);
         if (wirePipeline is { } wires)
         {
             device.DestroyPipeline(wires, null);

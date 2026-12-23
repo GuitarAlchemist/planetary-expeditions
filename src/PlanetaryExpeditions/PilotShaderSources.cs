@@ -6,14 +6,18 @@ namespace PlanetaryExpeditions;
 internal static class PilotShaderSources
 {
     public static string PathOf(string root,string filename)=>Path.Combine(root,"pilot",filename);
-    public static byte[] Terrain(string root,bool dust,bool grain,bool centerTap=false,bool probe=false,bool shift=false,bool soil=false,bool relief=false,bool atmosphere=false) =>
+
+    // The functions of mars-clouds.glsl that can color the sky pass in place of dustySky. They need the atmosphere.
+    public const string CloudySky="cloudySky", CloudProbe="cloudProbe";
+
+    public static byte[] Terrain(string root,bool dust,bool grain,bool centerTap=false,bool probe=false,bool shift=false,bool soil=false,bool relief=false,bool atmosphere=false,string? cloudSky=null) =>
         ShaderSources.Compile(PathOf(root,"jezero-look.frag"),ShaderKind.FragmentShader,source =>
             WithDefines(source,
                 $"#define JEZERO_CONFIGURED\n#define JEZERO_DUST {Literal(dust)}\n#define JEZERO_GRAIN {Literal(grain)}\n" +
                 $"#define JEZERO_CENTER_TAP {Literal(centerTap)}\n#define JEZERO_PROBE {Literal(probe)}\n#define JEZERO_SHADOW_SHIFT {(shift?"0.5":"0.0")}\n")
             .Replace("// @DaySkyGradient.DustTransitionGlsl@",DaySkyGradient.DustTransitionGlsl,StringComparison.Ordinal)
-            .Replace("// @ATMOSPHERE_DECLARATIONS@",atmosphere?DaySkyGradient.PalettesGlsl+"\n#include \"mars-atmosphere.glsl\"":"",StringComparison.Ordinal)
-            .Replace("// @ATMOSPHERE_SKY@",atmosphere?"if (isSkyPass()) { outColor = vec4(dustySky(normalize(viewRay(vPos.xy)), -normalize(pc.LightDepth.xyz)), 1.0); return; }":"",StringComparison.Ordinal)
+            .Replace("// @ATMOSPHERE_DECLARATIONS@",atmosphere?DaySkyGradient.PalettesGlsl+"\n#include \"mars-atmosphere.glsl\""+(cloudSky is null?"":"\n#include \"mars-clouds.glsl\""):"",StringComparison.Ordinal)
+            .Replace("// @ATMOSPHERE_SKY@",atmosphere?$"if (isSkyPass()) {{ outColor = vec4({cloudSky??"dustySky"}(normalize(viewRay(vPos.xy)), -normalize(pc.LightDepth.xyz)), 1.0); return; }}":"",StringComparison.Ordinal)
             .Replace("// @ATMOSPHERE_BLEND@",atmosphere?"litTerrain = throughAir(litTerrain, toSun);":"",StringComparison.Ordinal)
             .Replace("// @SOIL_DECLARATIONS@",soil?(relief?PebbleLayout.Glsl+RockLook.Glsl:"")+GravelPrototype.Chosen?.Glsl+"#include \"local-soil.glsl\"":"",StringComparison.Ordinal)
             .Replace("// @SOIL_BLEND@",soil?"litTerrain = localSurface(litTerrain,n,toSun,visibility,sky);":"",StringComparison.Ordinal));
