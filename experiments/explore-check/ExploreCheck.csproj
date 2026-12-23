@@ -6,6 +6,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../src/PlanetaryExpeditions/ExploreWheel.cs" Link="ExploreWheel.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Exploration/ExploreWheel.cs" Link="ExploreWheel.cs" />
   </ItemGroup>
 </Project>
