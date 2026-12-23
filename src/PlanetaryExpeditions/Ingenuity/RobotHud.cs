@@ -7,11 +7,13 @@ namespace PlanetaryExpeditions;
 /// </summary>
 internal static class RobotHud
 {
-    public static string FlightState(DroneFlight flight)
+    public static string FlightState(DroneFlight flight) => FlightState(flight,flight.Onboard);
+
+    public static string FlightState(DroneFlight flight, bool onboard)
     {
         if (!flight.Active) return "parked";
         if (flight.Mode==DroneFlight.FlightMode.Landing) return "landing";
-        var view=flight.Onboard ? "onboard" : "chase";
+        var view=onboard ? "onboard" : "chase";
         return view+(flight.Mode==DroneFlight.FlightMode.Manual?"-manual":"-survey");
     }
 

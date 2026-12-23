@@ -165,10 +165,13 @@ internal sealed class DroneFlight
         Position = proposed with { Y=Math.Clamp(proposed.Y,min,ground+Ceiling) };
     }
 
-    public View Camera(float dt)
+    public View Camera(float dt) => Camera(dt, Onboard, ref _chaseEye);
+
+    /// <summary>The same rig with the caller's own view choice and chase smoothing: reads the flight, never changes it.</summary>
+    public View Camera(float dt, bool onboard, ref Vector3? chaseEye)
     {
         var forward = Forward(Yaw);
-        if (Onboard)
+        if (onboard)
         {
             // Approximate nose mount, with a stabilized horizon independent of visual rotor spin.
             var eye = Position + forward*.35f + Vector3.UnitY*.22f;
@@ -179,8 +182,8 @@ internal sealed class DroneFlight
         float horizontal = 3.8f*MathF.Cos(_orbitPitch);
         var wanted = focus - Forward(Yaw+_orbitYaw)*horizontal
                           + Vector3.UnitY*(3.8f*MathF.Sin(_orbitPitch));
-        var smoothed = _chaseEye.HasValue
-            ? Vector3.Lerp(_chaseEye.Value,wanted,1-MathF.Exp(-6f*Math.Clamp(dt,0,.10f)))
+        var smoothed = chaseEye.HasValue
+            ? Vector3.Lerp(chaseEye.Value,wanted,1-MathF.Exp(-6f*Math.Clamp(dt,0,.10f)))
             : wanted;
         // Keep the camera's sightline over known terrain, shorten it when a ridge threatens to occlude the craft.
         var eyeSafe = focus;
@@ -192,7 +195,7 @@ internal sealed class DroneFlight
         }
         if (Vector3.DistanceSquared(eyeSafe,focus)<.01f)
             eyeSafe = focus + Vector3.UnitY*.75f - forward*.10f;
-        _chaseEye = eyeSafe;
+        chaseEye = eyeSafe;
         return new View(eyeSafe,focus);
     }
 

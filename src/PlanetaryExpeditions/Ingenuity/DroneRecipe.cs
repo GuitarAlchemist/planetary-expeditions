@@ -8,6 +8,7 @@ namespace PlanetaryExpeditions;
 internal sealed class DroneRecipe
 {
     internal const string Variable = "PLANETARY_DRONE_RECIPE";
+    internal const int TicksPerSecond = 120;
     private readonly Step[] steps;
     private DroneRecipe(Step[] steps) => this.steps=steps;
     private readonly record struct Step(string Name, int Seconds);
@@ -79,7 +80,11 @@ internal sealed class DroneRecipe
             throw new InvalidDataException("Recipe does not support YAML anchors or explicit tags");
     }
 
-    public List<Sample> Replay(DroneFlight flight, Action<DroneFlight.View>? capture=null)
+    /// <summary>The longest this recipe can fly. It lands sooner if the ground comes first.</summary>
+    public int MaxTicks => steps.Sum(step => step.Seconds)*TicksPerSecond;
+
+    /// <param name="onTick">Observes tick 0, just after launch, then each simulated tick. It must only read the flight.</param>
+    public List<Sample> Replay(DroneFlight flight, Action<DroneFlight.View>? capture=null, Action<int>? onTick=null)
     {
         if(flight.Active) throw new InvalidDataException("Recipe requires a parked simulated drone.");
         var start=flight.Position;
@@ -90,6 +95,7 @@ internal sealed class DroneRecipe
             {
                 case "launch":
                     if(!flight.Launch()) throw new InvalidDataException("Missing launch terrain.");
+                    onTick?.Invoke(tick);
                     Advance(step.Seconds,default);break;
                 case "forward":Advance(step.Seconds,new DroneFlight.Stick(1,0,0,0));break;
                 case "camera":flight.ToggleView();break;
@@ -115,6 +121,7 @@ internal sealed class DroneRecipe
                 var floor=flight.Ground(p.X,-p.Z);
                 if(!float.IsFinite(p.X)||!float.IsFinite(p.Y)||!float.IsFinite(p.Z)||floor is not {} h||!float.IsFinite(h)||p.Y<h-.001f||p.Y>h+DroneFlight.Ceiling+.001f||d.LengthSquared()>DroneFlight.Radius*DroneFlight.Radius+.001f)
                     throw new InvalidDataException("Simulated bounds or terrain exceeded.");
+                onTick?.Invoke(tick);
             }
         }
     }

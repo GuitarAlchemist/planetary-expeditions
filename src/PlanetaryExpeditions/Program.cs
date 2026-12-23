@@ -113,6 +113,17 @@ internal static partial class Program
             Directory.CreateDirectory(options.CaptureDirectory);
         }
 
+        DroneVideo? video;
+        try
+        {
+            video = DroneVideo.Open(Environment.GetEnvironmentVariable(DroneVideo.Variable), recipe, options.CaptureDirectory);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"Cannot start: {e.Message}");
+            return 2;
+        }
+
         if (!Glfw.Init())
         {
             Console.Error.WriteLine("Cannot start: GLFW did not initialize");
@@ -139,7 +150,7 @@ internal static partial class Program
             using var trace = options.TracePath is null ? null : new StreamWriter(options.TracePath) { AutoFlush = true };
             Console.WriteLine($"WATCHING {options.ScenePath}");
             ShowDistant(renderer, options);
-            Run(window, renderer, reloader, stage, tile, options, trace, recipe);
+            Run(window, renderer, reloader, stage, tile, options, trace, recipe, video);
             return 0;
         }
         catch (InvalidDataException e) when (recipe is not null)
@@ -153,7 +164,7 @@ internal static partial class Program
         }
     }
 
-    private static void Run(GlfwWindow window, VulkanRenderer renderer, SceneReloader reloader, Stage stage, TerrainTile? tile, Options options, StreamWriter? trace, DroneRecipe? recipe)
+    private static void Run(GlfwWindow window, VulkanRenderer renderer, SceneReloader reloader, Stage stage, TerrainTile? tile, Options options, StreamWriter? trace, DroneRecipe? recipe, DroneVideo? video)
     {
         var moonPath=Environment.GetEnvironmentVariable("PLANETARY_MOON_FIXTURE");
         var moonDemo=moonPath is null ? null : MoonSky.Load(moonPath);
@@ -590,7 +601,10 @@ internal static partial class Program
 
                         if (recipe is not null && flight is not null && robots is not null && options.CaptureDirectory is { } recipePath)
                         {
-                            recipe.Replay(flight, view=>CaptureDroneView(renderer,stage,sun,robots,flight,recipePath,"recipe-panorama",view));
+                            DroneVideo.Render drawVideo=(path,view,onboard)=>DrawDroneView(renderer,stage,sun,robots,flight,path,view,onboard);
+                            recipe.Replay(flight, view=>CaptureDroneView(renderer,stage,sun,robots,flight,recipePath,"recipe-panorama",view),
+                                video is null ? null : tick=>video.OnTick(flight,tick,drawVideo));
+                            video?.Finish(flight,drawVideo);
                             recipeCompleted=true;
                             Console.WriteLine("DRONE RECIPE completed and landed.");
                             return;
@@ -832,16 +846,21 @@ internal static partial class Program
 
     private static void CaptureDroneView(VulkanRenderer renderer,Stage stage,LightingSettings sun,RobotPilot robots,DroneFlight flight,string directory,string mode,DroneFlight.View view)
         {
+            if (!DrawDroneView(renderer,stage,sun,robots,flight,Path.Combine(directory,$"drone-{mode}.png"),view,flight.Onboard))
+                throw new InvalidOperationException($"Drone smoke capture failed: {mode}");
+            Console.WriteLine($"DRONE SMOKE {mode} mode={flight.Mode} onboard={flight.Onboard} position={flight.Position}");
+        }
+
+    private static bool DrawDroneView(VulkanRenderer renderer,Stage stage,LightingSettings sun,RobotPilot robots,DroneFlight flight,string path,DroneFlight.View view,bool onboard)
+        {
             renderer.SetPilotHelicopter(robots.DroneMesh(flight));
             if (Environment.GetEnvironmentVariable("PLANETARY_ROBOT_ASSETS") is { } assets
                 && Environment.GetEnvironmentVariable("PLANETARY_ROBOT_HUD") != "0")
-                renderer.SetRobotHud(assets,RobotHud.FlightState(flight));
-            var shot=stage with { Eye=view.Eye,Target=view.Target,FieldOfView=float.DegreesToRadians(flight.Onboard?57:49) };
+                renderer.SetRobotHud(assets,RobotHud.FlightState(flight,onboard));
+            var shot=stage with { Eye=view.Eye,Target=view.Target,FieldOfView=float.DegreesToRadians(onboard?57:49) };
             var pose=new WalkCamera(shot);
-            if (!renderer.DrawFrame(ViewProjection(shot,pose,renderer.Size),DistantViewProjection(shot,pose,renderer.Size),
-                Geometry.SunView(sun,stage.ShadowCenter,stage.ShadowRadius),Path.Combine(directory,$"drone-{mode}.png")))
-                throw new InvalidOperationException($"Drone smoke capture failed: {mode}");
-            Console.WriteLine($"DRONE SMOKE {mode} mode={flight.Mode} onboard={flight.Onboard} position={flight.Position}");
+            return renderer.DrawFrame(ViewProjection(shot,pose,renderer.Size),DistantViewProjection(shot,pose,renderer.Size),
+                Geometry.SunView(sun,stage.ShadowCenter,stage.ShadowRadius),path);
         }
 
     private static Matrix4x4 ViewProjection(Stage stage, WalkCamera camera, (int Width, int Height) size, Vector3? lookDirection=null)

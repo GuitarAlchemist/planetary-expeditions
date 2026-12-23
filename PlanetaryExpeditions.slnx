@@ -22,6 +22,7 @@
     <File Path="experiments/mars-atmosphere/README.md" />
     <File Path="experiments/demo-dsl/jezero.yaml" />
     <File Path="experiments/demo-dsl/README.md" />
+    <File Path="experiments/demo-dsl/Encode-DroneVideo.ps1" />
     <File Path="experiments/render-scope/go.mod" />
     <File Path="experiments/render-scope/scope.go" />
     <File Path="experiments/render-scope/main.go" />
