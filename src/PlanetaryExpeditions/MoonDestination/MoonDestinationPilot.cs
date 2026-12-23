@@ -33,7 +33,8 @@ internal static class MoonDestinationPilot
         Environment.GetEnvironmentVariable("PLANETARY_MOON_LOW_SUN") == "1" ? new(100, 12) : new(138, 38);
 
     internal static MoonGround Ground(Destination moon, string shapes, MoonRegolith? regolith = null) =>
-        new(MoonShape.Load(shapes, moon == Destination.Phobos ? 401 : 402), Seed(moon), regolith);
+        new(MoonShape.Load(shapes, moon == Destination.Phobos ? 401 : 402), Seed(moon), regolith,
+            smoothMeasuredNormals: MoonGround.SelectSmoothNormals(moon == Destination.Deimos, Environment.GetEnvironmentVariable(MoonGround.SmoothNormalsVariable)));
 
     private static uint Seed(Destination moon) => moon == Destination.Phobos ? 401u : 402u;
 

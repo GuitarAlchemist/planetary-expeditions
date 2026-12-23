@@ -14,6 +14,7 @@
     <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonShape.cs" Link="App\MoonShape.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonGround.cs" Link="App\MoonGround.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonGround.Fine.cs" Link="App\MoonGround.Fine.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonGround.Shading.cs" Link="App\MoonGround.Shading.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonRegolith.cs" Link="App\MoonRegolith.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonBlocks.cs" Link="App\MoonBlocks.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\PendingLoad.cs" Link="App\PendingLoad.cs" />

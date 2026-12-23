@@ -124,7 +124,8 @@ internal sealed partial class MoonGround
             return ((after ?? up) - (before ?? up)) * PerMetre / (after is null || before is null ? 1 : 2);
         }
         var weight = FineWeight(east, north);
-        var normal = Vector3.Normalize(Geometry.World(-Slope(1, 0), -Slope(0, 1), 1));
+        var correction = _fineCorrection?[(j * FineSide) + i] ?? default;
+        var normal = Vector3.Normalize(Geometry.World(-Slope(1, 0) - correction.X, -Slope(0, 1) - correction.Y, 1));
         return new(Geometry.World(east, north, up), Vector3.Normalize(Vector3.Lerp(Coarse(v => v.Normal), normal, weight)),
             Vector3.Lerp(Coarse(v => v.Color), Regolith * Shade(east, north), weight));
     }

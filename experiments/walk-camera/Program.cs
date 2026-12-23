@@ -12,6 +12,13 @@ using System.Text.Json.Nodes;
 using System.Text.Json;
 using PlanetaryExpeditions;
 
+// Fast CPU witness: synthetic ridge, and optionally the actual Deimos shape cache. Never opens a window.
+if (args is ["--deimos-normals"] or ["--deimos-normals", _])
+{
+    DeimosNormalsCheck.Run(Check, args.Length == 2 ? args[1] : null);
+    return;
+}
+
 // Export only on explicit request; ordinary CI is unchanged. A receipt is written after rock checks complete.
 string? observationPath = null;
 RockGeometryObservations? observations = null;
@@ -100,6 +107,7 @@ PebbleLodCheck.Run(Check);
 CheckSol4Foreground();
 DustDevilGroundCheck.Run(Check);
 MoonGroundCheck.Run(Check);
+DeimosNormalsCheck.Run(Check);
 MoonRegolithCheck.Run(Check);
 if (args is ["--moons", var shapes, var native, ..])
 {

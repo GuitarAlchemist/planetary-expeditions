@@ -31,7 +31,7 @@ internal sealed partial class MoonGround
     private readonly uint _seed;
 
     /// <param name="regolith">Opt-in craters and grain, on top of the bumps. Without it the ground is exactly what it was before they existed.</param>
-    public MoonGround(MoonShape shape, uint seed, MoonRegolith? regolith = null)
+    public MoonGround(MoonShape shape, uint seed, MoonRegolith? regolith = null, bool smoothMeasuredNormals = false)
     {
         _triangles = shape.Triangles;
         _seed = seed;
@@ -53,6 +53,12 @@ internal sealed partial class MoonGround
         var origin = Top(0, 0)?.Up ?? throw new InvalidDataException("the moon has no measured ground at the chosen place");
         for (var i = 0; i < _corners.Length; i++) _corners[i].U -= origin;
         AnchorRadius = origin;
+        if (smoothMeasuredNormals)
+        {
+            _vertexNormals = BuildVertexNormals();
+            _coarseCorrection = SlopeCorrections(Side, Half, 1);
+            if (regolith is not null) _fineCorrection = SlopeCorrections(FineSide, FineHalf, 1f / PerMetre);
+        }
         for (var r = 0; r < Side; r++)
             for (var q = 0; q < Side; q++)
                 _up[(r * Side) + q] = Measured(q - Half, r - Half) is { } up ? up + Bump(q - Half, r - Half) : null;
@@ -148,7 +154,7 @@ internal sealed partial class MoonGround
             {
                 for (var i = 2; i < corners.Count; i++) { Add(corners[0]); Add(corners[i - 1]); Add(corners[i]); }
             }
-            void Add((double E, double N, double U) p) => mesh.Add(new(Geometry.World((float)p.E, (float)p.N, (float)p.U), normal, Regolith));
+            void Add((double E, double N, double U) p) => mesh.Add(new(Geometry.World((float)p.E, (float)p.N, (float)p.U), SurfaceNormal(t, p.E, p.N, p.U, normal), Regolith));
         }
     }
 
@@ -185,7 +191,8 @@ internal sealed partial class MoonGround
             return float.IsNaN(before) ? (float.IsNaN(after) ? 0 : after - up) : float.IsNaN(after) ? up - before : (after - before) / 2;
         }
         var (east, north) = (q - Half, r - Half);
-        return new(Geometry.World(east, north, up), Vector3.Normalize(Geometry.World(-Slope(1, 0), -Slope(0, 1), 1)), Regolith * Shade(east, north));
+        var correction = _coarseCorrection?[(r * Side) + q] ?? default;
+        return new(Geometry.World(east, north, up), Vector3.Normalize(Geometry.World(-Slope(1, 0) - correction.X, -Slope(0, 1) - correction.Y, 1)), Regolith * Shade(east, north));
     }
 
     /// <summary>The soft mottling, synthetic too.</summary>
