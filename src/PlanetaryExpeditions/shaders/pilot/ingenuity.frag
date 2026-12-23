@@ -1,4 +1,18 @@
 #version 450
+// Valid defaults for standalone editors and GLSL tools. The game supplies overrides.
+#ifndef INGENUITY_LAYER
+#define INGENUITY_LAYER material
+#endif
+#ifndef INGENUITY_PROBE
+#define INGENUITY_PROBE false
+#endif
+#ifndef INGENUITY_ENVIRONMENT
+#define INGENUITY_ENVIRONMENT false
+#endif
+#ifndef INGENUITY_SCENE_ENVIRONMENT
+#define INGENUITY_SCENE_ENVIRONMENT false
+#endif
+
 #include "../terrain-contract.glsl"
 layout(set=SHADOW_MAP_SET,binding=SHADOW_MAP_BINDING) uniform sampler2DShadow shadowMap;
 layout(set=1,binding=0) uniform sampler2DArray baseColorMap;
@@ -71,10 +85,10 @@ vec3 reflectedEnvironment(vec3 r, float rough)
 // Read the chosen material layer and keep direct Sun and environment lighting separate.
 void main()
 {
-    vec3 lookup = vec3(uv, @LAYER@);
+    vec3 lookup = vec3(uv, INGENUITY_LAYER);
     vec3 albedo = texture(baseColorMap, lookup).rgb; // Hardware sRGB -> linear
     vec2 roughMetal = texture(roughMetalMap, lookup).gb; // Linear data, never sRGB
-    if (@PROBE@)
+    if (INGENUITY_PROBE)
     {
         outColor = vec4(albedo.r, roughMetal.x, roughMetal.y, 1);
         return;
@@ -107,9 +121,9 @@ void main()
     float skySide = smoothstep(-.4,.6,reflect(-v,n).y);
     vec3 fill = mix(vec3(.10,.070,.052),vec3(.29,.24,.20),skySide);
     fill = mix(fill,vec3(.16,.13,.105),rough*.7);
-    if (@ENVIRONMENT@) fill = reflectedEnvironment(reflect(-v,n),rough);
+    if (INGENUITY_ENVIRONMENT) fill = reflectedEnvironment(reflect(-v,n),rough);
     vec3 diffuseSky = albedo*(1.0-metal)*(.07+.08*max(n.y,0.0));
-    if (@SCENE_ENVIRONMENT@)
+    if (INGENUITY_SCENE_ENVIRONMENT)
     {
         // At dusk both the sky and the soil reflected by the metal darken.
         // The broad sunward tint is dust-colored sky, not a second sun highlight.

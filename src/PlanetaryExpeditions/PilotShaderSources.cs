@@ -18,11 +18,17 @@ internal static class PilotShaderSources
             .Replace("@SOIL_BLEND@",soil?"litTerrain = localSurface(litTerrain,n,toSun,visibility,sky);":"",StringComparison.Ordinal));
 
     public static byte[] IngenuityFragment(string root,int? probeLayer,bool detailedEnvironment,bool sceneEnvironment=false) =>
-        ShaderSources.Compile(PathOf(root,"ingenuity.frag"),ShaderKind.FragmentShader,source=>source
-            .Replace("@LAYER@",probeLayer is int n?FormattableString.Invariant($"{n}.0"):"material",StringComparison.Ordinal)
-            .Replace("@PROBE@",Literal(probeLayer is not null),StringComparison.Ordinal)
-            .Replace("@ENVIRONMENT@",Literal(detailedEnvironment),StringComparison.Ordinal)
-            .Replace("@SCENE_ENVIRONMENT@",Literal(sceneEnvironment),StringComparison.Ordinal));
+        ShaderSources.Compile(PathOf(root,"ingenuity.frag"),ShaderKind.FragmentShader,source =>
+        {
+            var newline = source.IndexOf('\n');
+            if (!source.StartsWith("#version ", StringComparison.Ordinal) || newline < 0)
+                throw new InvalidDataException("ingenuity.frag must begin with its GLSL #version.");
+            var layer = probeLayer is { } n ? FormattableString.Invariant($"{n}.0") : "material";
+            return source.Insert(newline+1,
+                $"#define INGENUITY_LAYER {layer}\n#define INGENUITY_PROBE {Literal(probeLayer is not null)}\n" +
+                $"#define INGENUITY_ENVIRONMENT {Literal(detailedEnvironment)}\n#define INGENUITY_SCENE_ENVIRONMENT {Literal(sceneEnvironment)}\n");
+        });
+
 
     private static string Literal(bool value)=>value?"true":"false";
 }

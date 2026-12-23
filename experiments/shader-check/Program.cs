@@ -43,6 +43,27 @@ byte[][] pilotBinaries =
 Check("all optional Jezero shader variants compile without a GPU",pilotBinaries.All(x=>x.Length>20&&BitConverter.ToUInt32(x)==0x07230203),$"{pilotBinaries.Length} shader variants");
 
 
+var ingenuityPath = PilotShaderSources.PathOf(folder,"ingenuity.frag");
+Check("unconfigured Ingenuity source is valid GLSL", ShaderSources.Compile(ingenuityPath,ShaderKind.FragmentShader).Length > 20, "no template substitution");
+if (Environment.GetEnvironmentVariable("PLANETARY_GLSL_BASELINE") is { } baselineFile)
+{
+    var baselineSource=File.ReadAllText(baselineFile);
+    int variants=0, same=0;
+    foreach(int? layer in new int?[]{null,0,3,10,15})
+    foreach(var detailed in new[]{false,true})
+    foreach(var scene in new[]{false,true})
+    {
+        var old=ShaderSources.Compile(ingenuityPath,ShaderKind.FragmentShader,_=>baselineSource
+            .Replace("@LAYER@",layer is int id?FormattableString.Invariant($"{id}.0"):"material",StringComparison.Ordinal)
+            .Replace("@PROBE@",layer is null?"false":"true",StringComparison.Ordinal)
+            .Replace("@ENVIRONMENT@",detailed?"true":"false",StringComparison.Ordinal)
+            .Replace("@SCENE_ENVIRONMENT@",scene?"true":"false",StringComparison.Ordinal));
+        var @new=PilotShaderSources.IngenuityFragment(folder,layer,detailed,scene);
+        variants++; if(old.AsSpan().SequenceEqual(@new))same++;
+    }
+    Check("Ingenuity macro variants preserve SPIR-V bytes",same==variants,$"{same}/{variants} identical");
+}
+
 var pebbles = PebbleLayout.Build(out var closestDraw, stocky: true);
 Check("the relief pebbles are the same draw on the CPU and the GPU", pebbles.Count > 0 && closestDraw > 2e-5f, $"{pebbles.Count} pebbles, closest draw {closestDraw:E1} from going the other way");
 
