@@ -24,7 +24,7 @@
     <Compile Include="..\..\src\PlanetaryExpeditions\ClusteredRocks.cs" Link="App\ClusteredRocks.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\FractalSlabOutline.cs" Link="App\FractalSlabOutline.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\HierarchicalGravel.cs" Link="App\HierarchicalGravel.cs" />
-    <Compile Include="..\..\src\PlanetaryExpeditions\RockRayExport.cs" Link="App\RockRayExport.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Diagnostics\RockRayExport.cs" Link="App\RockRayExport.cs" />
   </ItemGroup>
 
 </Project>
