@@ -1,4 +1,12 @@
 #version 450
+// Valid default variant for editors. The runtime supplies the configured values.
+#ifndef JEZERO_CONFIGURED
+#define JEZERO_DUST false
+#define JEZERO_GRAIN false
+#define JEZERO_CENTER_TAP false
+#define JEZERO_PROBE false
+#define JEZERO_SHADOW_SHIFT 0.0
+#endif
 #include "../terrain-contract.glsl"
 #include "../terrain-label.glsl"
 layout(location = VARYING_NORMAL) in vec3 vNormal;
@@ -41,8 +49,8 @@ float sunlight()
 {
     vec4 p = vec4(vPos, 1.0);
     vec3 at = vec3(vec2(dot(pc.LightX, p), dot(pc.LightY, p)) * 0.5 + 0.5, min(dot(pc.LightDepth, p), 1.0)); // past the map's depth: lit
-    at.x += @ShadowWalkShiftGlsl@ / float(textureSize(shadowMap, 0).x);
-    if (@CenterShadowTapGlsl@) return texture(shadowMap, at);
+    at.x += JEZERO_SHADOW_SHIFT / float(textureSize(shadowMap, 0).x);
+    if (JEZERO_CENTER_TAP) return texture(shadowMap, at);
     vec2 texel = 1.0 / vec2(textureSize(shadowMap, 0));
     float lit = 0.0;
     for (int x = -1; x <= 1; x++)
@@ -51,14 +59,14 @@ float sunlight()
     return lit / 9.0;
 }
 
-@SOIL_DECLARATIONS@
-@ATMOSPHERE_DECLARATIONS@
+// @SOIL_DECLARATIONS@
+// @ATMOSPHERE_DECLARATIONS@
 // Keep labels unlit; shade near terrain from the Sun, then layer the soil detail.
 void main()
 {
     if (isLabelVertex(vNormal))
     {
-        @ATMOSPHERE_SKY@
+        // @ATMOSPHERE_SKY@
         outColor = vec4(vColor, 1.0);
         return;
     }
@@ -66,7 +74,7 @@ void main()
     vec3 n = normalize(vNormal);
     vec3 toSun = -normalize(pc.LightDepth.xyz); // depth grows away from the sun
     float visibility = sunlight();
-    if (@ShadowWalkProbeGlsl@)
+    if (JEZERO_PROBE)
     {
         // Red is linear light visibility encoded by the sRGB attachment.
         // Green and blue hold the two bytes of the world height, useful for rejecting foreground occlusion.
@@ -80,7 +88,7 @@ void main()
     float sun = max(dot(n, toSun), 0.0) * visibility;
     float sky = 0.5 + 0.5 * n.y;
     vec3 litTerrain = vColor * (0.05 + 0.10 * sky + 1.1 * sun);
-    const bool groundGrainEnabled = @GroundGrainEnabledGlsl@;
+    const bool groundGrainEnabled = JEZERO_GRAIN;
     if (groundGrainEnabled)
     {
         const float fullGrainToMeters = 24.0;
@@ -103,8 +111,8 @@ void main()
             litTerrain *= 1.0 + visible * grain;
         }
     }
-    @SOIL_BLEND@
-    const bool dustEnabled = @DustEnabledGlsl@;
+    // @SOIL_BLEND@
+    const bool dustEnabled = JEZERO_DUST;
     if (dustEnabled)
     {
         // Perspective clip W is forward depth in metres; the fragment exposes its reciprocal.
@@ -112,7 +120,14 @@ void main()
         const float clearForegroundMeters = 1000.0;
         const float dustEfoldMeters = 10500.0;
         const vec3 daylightDustLinear = vec3(0.43, 0.28, 0.18);
-        @DaySkyGradient.DustTransitionGlsl@
+#ifdef JEZERO_CONFIGURED
+        // @DaySkyGradient.DustTransitionGlsl@
+#else
+        // The standalone editor variant never enables dust; these unused values only make it valid GLSL.
+        const float nightSunY = -1.0;
+        const float daySunY = 0.0;
+        const vec3 nightHorizonLinear = vec3(0.0);
+#endif
         float depthMeters = 1.0 / gl_FragCoord.w;
         if (depthMeters > clearForegroundMeters)
         {
@@ -130,6 +145,6 @@ void main()
             litTerrain = mix(litTerrain, dustColorLinear, dustWeight);
         }
     }
-    @ATMOSPHERE_BLEND@
+    // @ATMOSPHERE_BLEND@
     outColor = vec4(litTerrain, 1.0);
 }
