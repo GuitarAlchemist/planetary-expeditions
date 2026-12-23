@@ -34,6 +34,9 @@ study camera aimed at the rocks. Both switches are optional; the default
 flight and telescope entry points are unchanged. See the
 [reflection experiment](REFLECTIONS.md) for limits.
 
+Add `-Atmosphere` for dust haze over distant ground and a bluish glow around a low sun.
+It is optional and never applies on the moons. See the [Mars atmosphere study](../mars-atmosphere/README.md).
+
 ## Sol 4 foreground study
 
 Add `-Sol4Rocks` to the Jezero pilot launcher to enable a small deterministic

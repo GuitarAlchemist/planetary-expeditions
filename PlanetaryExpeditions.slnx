@@ -12,4 +12,15 @@
     <Project Path="experiments/explore-check/ExploreCheck.csproj" />
     <Project Path="experiments/demo-dsl/DemoDsl.csproj" />
   </Folder>
+  <Folder Name="/Render Harness/">
+    <File Path="scripts/Test-CI.ps1" />
+    <File Path="experiments/mars-atmosphere/Capture.ps1" />
+    <File Path="experiments/mars-atmosphere/Measure.ps1" />
+    <File Path="experiments/mars-atmosphere/GpuTimeReceipt.ps1" />
+    <File Path="experiments/mars-atmosphere/Test-GpuTimeReceipt.ps1" />
+    <File Path="experiments/mars-atmosphere/check.go" />
+    <File Path="experiments/mars-atmosphere/README.md" />
+    <File Path="experiments/demo-dsl/jezero.yaml" />
+    <File Path="experiments/demo-dsl/README.md" />
+  </Folder>
 </Solution>

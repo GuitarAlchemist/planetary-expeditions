@@ -22,6 +22,26 @@ internal static class DaySkyGradient
         const vec3 nightHorizonLinear = vec3({Night.Horizon.X:R}, {Night.Horizon.Y:R}, {Night.Horizon.Z:R});
         """);
 
+    /// <summary>The same palettes and sun elevations for a shader that colors the sky by direction, in linear RGB and degrees.</summary>
+    public static string PalettesGlsl
+    {
+        get
+        {
+            static string Color(Vector3 c) => FormattableString.Invariant($"vec3({c.X:R}, {c.Y:R}, {c.Z:R})");
+            return FormattableString.Invariant($"""
+                const float nightDegrees = {NightElevationDegrees:0.0};
+                const float duskDegrees = {DuskElevationDegrees:0.0};
+                const float dayDegrees = {DayElevationDegrees:0.0};
+                const vec3 nightUpper = {Color(Night.Upper)};
+                const vec3 nightHorizon = {Color(Night.Horizon)};
+                const vec3 duskUpper = {Color(Dusk.Upper)};
+                const vec3 duskHorizon = {Color(Dusk.Horizon)};
+                const vec3 dayUpper = {Color(Day.Upper)};
+                const vec3 dayHorizon = {Color(Day.Horizon)};
+                """);
+        }
+    }
+
     public static int Sample(float verticalSunDirection)
     {
         var degrees = MathF.Asin(Math.Clamp(verticalSunDirection, -1f, 1f)) * (180f / MathF.PI);

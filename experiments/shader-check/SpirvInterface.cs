@@ -34,11 +34,11 @@ internal sealed class SpirvInterface(byte[] binary)
         VectorPort("outColor", Storage.Output, VertexLayout.ColorLocation, 3);
     }
 
-    public void TerrainFragment()
+    public void TerrainFragment(string prefix = "in")
     {
-        VectorPort("inPos", Storage.Input, VertexLayout.PositionLocation, 3);
-        VectorPort("inNormal", Storage.Input, VertexLayout.NormalLocation, 3);
-        VectorPort("inColor", Storage.Input, VertexLayout.ColorLocation, 3);
+        VectorPort(prefix + "Pos", Storage.Input, VertexLayout.PositionLocation, 3);
+        VectorPort(prefix + "Normal", Storage.Input, VertexLayout.NormalLocation, 3);
+        VectorPort(prefix + "Color", Storage.Input, VertexLayout.ColorLocation, 3);
         var (sampler, type) = Variable("shadowMap", Storage.UniformConstant);
         Need(DecorationValue(sampler, Decoration.DescriptorSet) == TerrainShaderBindings.ShadowSet
             && DecorationValue(sampler, Decoration.Binding) == TerrainShaderBindings.ShadowBinding, "shadowMap set/binding");

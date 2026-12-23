@@ -52,11 +52,13 @@ float sunlight()
 }
 
 @SOIL_DECLARATIONS@
+@ATMOSPHERE_DECLARATIONS@
 // Keep labels unlit; shade near terrain from the Sun, then layer the soil detail.
 void main()
 {
     if (isLabelVertex(vNormal))
     {
+        @ATMOSPHERE_SKY@
         outColor = vec4(vColor, 1.0);
         return;
     }
@@ -128,5 +130,6 @@ void main()
             litTerrain = mix(litTerrain, dustColorLinear, dustWeight);
         }
     }
+    @ATMOSPHERE_BLEND@
     outColor = vec4(litTerrain, 1.0);
 }

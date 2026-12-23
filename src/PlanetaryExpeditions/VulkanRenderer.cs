@@ -67,6 +67,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     private readonly VkShaderModule fragmentModule;
     private readonly VkPipelineLayout layout;
     private readonly VkPipeline pipeline;
+    private readonly VkPipeline airlessPipeline; // the same one, unless the atmosphere is on: then for the moons
     private readonly VkPipeline? wirePipeline;
     private readonly VkCommandPool[] pools = new VkCommandPool[FramesInFlight];
     private readonly CommandBuffer[] commands = new CommandBuffer[FramesInFlight];
@@ -110,7 +111,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     private GpuMesh? daySky;
     private int? skySample;
     private const string DaySkyExperimentVariable = "PLANETARY_SKY_STUDY";
-    private static readonly bool DaySkyEnabled = Environment.GetEnvironmentVariable(DaySkyExperimentVariable) == "1";
+    private static readonly bool DaySkyEnabled = Environment.GetEnvironmentVariable(DaySkyExperimentVariable) == "1" || AtmosphereEnabled;
     private int frame;
 
 
@@ -212,7 +213,15 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             Size = ByteSize.Of<TerrainPush>(),
         };
         layout = device.CreatePipelineLayout([shadowSetLayout], [pushRange], null);
-        pipeline = Pipeline(device, layout, renderPass, vertexModule, fragmentModule);
+        airlessPipeline = Pipeline(device, layout, renderPass, vertexModule, fragmentModule);
+        pipeline = airlessPipeline;
+        if (AtmosphereEnabled)
+        {
+            var air = Shader(device, CompilePilotLook(atmosphere: true));
+            try { pipeline = Pipeline(device, layout, renderPass, vertexModule, air); }
+            finally { device.DestroyShaderModule(air, null); }
+            Console.WriteLine("ATMOSPHERE on: dust haze and glow around the sun at Jezero, none on the moons; assumed amounts, not measured.");
+        }
         wirePipeline = features.FillModeNonSolid ? Pipeline(device, layout, renderPass, vertexModule, fragmentModule, VkPolygonMode.Line) : null;
         shadowPipeline = Pipeline(device, layout, shadowPass, shadowModule, fragment: null);
 
@@ -410,6 +419,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
         var cb = commands[slot];
         cb.Begin(new VkCommandBufferBeginInfo { Flags = VkCommandBufferUsageFlags.OneTimeSubmitBit });
+        BeginStamps(cb, slot);
         var push = new TerrainPush(
             viewProjection,
             new Vector4(sunView.M11, sunView.M21, sunView.M31, sunView.M41),
@@ -436,6 +446,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }
 
         cb.EndRenderPass();
+        Stamp(cb, 1);
 
         var clears = stackalloc VkClearValue[2];
         clears[0] = new VkClearValue { Color = new VkClearColorValue { Float32 = moonDestination is not null ? new float4(.001f,.001f,.002f,1f) : new float4(0.015f, 0.018f, 0.03f, 1f) } };
@@ -448,7 +459,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             ClearValueCount = 2,
             ClearValues = clears,
         }, VkSubpassContents.Inline);
-        cb.BindPipeline(VkPipelineBindPoint.Graphics, Wireframe ? wirePipeline!.Value : pipeline);
+        cb.BindPipeline(VkPipelineBindPoint.Graphics, Wireframe ? wirePipeline!.Value : moonDestination is null ? pipeline : airlessPipeline);
         cb.BindDescriptorSets(VkPipelineBindPoint.Graphics, layout, TerrainShaderBindings.ShadowSet, [shadowSet], []);
         SetArea(cb, extent);
         if (moonDestination is null && daySky is not null && !Wireframe)
@@ -493,6 +504,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }
         DrawTelescopeOverlay(cb);
         cb.EndRenderPass();
+        Stamp(cb, 2);
         if (capturePath is not null)
         {
             cb.PipelineBarrier(VkPipelineStageFlags.ColorAttachmentOutputBit, VkPipelineStageFlags.TransferBit, VkDependencyFlags.None, [], [],
@@ -566,6 +578,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     public void Dispose()
     {
         device.WaitIdle();
+        SaveStamps();
         Destroy(mesh);
         neighbors.ForEach(Destroy);
         DestroyLocalTerrainMaterial();
@@ -589,6 +602,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
         device.DestroyPipeline(shadowPipeline, null);
         device.DestroyPipeline(pipeline, null);
+        if (AtmosphereEnabled) device.DestroyPipeline(airlessPipeline, null);
         if (wirePipeline is { } wires)
         {
             device.DestroyPipeline(wires, null);

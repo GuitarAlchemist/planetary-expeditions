@@ -47,7 +47,7 @@ internal sealed unsafe partial class VulkanRenderer
         }
         terrainLayout=device.CreatePipelineLayout([shadowSetLayout,terrainSetLayout],
             [new VkPushConstantRange {StageFlags=VkShaderStageFlags.VertexBit|VkShaderStageFlags.FragmentBit,Size=ByteSize.Of<TerrainPush>()}],null);
-        var fragment=Shader(device,CompilePilotLook(localSoil:true));
+        var fragment=Shader(device,CompilePilotLook(localSoil:true,atmosphere:AtmosphereEnabled));
         try {terrainPipeline=Pipeline(device,terrainLayout,renderPass,vertexModule,fragment);}
         finally {device.DestroyShaderModule(fragment,null);}
         texturedTerrainReady=true;

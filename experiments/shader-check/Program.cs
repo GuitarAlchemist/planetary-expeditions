@@ -31,6 +31,8 @@ byte[][] pilotBinaries =
     PilotShaderSources.Terrain(folder,dust:false,grain:false,centerTap:true,probe:true,shift:true),
     PilotShaderSources.Terrain(folder,dust:true,grain:true,soil:true),
     PilotShaderSources.Terrain(folder,dust:false,grain:false,soil:true,relief:true),
+    PilotShaderSources.Terrain(folder,dust:false,grain:false,atmosphere:true),
+    PilotShaderSources.Terrain(folder,dust:false,grain:true,soil:true,relief:true,atmosphere:true),
     ShaderSources.Compile(PilotShaderSources.PathOf(folder,"ingenuity.vert"),ShaderKind.VertexShader),
     PilotShaderSources.IngenuityFragment(folder,probeLayer:null,detailedEnvironment:true),
     PilotShaderSources.IngenuityFragment(folder,probeLayer:10,detailedEnvironment:false),
@@ -42,6 +44,11 @@ byte[][] pilotBinaries =
 ];
 Check("all optional Jezero shader variants compile without a GPU",pilotBinaries.All(x=>x.Length>20&&BitConverter.ToUInt32(x)==0x07230203),$"{pilotBinaries.Length} shader variants");
 
+
+var air = new SpirvInterface(PilotShaderSources.Terrain(folder,dust:false,grain:false,atmosphere:true));
+air.TerrainFragment("v");
+air.PushLayout();
+Check("the atmosphere uses the same inputs, shadow map and push constants",true,"nothing added to the contract with C#");
 
 var ingenuityPath = PilotShaderSources.PathOf(folder,"ingenuity.frag");
 Check("unconfigured Ingenuity source is valid GLSL", ShaderSources.Compile(ingenuityPath,ShaderKind.FragmentShader).Length > 20, "no template substitution");
