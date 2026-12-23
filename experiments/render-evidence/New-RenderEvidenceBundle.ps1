@@ -37,16 +37,16 @@ foreach($r in $specData.scope_runs){
         $p=Read-Snapshot $r.plan;$plan=$p.text|ConvertFrom-Json
         if($plan.schema -ne 'planetary.render-scope.v1' -or @($plan.required_ids).Count -eq 0){throw 'Invalid required plan.'}
         $expected=@($plan.required_ids); $map=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
-        foreach($c in $plan.checks){if(!$c.id -or $map.ContainsKey($c.id) -or $c.kind -notin 'exact','masked','observed'){throw 'Duplicate/invalid plan check ID or kind.'};$map[$c.id]=$c.kind}
+        foreach($c in $plan.checks){if(!$c.id -or $map.ContainsKey($c.id) -or $c.kind -notin 'exact','masked','occlusion','observed'){throw 'Duplicate/invalid plan check ID or kind.'};$map[$c.id]=$c.kind}
         if(@($expected|Sort-Object -CaseSensitive -Unique).Count -ne $expected.Count -or @($expected|Where-Object {!$_ -or !$map.ContainsKey($_) -or $map[$_] -eq 'observed'}).Count -or @($map.Keys|Where-Object {$map[$_] -ne 'observed' -and $_ -cnotin $expected}).Count){throw 'Required-ID and kind set does not match plan checks.'}
-        $e.plan_sha256=$p.sha256;$e.required_ids=$expected;$e.required_checks=@($expected|ForEach-Object{@{check_id=$_;kind=$map[$_]}})
+        $e.plan_sha256=$p.sha256;$e.required_ids=$expected;$e.required_checks=@($expected|ForEach-Object{$id=$_;$pc=$plan.checks|Where-Object id -CEQ $id;@{check_id=$id;kind=$map[$id];minimum_overlap_pixels=if($map[$id] -eq 'occlusion'){$pc.occlusion.minimum_overlap_pixels}else{$null}}})
         $receipt=Read-Snapshot $r.report;$report=$receipt.text|ConvertFrom-Json
         $e.report_sha256=$receipt.sha256
         if($report.schema -ne 'planetary.render-scope.v1' -or $report.plan_sha256 -ine $p.sha256){throw 'Report does not match its pinned plan.'}
         $e.source_status='AVAILABLE';$e.reported_status=$report.status
         $reportIds=@($report.checks.id)
         if(@($reportIds|Sort-Object -CaseSensitive -Unique).Count -ne $reportIds.Count -or $reportIds.Count -ne $map.Count -or @($report.checks|Where-Object {!$_.id -or !$map.ContainsKey($_.id) -or $map[$_.id] -cne $_.kind}).Count){$e.source_status='NOT_MEASURED'}
-        foreach($c in $report.checks){$checks+=@{experiment_id=$r.id;check_id=$c.id;kind=$c.kind;status=$c.status;changed_rgb_pixels=$c.changed_rgb_pixels;mask_pixels=$c.mask_pixels;inside_changed_rgb_pixels=$c.inside_changed_rgb_pixels;outside_changed_rgb_pixels=$c.outside_changed_rgb_pixels;total_pixels=$c.total_pixels}}
+        foreach($c in $report.checks){$checks+=@{experiment_id=$r.id;check_id=$c.id;kind=$c.kind;status=$c.status;changed_rgb_pixels=$c.changed_rgb_pixels;mask_pixels=$c.mask_pixels;inside_changed_rgb_pixels=$c.inside_changed_rgb_pixels;outside_changed_rgb_pixels=$c.outside_changed_rgb_pixels;total_pixels=$c.total_pixels;minimum_overlap_pixels=$c.occlusion.minimum_overlap_pixels;unoccluded_mask_pixels=$c.occlusion.unoccluded_mask_pixels;overlap_pixels=$c.occlusion.overlap_pixels;probe_inside_changed_rgb_pixels=$c.occlusion.probe_inside_changed_rgb_pixels;probe_outside_mismatch_pixels=$c.occlusion.probe_outside_mismatch_pixels;beauty_outside_mask_pixels=$c.occlusion.beauty_outside_mask_pixels}}
         $sources+=@{kind='scope';name=$r.id;status=$e.source_status;sha256=$receipt.sha256;reason=if($e.source_status -ne 'AVAILABLE'){'Report check IDs or kinds differ from plan'}else{$null}}
     }catch{$sources+=@{kind='scope';name=$r.id;status='NOT_MEASURED';sha256=$e.report_sha256;reason=$_.Exception.Message}}
     $experiments+=$e

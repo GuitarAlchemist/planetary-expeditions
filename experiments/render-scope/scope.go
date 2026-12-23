@@ -28,11 +28,12 @@ type Capture struct {
 	RunID   string `json:"run_id"`
 }
 type Check struct {
-	ID         string   `json:"id"`
-	Kind       string   `json:"kind"` // exact, masked, or observed (advisory)
-	Before     Capture  `json:"before"`
-	After      Capture  `json:"after"`
-	Diagnostic *Capture `json:"diagnostic,omitempty"`
+	ID         string            `json:"id"`
+	Kind       string            `json:"kind"` // exact, masked, occlusion, or observed (advisory)
+	Before     Capture           `json:"before"`
+	After      Capture           `json:"after"`
+	Diagnostic *Capture          `json:"diagnostic,omitempty"`
+	Occlusion  *OcclusionWitness `json:"occlusion,omitempty"`
 }
 type Plan struct {
 	Schema      string   `json:"schema"`
@@ -40,15 +41,16 @@ type Plan struct {
 	RequiredIDs []string `json:"required_ids"`
 }
 type Result struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Status  string `json:"status"`
-	Reason  string `json:"reason,omitempty"`
-	Total   int    `json:"total_pixels"`
-	Changed int    `json:"changed_rgb_pixels"`
-	Mask    int    `json:"mask_pixels"`
-	Inside  int    `json:"inside_changed_rgb_pixels"`
-	Outside int    `json:"outside_changed_rgb_pixels"`
+	ID        string           `json:"id"`
+	Kind      string           `json:"kind"`
+	Status    string           `json:"status"`
+	Reason    string           `json:"reason,omitempty"`
+	Total     int              `json:"total_pixels"`
+	Changed   int              `json:"changed_rgb_pixels"`
+	Mask      int              `json:"mask_pixels"`
+	Inside    int              `json:"inside_changed_rgb_pixels"`
+	Outside   int              `json:"outside_changed_rgb_pixels"`
+	Occlusion *OcclusionResult `json:"occlusion,omitempty"`
 }
 type Report struct {
 	Schema     string   `json:"schema"`
@@ -75,7 +77,7 @@ func Compare(root string, p Plan) Report {
 		}
 		ids[c.ID] = true
 		switch c.Kind {
-		case "exact", "masked":
+		case "exact", "masked", "occlusion":
 			required[c.ID] = true
 		case "observed":
 		default:
@@ -120,6 +122,9 @@ func Compare(root string, p Plan) Report {
 }
 
 func compareOne(root string, c Check) Result {
+	if c.Kind == "occlusion" {
+		return compareOcclusion(root, c)
+	}
 	result := Result{ID: c.ID, Kind: c.Kind, Status: "NOT_MEASURED"}
 	missing := func(message string) Result { result.Reason = message; return result }
 	if strings.TrimSpace(c.Before.Context) == "" || c.Before.Context != c.After.Context {

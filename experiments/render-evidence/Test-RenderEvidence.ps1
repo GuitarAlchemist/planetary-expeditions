@@ -8,6 +8,15 @@ try {
     function Fact($id,$kind='exact',$status='PASS',$change=0,$mask=0,$outside=0){@{experiment_id=$id;check_id='required';kind=$kind;status=$status;changed_rgb_pixels=$change;mask_pixels=$mask;inside_changed_rgb_pixels=if($kind -eq 'masked'){$change-$outside}else{0};outside_changed_rgb_pixels=$outside;total_pixels=12}}
     $base.experiments=@((Exp 'good'),(Exp 'missing'),(Exp 'mutant'),(Exp 'duplicate'),(Exp 'advisory'),(Exp 'source-missing' 'PASS' 'NOT_MEASURED'),(Exp 'masked' 'PASS' 'AVAILABLE' 'masked'),(Exp 'impossible-mask' 'PASS' 'AVAILABLE' 'masked'),(Exp 'wrong-kind' 'PASS' 'AVAILABLE' 'masked'))
     $base.checks=@((Fact 'good'),(Fact 'mutant' 'exact' 'PASS' 1),(Fact 'duplicate'),(Fact 'duplicate'),(Fact 'advisory' 'observed' 'OBSERVED'),(Fact 'source-missing'),(Fact 'masked' 'masked' 'PASS' 3 4 0),(Fact 'impossible-mask' 'masked' 'PASS' 6 4 0),(Fact 'wrong-kind'))
+    # An occlusion check must have independently overlapping masks and a visible outside control.
+    foreach($id in 'occ-good','occ-leak','occ-no-overlap','occ-lowered-minimum'){
+        $e=Exp $id 'PASS' 'AVAILABLE' 'occlusion';$e.required_checks[0].minimum_overlap_pixels=2;$base.experiments+=@($e)
+        $fact=Fact $id 'occlusion' 'PASS' 1 4 1
+        $fact.minimum_overlap_pixels=if($id -eq 'occ-lowered-minimum'){1}else{2}
+        $fact.unoccluded_mask_pixels=4;$fact.overlap_pixels=if($id -eq 'occ-no-overlap'){0}else{2}
+        $fact.probe_inside_changed_rgb_pixels=if($id -eq 'occ-leak'){1}else{0}
+        $fact.probe_outside_mismatch_pixels=0;$fact.beauty_outside_mask_pixels=0;$base.checks+=@($fact)
+    }
     function Metric($unit,$repeat,$value){@{experiment_id='good';context_key='one camera';axis='gpu';metric='duration';unit=$unit;variant='on';repeat_id=$repeat;value=$value;evidence_sha256=$sha}}
     $base.metrics=@((Metric 'ms' 'one' 1),(Metric 'ms' 'two' 2),(Metric 's' 'three' 9),(Metric 'ms' 'duplicate' 30),(Metric 'ms' 'duplicate' 40),(Metric 'ms' '' 2))
     $base.opinions=@(@{id='favorable';context_key='mutant';reviewer='fixture';opinion='looks better';confidence='high';source_sha256=$sha})
@@ -16,12 +25,12 @@ try {
     $base|ConvertTo-Json -Depth 12|Set-Content -LiteralPath $bundle
     & (Join-Path $PSScriptRoot 'Query-RenderEvidence.ps1') -Bundle $bundle -Output $out
     $r=Get-Content -LiteralPath $out -Raw|ConvertFrom-Json
-    $expect=@{good='PASS';missing='NOT_MEASURED';mutant='FAIL';duplicate='NOT_MEASURED';advisory='NOT_MEASURED';'source-missing'='NOT_MEASURED';masked='PASS';'impossible-mask'='NOT_MEASURED';'wrong-kind'='NOT_MEASURED'}
+    $expect=@{good='PASS';missing='NOT_MEASURED';mutant='FAIL';duplicate='NOT_MEASURED';advisory='NOT_MEASURED';'source-missing'='NOT_MEASURED';masked='PASS';'impossible-mask'='NOT_MEASURED';'wrong-kind'='NOT_MEASURED';'occ-good'='PASS';'occ-leak'='FAIL';'occ-no-overlap'='NOT_MEASURED';'occ-lowered-minimum'='NOT_MEASURED'}
     foreach($v in $r.verdicts){if($v.status -ne $expect[$v.id]){throw "Wrong $($v.id) result: $($v.status)"}}
     if(@($r.verdicts).Count -ne $expect.Count){throw 'Missing verdicts'}
     if($r.metric_coverage.declared -ne 6 -or $r.metric_coverage.usable -ne 3 -or @($r.metric_summary).Count -ne 2){throw 'Metrics with different units or duplicates were pooled.'}
     if(@($r.opinions).Count -ne 1 -or @($r.annotations).Count -ne 1){throw 'Independent evidence layers missing.'}
-    'PASS render evidence: 9 status controls, duplicate metrics excluded and incompatible units separate, opinions cannot approve a failed check.'
+    'PASS render evidence: 13 status controls, duplicate metrics excluded and incompatible units separate, opinions cannot approve a failed check.'
     # The source importer rejects a report reused with a changed plan.
     $p=@{schema='planetary.render-scope.v1';required_ids=@('required');checks=@(@{id='required';kind='exact'})}
     $p|ConvertTo-Json -Depth 8|Set-Content (Join-Path $root 'plan.json')

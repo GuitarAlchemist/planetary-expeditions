@@ -6,8 +6,8 @@ SET memory_limit = '128MB';
 CREATE TABLE bundle AS SELECT * FROM read_json(getvariable('bundle'), format='unstructured', columns={
     schema:'VARCHAR',
     sources:'STRUCT(kind VARCHAR, name VARCHAR, status VARCHAR, sha256 VARCHAR, reason VARCHAR)[]',
-    experiments:'STRUCT(id VARCHAR, kind VARCHAR, revision VARCHAR, plan_sha256 VARCHAR, report_sha256 VARCHAR, source_status VARCHAR, reported_status VARCHAR, required_ids VARCHAR[], required_checks STRUCT(check_id VARCHAR,kind VARCHAR)[])[]',
-    checks:'STRUCT(experiment_id VARCHAR, check_id VARCHAR, kind VARCHAR, status VARCHAR, changed_rgb_pixels BIGINT, mask_pixels BIGINT, inside_changed_rgb_pixels BIGINT, outside_changed_rgb_pixels BIGINT, total_pixels BIGINT)[]',
+    experiments:'STRUCT(id VARCHAR, kind VARCHAR, revision VARCHAR, plan_sha256 VARCHAR, report_sha256 VARCHAR, source_status VARCHAR, reported_status VARCHAR, required_ids VARCHAR[], required_checks STRUCT(check_id VARCHAR,kind VARCHAR,minimum_overlap_pixels BIGINT)[])[]',
+    checks:'STRUCT(experiment_id VARCHAR, check_id VARCHAR, kind VARCHAR, status VARCHAR, changed_rgb_pixels BIGINT, mask_pixels BIGINT, inside_changed_rgb_pixels BIGINT, outside_changed_rgb_pixels BIGINT, total_pixels BIGINT, minimum_overlap_pixels BIGINT, unoccluded_mask_pixels BIGINT, overlap_pixels BIGINT, probe_inside_changed_rgb_pixels BIGINT, probe_outside_mismatch_pixels BIGINT, beauty_outside_mask_pixels BIGINT)[]',
     metrics:'STRUCT(experiment_id VARCHAR, context_key VARCHAR, axis VARCHAR, metric VARCHAR, unit VARCHAR, variant VARCHAR, repeat_id VARCHAR, value DOUBLE, evidence_sha256 VARCHAR)[]',
     annotations:'STRUCT(id VARCHAR, kind VARCHAR, claim VARCHAR, truth_value VARCHAR, certainty VARCHAR, confidence DOUBLE, author VARCHAR, path VARCHAR, line_start INTEGER, line_end INTEGER, evidence VARCHAR, source_sha256 VARCHAR)[]',
     opinions:'STRUCT(id VARCHAR, context_key VARCHAR, reviewer VARCHAR, opinion VARCHAR, confidence VARCHAR, observation VARCHAR, temporal_motion VARCHAR, source_sha256 VARCHAR)[]'
@@ -21,11 +21,12 @@ CREATE VIEW annotations AS SELECT unnest(annotations, recursive:=true) FROM bund
 CREATE VIEW opinions AS SELECT unnest(opinions, recursive:=true) FROM bundle;
 CREATE VIEW required AS SELECT id AS experiment_id, unnest(required_checks, recursive:=true) FROM experiments;
 CREATE VIEW facts AS SELECT r.experiment_id,r.check_id,r.kind AS expected_kind,
-    CASE WHEN count(c.check_id)=1 AND bool_or(c.kind=r.kind AND c.kind IN ('exact','masked') AND
-              (c.status='FAIL' OR (c.kind='exact' AND c.changed_rgb_pixels>0) OR (c.kind='masked' AND c.outside_changed_rgb_pixels>0))) THEN 'FAIL'
+    CASE WHEN count(c.check_id)=1 AND bool_or(c.kind=r.kind AND c.kind IN ('exact','masked','occlusion') AND
+              (c.status='FAIL' OR (c.kind='exact' AND c.changed_rgb_pixels>0) OR (c.kind='masked' AND c.outside_changed_rgb_pixels>0) OR (c.kind='occlusion' AND (c.inside_changed_rgb_pixels>0 OR c.probe_inside_changed_rgb_pixels>0 OR c.probe_outside_mismatch_pixels>0 OR c.beauty_outside_mask_pixels>0)))) THEN 'FAIL'
          WHEN count(c.check_id)=1 AND bool_and(c.kind=r.kind AND c.status='PASS' AND c.total_pixels>0 AND c.changed_rgb_pixels>=0 AND c.mask_pixels>=0 AND c.inside_changed_rgb_pixels>=0 AND c.outside_changed_rgb_pixels>=0 AND
               ((c.kind='exact' AND c.changed_rgb_pixels=0 AND c.mask_pixels=0 AND c.inside_changed_rgb_pixels=0 AND c.outside_changed_rgb_pixels=0) OR
-               (c.kind='masked' AND c.changed_rgb_pixels>0 AND c.changed_rgb_pixels=c.inside_changed_rgb_pixels+c.outside_changed_rgb_pixels AND c.inside_changed_rgb_pixels<=c.mask_pixels AND c.mask_pixels>0 AND c.mask_pixels<c.total_pixels AND c.outside_changed_rgb_pixels=0))) THEN 'PASS'
+               (c.kind='masked' AND c.changed_rgb_pixels>0 AND c.changed_rgb_pixels=c.inside_changed_rgb_pixels+c.outside_changed_rgb_pixels AND c.inside_changed_rgb_pixels<=c.mask_pixels AND c.mask_pixels>0 AND c.mask_pixels<c.total_pixels AND c.outside_changed_rgb_pixels=0) OR
+               (c.kind='occlusion' AND r.minimum_overlap_pixels>0 AND c.minimum_overlap_pixels=r.minimum_overlap_pixels AND c.overlap_pixels>=r.minimum_overlap_pixels AND c.overlap_pixels<=c.mask_pixels AND c.overlap_pixels<=c.unoccluded_mask_pixels AND c.unoccluded_mask_pixels<c.total_pixels AND c.mask_pixels<c.total_pixels AND c.inside_changed_rgb_pixels=0 AND c.probe_inside_changed_rgb_pixels=0 AND c.probe_outside_mismatch_pixels=0 AND c.beauty_outside_mask_pixels=0 AND c.changed_rgb_pixels=c.outside_changed_rgb_pixels AND c.outside_changed_rgb_pixels>0 AND c.outside_changed_rgb_pixels<=c.total_pixels-c.mask_pixels))) THEN 'PASS'
          ELSE 'NOT_MEASURED' END AS status,
     CASE WHEN count(c.check_id)=0 THEN 'missing'
          WHEN count(c.check_id)>1 THEN 'duplicate'
