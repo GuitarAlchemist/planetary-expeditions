@@ -103,9 +103,18 @@ internal static class Geometry
         }
     }
 
+    /// <summary>Set only by the opt-in real text prototype, to draw labels in place of the block letters.</summary>
+    internal static Action<List<Vertex>, string, int>? LabelWriter { get; set; }
+
     /// <summary>Block letters in window pixels, so every capture carries the label at the same size.</summary>
     public static void AddLabel(List<Vertex> mesh, string text, int row)
     {
+        if (LabelWriter is { } write)
+        {
+            write(mesh, text, row);
+            return;
+        }
+
         const float size = 4;
         const float margin = 25;
         var color = new Vector3(1f, 0.85f, 0.2f);

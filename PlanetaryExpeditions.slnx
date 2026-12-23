@@ -11,6 +11,7 @@
     <Project Path="experiments/walk-camera/WalkCameraCheck.csproj" />
     <Project Path="experiments/explore-check/ExploreCheck.csproj" />
     <Project Path="experiments/demo-dsl/DemoDsl.csproj" />
+    <Project Path="experiments/real-text-check/RealTextCheck.csproj" />
   </Folder>
   <Folder Name="/Render Harness/">
     <File Path="scripts/Test-CI.ps1" />

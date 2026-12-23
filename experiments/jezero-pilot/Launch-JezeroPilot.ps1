@@ -6,7 +6,8 @@ param(
   [ValidateSet('phobos','deimos')][string]$Moon='phobos',
   [string]$MoonFixture,[string]$MoonShapes,[string]$MarsTexture,[switch]$Sol4Rocks,[switch]$Sol4View,[switch]$SceneReflections,[switch]$ReliefPebbles,[switch]$VariedPebbles,[switch]$Atmosphere,[switch]$Clouds,[switch]$MoonRegolith,[switch]$LowMoonSun,
   [int]$Seconds=43200,[switch]$Hidden,[string]$CaptureDir,[switch]$DroneRecipe,
-  [ValidateSet(15,30)][int]$VideoFps
+  [ValidateSet(15,30)][int]$VideoFps,
+  [switch]$RealText,[ValidateSet('en','fr')][string]$TextLanguage
 )
 $ErrorActionPreference='Stop'
 if($Clouds -and !$Atmosphere){throw "-Clouds requires -Atmosphere."}
@@ -49,6 +50,8 @@ $vars=@{
   PLANETARY_PEBBLE_SHAPES=$(if($VariedPebbles){'families'});
   PLANETARY_ATMOSPHERE=$(if($Atmosphere){'1'}else{[Environment]::GetEnvironmentVariable('PLANETARY_ATMOSPHERE')});
   PLANETARY_MARS_CLOUDS=$(if($Clouds){'1'}else{[Environment]::GetEnvironmentVariable('PLANETARY_MARS_CLOUDS')});
+  PLANETARY_REAL_TEXT=$(if($RealText){'1'}else{[Environment]::GetEnvironmentVariable('PLANETARY_REAL_TEXT')});
+  PLANETARY_TEXT_LANG=$(if($TextLanguage){$TextLanguage}else{[Environment]::GetEnvironmentVariable('PLANETARY_TEXT_LANG')});
   PLANETARY_ROBOT_ASSETS=$assetMode; PLANETARY_ROBOT_VIEW=$modeName;
   PLANETARY_MOON_DESTINATIONS=([int]($Mode -eq 'Destinations')).ToString();
   PLANETARY_MOON_REGOLITH=$(if($MoonRegolith){'1'}); PLANETARY_MOON_LOW_SUN=$(if($LowMoonSun){'1'});

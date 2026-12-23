@@ -16,10 +16,10 @@ internal static class ExploreOverlay
         for (int i = 0; i < actions.Count; i++)
         {
             var pos = center + radius * ExploreWheel.Spoke(i, actions.Count);
-            Word(pos, actions[i].ToString().ToUpperInvariant(), i == selected ? panel : ink);
+            Word(pos, actions[i].ToString().ToUpperInvariant(), i == selected ? panel : ink, i == selected ? amber : panel);
             Box(pos - new Vector2(44, 13), 88, 26, i == selected ? amber : panel);
         }
-        Word(center, "SELECT", ink);
+        Word(center, "SELECT", ink, panel);
         Box(center - new Vector2(40, 13), 80, 26, panel);
         return [..mesh];
 
@@ -29,8 +29,14 @@ internal static class ExploreOverlay
             Geometry.AddQuad(mesh,V(0,0),V(w,0),V(w,h),V(0,h));
         }
 
-        void Word(Vector2 p, string text, Vector3 color)
+        void Word(Vector2 p, string text, Vector3 color, Vector3 behind)
         {
+            if (RealText.Active is { } real)
+            {
+                real.AddWheelWord(mesh, text, p, color, behind);
+                return;
+            }
+
             const int pixel = 2;
             p -= new Vector2((text.Length * 6 - 1) * pixel / 2f, 5);
             for (int i = 0; i < text.Length; i++)

@@ -13,6 +13,16 @@
           "Microsoft.Extensions.Logging.Console": "10.0.0"
         }
       },
+      "Ahwoo.BRUTAL.FreeType": {
+        "type": "Direct",
+        "requested": "[2026.10.1, 2026.10.1]",
+        "resolved": "2026.10.1",
+        "contentHash": "l5b21GDUXURH05w3tSIC0+uxzt6M9kLjGhrpeWSOUE/+1GnMpkNYIxu4X2WlatTfRpISPNcy/cedWkS3rFUisA==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.1",
+          "Ahwoo.BRUTAL.ZLib": "2026.10.1"
+        }
+      },
       "Ahwoo.BRUTAL.Glfw": {
         "type": "Direct",
         "requested": "[2026.10.4, 2026.10.4]",
@@ -131,6 +141,11 @@
           "Microsoft.Extensions.Logging.Console": "10.0.0",
           "Microsoft.Extensions.ObjectPool": "11.0.0-preview.5.26302.115"
         }
+      },
+      "Ahwoo.BRUTAL.ZLib": {
+        "type": "Transitive",
+        "resolved": "2026.10.1",
+        "contentHash": "dh0cBEl4oaDBe1mafpdjT+nMSMyqmMBaOKxv/MWdTawUAn5Ohn/6doKNXn5/etySVfeNCCGYyNphblfoN6HWQQ=="
       },
       "CommunityToolkit.HighPerformance": {
         "type": "Transitive",

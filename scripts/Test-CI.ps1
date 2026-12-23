@@ -34,6 +34,9 @@ try {
     Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration
     Invoke-DotNet run --project experiments/explore-check --no-build -c $Configuration
     Invoke-DotNet run --project experiments/demo-dsl --no-build -c $Configuration
+    dotnet run --project experiments/real-text-check --no-build -c $Configuration
+    if ($LASTEXITCODE -eq 3) { Write-Warning "NOT_MEASURED: installed font unavailable." }
+    elseif ($LASTEXITCODE -ne 0) { throw "Real text CPU checks failed." }
     & ./experiments/mars-atmosphere/Test-GpuTimeReceipt.ps1
     if (Get-Command go -ErrorAction SilentlyContinue) {
         Push-Location ./experiments/render-scope

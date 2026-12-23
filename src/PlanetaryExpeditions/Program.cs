@@ -124,6 +124,9 @@ internal static partial class Program
             return 2;
         }
 
+        // Opt-in prototype. Off, or without a usable font, labels keep their block letters.
+        using var realText = RealText.FromEnvironment();
+
         if (!Glfw.Init())
         {
             Console.Error.WriteLine("Cannot start: GLFW did not initialize");
