@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
-using YamlDotNet.Serialization;
+using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
 
 namespace PlanetaryExpeditions;
 
@@ -22,16 +23,14 @@ internal sealed class DroneRecipe
     public static DroneRecipe Parse(string yaml)
     {
         if (yaml.Length > 4096) throw new InvalidDataException("Recipe exceeds 4096 characters");
-        List<Dictionary<string,string>> commands;
-        try { commands = new DeserializerBuilder().WithDuplicateKeyChecking().Build().Deserialize<List<Dictionary<string,string>>>(yaml); }
+        List<(string Name, string Value)> commands;
+        try { commands = ReadCommands(yaml); }
         catch(YamlDotNet.Core.YamlException e) { throw new InvalidDataException("Invalid YAML",e); }
-        if(commands is null || commands.Count is < 5 or > 20) throw new InvalidDataException("Invalid recipe length");
+        if(commands.Count is < 5 or > 20) throw new InvalidDataException("Invalid recipe length");
         var result = new List<Step>();
         int state=0;
-        foreach(var command in commands)
+        foreach(var (name,value) in commands)
         {
-            if(command is null || command.Count!=1) throw new InvalidDataException("Exactly one command per step");
-            var (name,value)=command.Single();
             int seconds=0;
             switch(name)
             {
@@ -46,6 +45,38 @@ internal sealed class DroneRecipe
         }
         if(state!=5) throw new InvalidDataException("Recipe must launch, move, capture and land.");
         return new(result.ToArray());
+    }
+
+    /// <summary>Consume the YAML library's syntax events, not a general object graph. Our recipe is exactly one
+    /// document containing a sequence of single-entry scalar mappings; aliases, anchors, tags and nested values
+    /// are outside that language. Keep structural validation separate from flight command ordering.</summary>
+    private static List<(string Name, string Value)> ReadCommands(string yaml)
+    {
+        var parser = new Parser(new StringReader(yaml));
+        parser.Consume<StreamStart>();
+        parser.Consume<DocumentStart>();
+        RequirePlainNode(parser.Consume<SequenceStart>());
+        var commands = new List<(string, string)>();
+        while (!parser.TryConsume<SequenceEnd>(out _))
+        {
+            if (commands.Count == 20) throw new InvalidDataException("Recipe exceeds 20 steps");
+            RequirePlainNode(parser.Consume<MappingStart>());
+            var name = parser.Consume<Scalar>();
+            var value = parser.Consume<Scalar>();
+            RequirePlainNode(name);
+            RequirePlainNode(value);
+            parser.Consume<MappingEnd>();
+            commands.Add((name.Value, value.Value));
+        }
+        parser.Consume<DocumentEnd>();
+        parser.Consume<StreamEnd>();
+        return commands;
+    }
+
+    private static void RequirePlainNode(NodeEvent node)
+    {
+        if (!node.Anchor.IsEmpty || !node.Tag.IsEmpty)
+            throw new InvalidDataException("Recipe does not support YAML anchors or explicit tags");
     }
 
     public List<Sample> Replay(DroneFlight flight, Action<DroneFlight.View>? capture=null)

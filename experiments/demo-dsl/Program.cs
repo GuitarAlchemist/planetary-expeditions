@@ -18,8 +18,16 @@ Reject("- launch: 3\n- unknown: 1");
 Reject("- launch: 3\n- land: 16");
 Reject("- launch: 3\n  launch: 2");
 Reject("- launch: 3\n  camera: onboard");
+// Valid YAML forms are still handled by the library, not a hand-written line parser.
+var compact = "[{launch: '3'}, {forward: 5}, {camera: onboard}, {capture: panorama}, {land: 16}]";
+if (JsonSerializer.Serialize(Replay(compact)) != JsonSerializer.Serialize(Replay("- launch: 3\n- forward: 5\n- camera: onboard\n- capture: panorama\n- land: 16")))
+    throw new InvalidOperationException("Equivalent YAML forms differ");
+Reject("- launch: &seconds 3\n- forward: *seconds\n- camera: onboard\n- capture: panorama\n- land: 16");
+Reject("- launch: [3]\n- forward: 5\n- camera: onboard\n- capture: panorama\n- land: 16");
+Reject("- launch: !!str 3\n- forward: 5\n- camera: onboard\n- capture: panorama\n- land: 16");
+Reject("- launch: 3\n- forward: 5\n- camera: onboard\n- capture: panorama\n- land: 16\n---\n[]");
 Console.WriteLine(JsonSerializer.Serialize(first, new JsonSerializerOptions { WriteIndented=true }));
-Console.WriteLine("PASS repeat + 10 negative recipes");
+Console.WriteLine("PASS repeat + equivalent YAML forms + 14 negative recipes");
 if (DroneRecipe.Enabled(null) || DroneRecipe.Enabled("0") || DroneRecipe.Enabled("other") || !DroneRecipe.Enabled("1"))
     throw new InvalidOperationException("Default recipe activation changed");
 DroneRecipe.ValidateContext(true,true,true,true,false);
