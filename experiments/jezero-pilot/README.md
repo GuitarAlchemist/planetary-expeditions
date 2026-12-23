@@ -14,11 +14,11 @@ With .NET Release built and the existing terrain/robot caches above, prepare the
 ```powershell
 $shapes = & ./experiments/jezero-pilot/Get-MoonShapes.ps1 -CacheDir data/cache/jezero-pilot/moons
 $mars = & ./experiments/jezero-pilot/Get-MarsTexture.ps1 -CacheDir data/cache/jezero-pilot/mars
-& ./experiments/jezero-pilot/Launch-JezeroPilot.ps1 -Executable $exe -AssetCache $robotAssets -TerrainCache $terrainCache -Mode Destinations -MarsTexture $mars
+& ./experiments/jezero-pilot/Launch-JezeroPilot.ps1 -Executable $exe -AssetCache $robotAssets -TerrainCache $terrainCache -Mode Destinations -MarsTexture $mars -MoonShapes $shapes
 & ./experiments/jezero-pilot/Launch-JezeroPilot.ps1 -Executable $exe -AssetCache $robotAssets -TerrainCache $terrainCache -Mode Telescope -Moon phobos -MoonShapes $shapes
 ```
 
-- **Destinations:** F6 visits Phobos, F7 visits Deimos, F8 returns to Jezero. Aperture-free illustrative viewpoints face a globe mapped with the [NASA Viking/USGS Mars mosaic](https://science.nasa.gov/3d-resources/mars/). Their terrain and globe orientation are not location or epoch reconstructions.
+- **Destinations:** F6 visits Phobos, F7 visits Deimos, F8 returns to Jezero as it was left. You stand on the [measured shape](MEASURED-MOONS.md#standing-on-them) of each moon, walk as at Jezero and hop with Space. The place is illustrative, not a landing site. The globe, mapped with the [NASA Viking/USGS Mars mosaic](https://science.nasa.gov/3d-resources/mars/), has its real apparent size but not its real direction or orientation. Without the measured shapes, F6 and F7 say so and stay at Jezero.
 - **Telescope:** choose `-Moon phobos` or `-Moon deimos`. O toggles the view and the mouse wheel changes magnification (up to 1000×). The selected fixture determines apparent size, direction and phase at Jezero; the silhouette comes from the [measured lunar meshes](MEASURED-MOONS.md). The body orientation is illustrative, not a solved ephemeris.
 - **Replay:** append `-Hidden -Seconds 12 -CaptureDir artifacts/jezero-pilot` for a short diagnostic. No GPU validation runs on standard CI; it compiles the optional shader variants and runs CPU checks. Generated assets are excluded from the public repository.
 

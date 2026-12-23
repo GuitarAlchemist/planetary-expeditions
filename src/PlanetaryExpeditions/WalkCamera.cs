@@ -16,7 +16,13 @@ internal sealed class WalkCamera
     private const float LongestStep = 0.1f; // seconds: a stalled frame must not become a leap across missing ground
     private const float SteepestLook = 85 * MathF.PI / 180;
 
+    /// <summary>How high a hop lifts the eye, in metres. The same everywhere: only the time it takes depends on gravity.</summary>
+    public const float HopHeight = 0.1f;
+
+    private const float StandingSlack = 0.5f; // some opening views stand a little lower or higher than the walk does
+
     private readonly Stage _stage;
+    private (float From, double Seconds)? _hop;
 
     public WalkCamera(Stage stage)
     {
@@ -37,11 +43,14 @@ internal sealed class WalkCamera
     /// <summary>False on a stage without walkable ground, whose view is fixed.</summary>
     public bool CanWalk => Ground is not null;
 
+    /// <summary>False during a hop.</summary>
+    public bool Grounded => _hop is null;
+
     /// <summary>Returns to the stage's own view, exactly.</summary>
-    public void Reset() => (Eye, Target) = (_stage.Eye, _stage.Target);
+    public void Reset() => (Eye, Target, _hop) = (_stage.Eye, _stage.Target, null);
 
     /// <summary>Uses the virtual flight rig or restores the walking view after landing.</summary>
-    public void SetView(Vector3 eye,Vector3 target) => (Eye,Target)=(eye,target);
+    public void SetView(Vector3 eye,Vector3 target) => (Eye,Target,_hop)=(eye,target,null);
 
     /// <summary>Turns right and up by some radians. It stops short of straight up and down, where right is undefined.</summary>
     public void Look(float right, float up)
@@ -64,7 +73,7 @@ internal sealed class WalkCamera
     /// </summary>
     public void Walk(int forward, int right, float seconds, bool fast = false)
     {
-        if (!CanWalk || (forward == 0 && right == 0))
+        if (!CanWalk || !Grounded || (forward == 0 && right == 0))
         {
             return;
         }
@@ -76,6 +85,40 @@ internal sealed class WalkCamera
         if (TryStand(Eye.X + step.X, Eye.Z + step.Z) || TryStand(Eye.X + step.X, Eye.Z) || TryStand(Eye.X, Eye.Z + step.Z))
         {
             Target = Eye + direction;
+        }
+    }
+
+    /// <summary>
+    /// Hops straight up. Refused without gravity, during a hop, or when the eye is not about standing height over
+    /// ground that has data. There is no walking in the air, so the hop always ends on the ground it left.
+    /// </summary>
+    public bool Hop()
+    {
+        if (_stage.Gravity <= 0 || !Grounded || Ground?.Invoke(Eye.X, -Eye.Z) is not { } ground || !(MathF.Abs(Eye.Y - ground - EyeHeight) <= StandingSlack))
+        {
+            return false;
+        }
+
+        _hop = (Eye.Y, 0);
+        return true;
+    }
+
+    /// <summary>Moves a hop on by some seconds: constant gravity, no air. The path does not depend on the frame rate.</summary>
+    public void Fall(float seconds)
+    {
+        if (_hop is not { } hop)
+        {
+            return;
+        }
+
+        var time = hop.Seconds + seconds;
+        var height = (Math.Sqrt(2.0 * _stage.Gravity * HopHeight) * time) - (0.5 * _stage.Gravity * time * time);
+        _hop = height > 0 ? hop with { Seconds = time } : null;
+        var rise = new Vector3(0, hop.From + (float)Math.Max(0, height) - Eye.Y, 0);
+        (Eye, Target) = (Eye + rise, Target + rise);
+        if (_hop is null)
+        {
+            Eye = Eye with { Y = hop.From };
         }
     }
 

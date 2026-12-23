@@ -131,7 +131,8 @@ internal sealed class TerrainTile
             ShadowCenter: World(0, 0, markerGround),
             ShadowRadius: 60,
             BuildMesh,
-            Height);
+            Height,
+            Gravity: 3.73f);
     }
 
     private StageMesh BuildMesh(LandingMarker marker)

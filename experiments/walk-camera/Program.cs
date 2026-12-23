@@ -1,7 +1,9 @@
 // Deterministic checks of the walking camera, without a window.
 // Usage: dotnet run --project experiments/walk-camera [-- data/cache/jezero-landing.json [data/cache/jezero-landing-south.json]]
+//        dotnet run --project experiments/walk-camera -- --moons <measured shapes folder> <native patch folder> [tiles]
 // With a terrain tile, it also walks to that tile's four edges. With its southern neighbor too, it walks across the
 // join and back, and tries neighbors that must be refused.
+// With --moons, it compares the moons' ground with a projection of the same shapes made apart from the app.
 
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -83,6 +85,12 @@ PebbleShapeCheck.Run(Check);
 PebbleVolumeCheck.Run(Check);
 PebbleLodCheck.Run(Check);
 CheckSol4Foreground();
+MoonGroundCheck.Run(Check);
+if (args is ["--moons", var shapes, var native, ..])
+{
+    MoonGroundCheck.RunMeasured(shapes, native, Check);
+    args = args[3..];
+}
 
 static void CheckSol4Foreground()
 {

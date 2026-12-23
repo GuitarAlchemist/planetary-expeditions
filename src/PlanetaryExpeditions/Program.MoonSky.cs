@@ -10,9 +10,9 @@ internal static partial class Program
     private static void RunMoonDestinationSmoke(VulkanRenderer renderer,Stage stage,LightingSettings sun,
         LandingMarker marker,string directory)
     {
-        void Capture(Stage scene,LightingSettings light,string name)
+        void Capture(Stage scene,LightingSettings light,string name,WalkCamera? at=null)
         {
-            var camera=new WalkCamera(scene);
+            var camera=at ?? new WalkCamera(scene);
             if(!renderer.DrawFrame(ViewProjection(scene,camera,renderer.Size),DistantViewProjection(scene,camera,renderer.Size),
                 Geometry.SunView(light,scene.ShadowCenter,scene.ShadowRadius),Path.Combine(directory,name+".png")))
                 throw new InvalidOperationException($"Cannot capture destination {name}.");
@@ -22,7 +22,26 @@ internal static partial class Program
         {
             var dest=MoonDestinationPilot.Create(key);
             renderer.SelectMoonDestination(key,dest.BuildMesh(marker));
-            Capture(dest,DestinationSun,key.ToString().ToLowerInvariant());
+            var moon=key.ToString().ToLowerInvariant();
+            Capture(dest,DestinationSun,moon);
+            // Look down and around, then walk: the same ground must be under the feet and on screen.
+            var walker=new WalkCamera(dest);
+            walker.Look(0,-.45f);
+            Capture(dest,DestinationSun,moon+"-ground",walker);
+            for(int turn=1;turn<4;turn++)
+            {
+                walker.Look(MathF.PI/2,turn==1?.42f:0);
+                Capture(dest,DestinationSun,$"{moon}-turn{turn}",walker);
+            }
+            walker.Reset();
+            walker.Look(0,-.28f);
+            for(int i=0;i<300;i++)walker.Walk(1,0,1/30f);
+            Capture(dest,DestinationSun,moon+"-walked",walker);
+            for(int i=0;i<3000;i++)walker.Walk(1,0,1/30f);
+            Capture(dest,DestinationSun,moon+"-edge",walker);
+            // From above, across the join between the grid and the measured facets.
+            walker.SetView(new(60,90,-60),new(150,-10,-150));
+            Capture(dest,DestinationSun,moon+"-join",walker);
             Console.WriteLine(FormattableString.Invariant($"DESTINATION {key} Mars_diameter={MoonDestinationPilot.AngularDiameterDegrees(key):F6} deg"));
         }
         renderer.SelectMoonDestination(null);

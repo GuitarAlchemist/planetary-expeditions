@@ -38,6 +38,7 @@ internal static partial class VertexLayout
 /// What the app can show: a mesh with the view it opens on. The sun and the marker come from the scene file instead.
 /// Ground gives the height in metres at a place east and north, or nothing where there is none. Without it the view
 /// is fixed.
+/// Gravity is in m/s2; at 0 there is no hopping.
 /// Shadows are drawn within a radius of one point; beyond it the ground is fully sunlit.
 /// </summary>
 internal sealed record Stage(
@@ -49,7 +50,8 @@ internal sealed record Stage(
     float ShadowRadius,
     Func<LandingMarker, StageMesh> BuildMesh,
     Func<float, float, float?>? Ground = null,
-    float FieldOfView = MathF.PI / 4);
+    float FieldOfView = MathF.PI / 4,
+    float Gravity = 0);
 
 
 /// <summary>Coordinates and shapes the stages share.</summary>

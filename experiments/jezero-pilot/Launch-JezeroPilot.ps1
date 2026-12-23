@@ -22,6 +22,8 @@ if($Mode -eq 'Telescope'){
   $view=Join-Path $PSScriptRoot 'scenes/material-aligned-view.json'
 }elseif($Mode -eq 'Destinations' -and !$MarsTexture) {
   throw 'Use -MarsTexture with the NASA Viking texture cache. See README.md.'
+}elseif($Mode -eq 'Destinations' -and !$MoonShapes) {
+  throw 'Use -MoonShapes with the measured NAIF model cache. See MEASURED-MOONS.md.'
 }
 if($Sol4View -and $Mode -eq 'Destinations'){
   $view=Join-Path $PSScriptRoot 'scenes/sol4-foreground-view.json'

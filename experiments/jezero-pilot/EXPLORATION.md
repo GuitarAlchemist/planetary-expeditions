@@ -14,6 +14,11 @@ is open. Available actions depend on the scene and installed pilot assets.
   scene actions. Direct **O**, **F6–F8**, and **F** remain available.
 - The menu does not open inside the telescope, on a moon, or during virtual
   flight. It is a desktop keyboard/mouse prototype, not a touch menu.
+- **Space** hops 0.1 m straight up while walking, at Jezero and on the moons.
+  Only the time changes with gravity: 0.46 s on Mars (3.73 m/s²), 11.8 s on
+  Phobos (0.005773) and 17.9 s on Deimos (0.002503). There is no steering in
+  the air. In flight, Space still makes Ingenuity climb. The wheel, the
+  telescope and the drone wait until the hop has landed.
 
 Cinematic paths use the same measured ground lookup as walking. Missing
 terrain cancels the shot. The four line samples help with local clearance;
