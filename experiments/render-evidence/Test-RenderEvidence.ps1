@@ -68,6 +68,21 @@ try {
     $i=Get-Content $out3 -Raw|ConvertFrom-Json
     if($i.verdicts[0].status -ne 'OBSERVED' -or $i.verdicts[0].passing -ne 0 -or $i.metric_coverage.usable -ne 3){throw 'Color observation became a pass or disappeared.'}
     'PASS render evidence: display-color runs are OBSERVED, not deterministic approvals.'
+    $geo=@{schema='planetary.rock-geometry.v1';status='OBSERVED';observations=@(@{context_key='layout-test';axis='rock-geometry';metric='silhouette';unit='fraction';variant='single';value=.1},@{context_key='layout-test';axis='rock-geometry';metric='silhouette';unit='fraction';variant='families';value=.2})}
+    $geo|ConvertTo-Json -Depth 8|Set-Content (Join-Path $root 'geometry.json')
+    $geo.observations[1].value=2; $geo|ConvertTo-Json -Depth 8|Set-Content (Join-Path $root 'invalid-geometry.json')
+    $geo.observations[1].value=.2;$geo.observations[1].variant='single';$geo|ConvertTo-Json -Depth 8|Set-Content (Join-Path $root 'duplicate-geometry.json')
+    @{schema='planetary.rock-geometry.v1';status='OBSERVED';observations=$null}|ConvertTo-Json|Set-Content (Join-Path $root 'null-geometry.json')
+    $geo.observations[1].variant='families';$geo.observations[0].context_key=' ';$geo|ConvertTo-Json -Depth 8|Set-Content (Join-Path $root 'blank-geometry.json')
+    @(@{experiment_id='rock';context_key='layout-test';axis='rock-geometry';metric='forged';unit='count';variant='single';repeat_id='fake';value=42;evidence_sha256=$sha})|ConvertTo-Json -Depth 8 -AsArray|Set-Content (Join-Path $root 'forged-geometry-metric.json')
+    $s4=@{schema='planetary.render-evidence-input.v1';geometry_runs=@(@{id='rock';revision='fixture';report='geometry.json'},@{id='invalid';revision='fixture';report='invalid-geometry.json'},@{id='duplicate';revision='fixture';report='duplicate-geometry.json'},@{id='null';revision='fixture';report='null-geometry.json'},@{id='blank';revision='fixture';report='blank-geometry.json'});metric_files=@('forged-geometry-metric.json')}
+    $sp4=Join-Path $root 'spec4.json';$s4|ConvertTo-Json -Depth 8|Set-Content $sp4
+    $import4=Join-Path $root 'import4.json';$out4=Join-Path $root 'import-report4.json'
+    & (Join-Path $PSScriptRoot 'New-RenderEvidenceBundle.ps1') -Spec $sp4 -Output $import4
+    & (Join-Path $PSScriptRoot 'Query-RenderEvidence.ps1') -Bundle $import4 -Output $out4
+    $i=Get-Content $out4 -Raw|ConvertFrom-Json
+    if(($i.verdicts|Where-Object id -eq 'rock').status -ne 'OBSERVED' -or ($i.verdicts|Where-Object id -eq 'invalid').status -ne 'NOT_MEASURED' -or ($i.verdicts|Where-Object id -eq 'duplicate').status -ne 'NOT_MEASURED' -or ($i.verdicts|Where-Object id -eq 'null').status -ne 'NOT_MEASURED' -or ($i.verdicts|Where-Object id -eq 'blank').status -ne 'NOT_MEASURED' -or ($i.sources|Where-Object name -eq 'forged-geometry-metric.json').status -ne 'NOT_MEASURED' -or $i.metric_coverage.usable -ne 2){throw 'Geometry observations or missing evidence mishandled.'}
+    'PASS render evidence: rock geometry observations remain advisory; malformed fractions and duplicate metrics are refused.'
 } finally {
     $actual=(Resolve-Path -LiteralPath $root).Path
     $parent=(Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path.TrimEnd('\','/')

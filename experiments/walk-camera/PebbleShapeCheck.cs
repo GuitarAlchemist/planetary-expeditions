@@ -6,11 +6,14 @@ internal static class PebbleShapeCheck
 {
     private const int Grid = 48;
     private const int Turns = 24;
+    private const int SampleStride = 5;
+    private const float SlopeEast = .05f, SlopeNorth = -.03f;
 
-    public static void Run(Action<string, bool, string> check)
+    public static void Run(Action<string, bool, string> check, RockGeometryObservations? observations = null)
     {
-        static float? Slope(float east, float north) => 0.05f * east - 0.03f * north;
+        static float? Slope(float east, float north) => SlopeEast * east + SlopeNorth * north;
         var pebbles = PebbleLayout.Build(out _);
+        var context = FormattableString.Invariant($"silhouette-v1/slope-{SlopeEast}-{SlopeNorth}/grid{Grid}/rot{Turns}/every{SampleStride}/layout:{RockGeometryObservations.LayoutKey(pebbles)}");
         var single = Build(PebbleShapes.Look.Single);
         var low = Report("single", single);
         foreach (var look in new[] { PebbleShapes.Look.Families })
@@ -64,13 +67,17 @@ internal static class PebbleShapeCheck
             var above = Spread(stones, 90);
             var side = Spread(stones, 25);
             Console.WriteLine($"SHAPES {name}: {stones.Sum(s => s.Length) / 3} triangles; silhouettes differ by {above:P1} from above, {side:P1} seen 25 degrees down");
+            observations?.Add(context, "normalized_silhouette_distance_overhead", "fraction", name, above);
+            observations?.Add(context, "normalized_silhouette_distance_25deg", "fraction", name, side);
+            observations?.Add(context, "mesh_triangles", "count", name, stones.Sum(s => s.Length) / 3);
+            observations?.Add(context, "stones", "count", name, stones.Count);
             return (above, side);
         }
     }
 
     private static float Spread(List<Vertex[]> stones, float down)
     {
-        var some = stones.Where((_, i) => i % 5 == 0).ToArray(); // 121 stones, 7260 pairs
+        var some = stones.Where((_, i) => i % SampleStride == 0).ToArray(); // 121 stones, 7260 pairs
         var masks = some.AsParallel().AsOrdered().Select(s => Enumerable.Range(0, Turns).Select(t => Mask(s, MathF.Tau * t / Turns, down)).ToArray()).ToArray();
         var total = Enumerable.Range(0, masks.Length).AsParallel().Sum(i =>
         {

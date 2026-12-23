@@ -24,6 +24,10 @@ function Read-Snapshot([string]$Path) {
 }
 $specData=(Read-Snapshot $Spec).text|ConvertFrom-Json
 if($specData.schema -ne 'planetary.render-evidence-input.v1'){throw 'Unsupported evidence input spec.'}
+$experimentIds=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+foreach($run in @(@($specData.scope_runs)+@($specData.color_runs)+@($specData.geometry_runs) | Where-Object {$null -ne $_})){
+    if([string]::IsNullOrWhiteSpace($run.id) -or !$experimentIds.Add($run.id)){throw 'Missing or duplicated experiment identity.'}
+}
 foreach($root in $specData.allowed_roots){
     if(![IO.Path]::IsPathRooted($root)){$root=Join-Path $sourceRoot $root}
     $r=(Resolve-Path -LiteralPath $root).Path
@@ -73,8 +77,26 @@ foreach($r in $specData.color_runs){
     } catch {$sources+=@{kind='color';name=$r.id;status='NOT_MEASURED';sha256=$e.report_sha256;reason=$_.Exception.Message}}
     $experiments+=$e
 }
+# Rock geometry comes from the CPU shape/volume diagnostics, not an image judgment or a promotion gate.
+foreach($r in $specData.geometry_runs){
+    $e=[ordered]@{id=$r.id;kind='geometry-observation';revision=$r.revision;plan_sha256=$null;report_sha256=$null;source_status='NOT_MEASURED';reported_status='NOT_MEASURED';required_ids=@();required_checks=@()}
+    try {
+        $receipt=Read-Snapshot $r.report;$g=$receipt.text|ConvertFrom-Json;$e.report_sha256=$receipt.sha256
+        if($g.schema -ne 'planetary.rock-geometry.v1' -or $g.status -ne 'OBSERVED' -or ($g.observations -isnot [array]) -or $g.observations.Count -eq 0){throw 'Invalid rock geometry observation.'}
+        $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);$rows=@()
+        foreach($m in $g.observations){
+            if($m.axis -ne 'rock-geometry' -or $m.unit -notin 'fraction','ratio','count' -or [string]::IsNullOrWhiteSpace($m.context_key) -or [string]::IsNullOrWhiteSpace($m.metric) -or [string]::IsNullOrWhiteSpace($m.variant) -or $null -eq $m.value -or $m.value -is [string] -or $m.value -is [bool] -or ![double]::IsFinite([double]$m.value) -or [double]$m.value -lt 0 -or ($m.unit -eq 'fraction' -and [double]$m.value -gt 1) -or ($m.unit -eq 'count' -and [math]::Floor([double]$m.value) -ne [double]$m.value)){throw 'Malformed rock geometry metric.'}
+            $key=@($m.context_key,$m.metric,$m.unit,$m.variant)|ConvertTo-Json -Compress
+            if(!$seen.Add($key)){throw 'Duplicate rock geometry metric.'}
+            $rows+=@{experiment_id=$r.id;context_key=$m.context_key;axis=$m.axis;metric=$m.metric;unit=$m.unit;variant=$m.variant;repeat_id=$receipt.sha256;value=$m.value;evidence_sha256=$receipt.sha256}
+        }
+        $metrics+=$rows;$e.source_status='AVAILABLE';$e.reported_status='OBSERVED';$sources+=@{kind='geometry';name=$r.id;status='AVAILABLE';sha256=$receipt.sha256;reason=$null}
+    }catch{$sources+=@{kind='geometry';name=$r.id;status='NOT_MEASURED';sha256=$e.report_sha256;reason=$_.Exception.Message}}
+    $experiments+=$e
+}
 foreach($path in $specData.metric_files){
     try{$s=Read-Snapshot $path;$rows=$s.text|ConvertFrom-Json
+        if(@($rows|Where-Object {$_.axis -eq 'rock-geometry' -or $_.experiment_id -in @($specData.geometry_runs.id)}).Count){throw 'Geometry observations must come from their typed receipt, not a generic metric file.'}
         foreach($m in $rows){$metrics+=@{experiment_id=$m.experiment_id;context_key=$m.context_key;axis=$m.axis;metric=$m.metric;unit=$m.unit;variant=$m.variant;repeat_id=$m.repeat_id;value=$m.value;evidence_sha256=$m.evidence_sha256}}
         $sources+=@{kind='metrics';name=(Split-Path -Leaf $path);status='AVAILABLE';sha256=$s.sha256;reason=$null}
     }catch{$sources+=@{kind='metrics';name=(Split-Path -Leaf $path);status='NOT_MEASURED';sha256=$null;reason=$_.Exception.Message}}

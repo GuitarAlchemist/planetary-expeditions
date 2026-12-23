@@ -35,7 +35,8 @@ CREATE VIEW facts AS SELECT r.experiment_id,r.check_id,r.kind AS expected_kind,
 FROM required r LEFT JOIN checks c USING(experiment_id,check_id)
 GROUP BY ALL;
 CREATE VIEW verdicts AS SELECT e.id,coalesce(e.kind,'scope') AS kind,e.revision,e.plan_sha256,e.report_sha256,e.source_status,
-    CASE WHEN e.kind='observation' THEN CASE WHEN e.source_status='AVAILABLE' AND e.reported_status='OBSERVED'
+    CASE WHEN e.kind='geometry-observation' THEN CASE WHEN e.source_status='AVAILABLE' AND e.reported_status='OBSERVED' AND coalesce(regexp_full_match(e.report_sha256,'[0-9A-Fa-f]{64}'),false) THEN 'OBSERVED' ELSE 'NOT_MEASURED' END
+         WHEN e.kind='observation' THEN CASE WHEN e.source_status='AVAILABLE' AND e.reported_status='OBSERVED'
               AND coalesce(regexp_full_match(e.plan_sha256,'[0-9A-Fa-f]{64}'),false)
               AND coalesce(regexp_full_match(e.report_sha256,'[0-9A-Fa-f]{64}'),false) THEN 'OBSERVED' ELSE 'NOT_MEASURED' END
          WHEN count(f.check_id) FILTER (WHERE f.status='FAIL')>0 THEN 'FAIL'
@@ -48,7 +49,7 @@ CREATE VIEW verdicts AS SELECT e.id,coalesce(e.kind,'scope') AS kind,e.revision,
 FROM experiments e LEFT JOIN facts f ON e.id=f.experiment_id GROUP BY e.id,e.kind,e.revision,e.plan_sha256,e.report_sha256,e.source_status,e.reported_status,e.required_ids;
 -- Same scoped measurements, same units; no arithmetic across axes.
 CREATE VIEW valid_measurements AS SELECT * FROM measurements
-WHERE isfinite(value) AND regexp_full_match(evidence_sha256, '[0-9A-Fa-f]{64}') AND trim(context_key)<>'' AND trim(axis)<>'' AND trim(metric)<>'' AND trim(unit)<>'' AND trim(variant)<>'' AND trim(repeat_id)<>'' AND experiment_id IN (SELECT id FROM experiments)
+WHERE isfinite(value) AND regexp_full_match(evidence_sha256, '[0-9A-Fa-f]{64}') AND trim(context_key)<>'' AND trim(axis)<>'' AND trim(metric)<>'' AND trim(unit)<>'' AND trim(variant)<>'' AND trim(repeat_id)<>'' AND (SELECT count(*) FROM experiments e WHERE e.id=measurements.experiment_id)=1 AND EXISTS (SELECT 1 FROM experiments e WHERE e.id=measurements.experiment_id AND (e.kind IS DISTINCT FROM 'geometry-observation' OR (e.source_status='AVAILABLE' AND e.report_sha256=measurements.evidence_sha256 AND measurements.axis='rock-geometry')))
 QUALIFY count(*) OVER (PARTITION BY experiment_id,context_key,axis,metric,unit,variant,repeat_id)=1;
 CREATE VIEW metric_summary AS SELECT experiment_id,context_key,axis,metric,unit,variant,
     count(*) AS samples, min(value) AS minimum, median(value) AS median, max(value) AS maximum
