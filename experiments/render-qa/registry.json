@@ -1,0 +1,78 @@
+{
+  "Version": 1,
+  "Root": "gaia",
+  "Policy": {
+    "Active": 2,
+    "GPU": 1,
+    "Variants": 2,
+    "Turns": 20,
+    "Tokens": 30000,
+    "Seconds": 600
+  },
+  "Missions": [
+    {
+      "ID": "deimos-seam",
+      "Kind": "defect",
+      "Domain": "moon-ground",
+      "Owner": "claude-moons",
+      "Worktree": "qa-deimos",
+      "Priority": 1,
+      "Scope": [
+        "src/PlanetaryExpeditions/MoonDestination"
+      ],
+      "Symptom": "A straight brightness seam crosses the low-Sun foreground of Deimos.",
+      "Hypothesis": "The measured facet-normal transition may dominate the seam; do not smooth geometry to hide it.",
+      "Criteria": [
+        "Compare the seeded view with and without the candidate, keeping lighting and exposure fixed.",
+        "Check signed left/right luminance contrast and a held-out Sun angle.",
+        "Require unchanged collision heights, silhouette and Phobos OFF witnesses; time GPU independently."
+      ],
+      "Evidence": {
+        "Ref": "artifacts/moon-shadow-angles-20261223/low/deimos-ground.png",
+        "SHA256": "cc05ebe13fd0702d7aaad903f8eaf30e98c17b7b47700c614facd55c72183b71"
+      },
+      "Device": "gpu"
+    },
+    {
+      "ID": "rock-texture",
+      "Kind": "defect",
+      "Domain": "rock-material",
+      "Owner": "claude-rocks",
+      "Worktree": "qa-rocks",
+      "Priority": 2,
+      "Scope": [
+        "src/PlanetaryExpeditions/shaders"
+      ],
+      "Symptom": "Large Jezero rocks lose local contrast in the visual preset.",
+      "Hypothesis": "Material fading may hide real texture rather than lacking more noise.",
+      "Criteria": [
+        "Compare masked contrast at matching distance and exposure.",
+        "Reject out-of-mask color changes; record temporal shimmer and GPU p95 before promotion."
+      ],
+      "Evidence": {
+        "Ref": "artifacts/visual-preset-visual/jezero-before.png",
+        "SHA256": "fd6c9c9c82d5137c2c5cdf96d28d540ecb4042b8dd60845b235659b3c4e99284"
+      },
+      "Device": "gpu"
+    },
+    {
+      "ID": "wind-ripples",
+      "Kind": "exploration",
+      "Domain": "aeolian-relief",
+      "Owner": "claude-regolith",
+      "Worktree": "qa-wind",
+      "Priority": 3,
+      "Scope": [
+        "experiments/wind-ripples"
+      ],
+      "Symptom": "Open question: can directional sand ripples convey scale without an obvious repeated pattern?",
+      "Hypothesis": "Low-amplitude directional relief may read better under a grazing Sun than isotropic noise.",
+      "Criteria": [
+        "First collect a site-specific reference and matching baseline.",
+        "With two Sun angles, check crest spacing, aliasing in motion and GPU cost separately."
+      ],
+      "Evidence": null,
+      "Device": "gpu"
+    }
+  ]
+}

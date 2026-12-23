@@ -9,6 +9,8 @@ builds the solution and checks the shader files that the app actually ships. It 
 `global.json`, not a GPU, terrain cache, Rider or a signed-in account. For just the shader check, run
 `dotnet run --project experiments/shader-check`.
 
+The GPU-independent [render scope comparator](../experiments/render-scope/README.md) checks hash-pinned, same-context PNG receipts separately from runtime shader compilation. The local script runs its synthetic positive and negative controls if Go 1.22+ is installed; a missing tool is explicitly `NOT_MEASURED`. Actual captures, subjective reviews and GPU timing are not interchangeable evidence.
+
 The GitHub Actions workflow calls the same script. It caches only downloaded NuGet packages, keyed by the two
 `packages.lock.json` files. It does not cache binaries, generated contracts, captures or terrain. To prove that
 a clean machine can start, the nightly job runs at 08:23 UTC without caches. You can also use `-ColdRestore` locally
@@ -62,3 +64,5 @@ unverified claim is necessary for it to work safely or correctly. Do not add a p
 
 
 See [the Jezero milestone](first-milestone.md) for the checks and their limits. These GPU checks run locally when relevant; documentation-only changes do not need a Vulkan run. No push hook is required yet.
+
+For paired visual experiments, use the repo-local [render-evidence workflow](../.claude/skills/render-evidence/SKILL.md), including explicit plan/revision, one-change-at-a-time, isolated required scopes, versioned comparators, held-out views and separate display-color observations. Aggregate evidence using [DuckDB projections](../experiments/render-evidence/README.md) if the CLI is installed; an observational axis cannot override a failed deterministic check.

@@ -38,6 +38,7 @@ internal static partial class VertexLayout
 /// What the app can show: a mesh with the view it opens on. The sun and the marker come from the scene file instead.
 /// Ground gives the height in metres at a place east and north, or nothing where there is none. Without it the view
 /// is fixed.
+/// Gravity is in m/s2; at 0 there is no hopping.
 /// Shadows are drawn within a radius of one point; beyond it the ground is fully sunlit.
 /// </summary>
 internal sealed record Stage(
@@ -49,7 +50,8 @@ internal sealed record Stage(
     float ShadowRadius,
     Func<LandingMarker, StageMesh> BuildMesh,
     Func<float, float, float?>? Ground = null,
-    float FieldOfView = MathF.PI / 4);
+    float FieldOfView = MathF.PI / 4,
+    float Gravity = 0);
 
 
 /// <summary>Coordinates and shapes the stages share.</summary>
@@ -59,7 +61,7 @@ internal static class Geometry
     public static Vector3 World(float east, float north, float up) => new(east, up, -north);
 
     /// <summary>The unit vector towards the sun: azimuth clockwise from north, elevation above the horizon.</summary>
-    private static Vector3 SunDirection(LightingSettings sun)
+    public static Vector3 SunDirection(LightingSettings sun)
     {
         var (azimuthSin, azimuthCos) = Math.SinCos(double.DegreesToRadians(sun.Azimuth));
         var (elevationSin, elevationCos) = Math.SinCos(double.DegreesToRadians(sun.Elevation));
@@ -101,9 +103,18 @@ internal static class Geometry
         }
     }
 
+    /// <summary>Set only by the opt-in real text prototype, to draw labels in place of the block letters.</summary>
+    internal static Action<List<Vertex>, string, int>? LabelWriter { get; set; }
+
     /// <summary>Block letters in window pixels, so every capture carries the label at the same size.</summary>
     public static void AddLabel(List<Vertex> mesh, string text, int row)
     {
+        if (LabelWriter is { } write)
+        {
+            write(mesh, text, row);
+            return;
+        }
+
         const float size = 4;
         const float margin = 25;
         var color = new Vector3(1f, 0.85f, 0.2f);

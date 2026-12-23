@@ -25,23 +25,62 @@ Check("compiled terrain locations, types and shadow sampler match C#", true, "re
 foreach (var module in new[] { vertex, fragment, shadow }) module.PushLayout();
 Check("compiled push layouts match C#", true, "matrix, light array, viewport and total size");
 
-byte[][] pilotBinaries =
+(string Name, byte[] Bytes)[] pilotBinaries =
 [
-    PilotShaderSources.Terrain(folder,dust:true,grain:true),
-    PilotShaderSources.Terrain(folder,dust:false,grain:false,centerTap:true,probe:true,shift:true),
-    PilotShaderSources.Terrain(folder,dust:true,grain:true,soil:true),
-    PilotShaderSources.Terrain(folder,dust:false,grain:false,soil:true,relief:true),
-    ShaderSources.Compile(PilotShaderSources.PathOf(folder,"ingenuity.vert"),ShaderKind.VertexShader),
-    PilotShaderSources.IngenuityFragment(folder,probeLayer:null,detailedEnvironment:true),
-    PilotShaderSources.IngenuityFragment(folder,probeLayer:10,detailedEnvironment:false),
-    PilotShaderSources.IngenuityFragment(folder,probeLayer:null,detailedEnvironment:true,sceneEnvironment:true),
-    ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon.vert"),ShaderKind.VertexShader),
-    ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon.frag"),ShaderKind.FragmentShader),
-    ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon-shape.vert"),ShaderKind.VertexShader),
-    ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon-shape.frag"),ShaderKind.FragmentShader),
+    ("terrain-dust-grain", PilotShaderSources.Terrain(folder,dust:true,grain:true)),
+    ("terrain-center-probe-shift", PilotShaderSources.Terrain(folder,dust:false,grain:false,centerTap:true,probe:true,shift:true)),
+    ("terrain-soil-dust-grain", PilotShaderSources.Terrain(folder,dust:true,grain:true,soil:true)),
+    ("terrain-relief", PilotShaderSources.Terrain(folder,dust:false,grain:false,soil:true,relief:true)),
+    ("terrain-atmosphere", PilotShaderSources.Terrain(folder,dust:false,grain:false,atmosphere:true)),
+    ("terrain-relief-atmosphere", PilotShaderSources.Terrain(folder,dust:false,grain:true,soil:true,relief:true,atmosphere:true)),
+    ("ingenuity-vertex", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"ingenuity.vert"),ShaderKind.VertexShader)),
+    ("ingenuity-detailed", PilotShaderSources.IngenuityFragment(folder,probeLayer:null,detailedEnvironment:true)),
+    ("ingenuity-probe10", PilotShaderSources.IngenuityFragment(folder,probeLayer:10,detailedEnvironment:false)),
+    ("ingenuity-scene", PilotShaderSources.IngenuityFragment(folder,probeLayer:null,detailedEnvironment:true,sceneEnvironment:true)),
+    ("moon-vertex", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon.vert"),ShaderKind.VertexShader)),
+    ("moon-fragment", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon.frag"),ShaderKind.FragmentShader)),
+    ("moon-shape-vertex", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon-shape.vert"),ShaderKind.VertexShader)),
+    ("moon-shape-fragment", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon-shape.frag"),ShaderKind.FragmentShader)),
+    ("solar-disc-vertex", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"solar-disc.vert"),ShaderKind.VertexShader)),
+    ("solar-disc-fragment", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"solar-disc.frag"),ShaderKind.FragmentShader)),
 ];
-Check("all optional Jezero shader variants compile without a GPU",pilotBinaries.All(x=>x.Length>20&&BitConverter.ToUInt32(x)==0x07230203),$"{pilotBinaries.Length} shader variants");
+Check("all optional Jezero shader variants compile without a GPU",pilotBinaries.All(x=>x.Bytes.Length>20&&BitConverter.ToUInt32(x.Bytes)==0x07230203),$"{pilotBinaries.Length} shader variants");
 
+
+if (Environment.GetEnvironmentVariable("PLANETARY_SHADER_DIGESTS") == "1")
+    foreach (var variant in pilotBinaries)
+        Console.WriteLine($"SHA256 {variant.Name} {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(variant.Bytes))}");
+
+var air = new SpirvInterface(PilotShaderSources.Terrain(folder,dust:false,grain:false,atmosphere:true));
+air.TerrainFragment("v");
+air.PushLayout();
+Check("the atmosphere uses the same inputs, shadow map and push constants",true,"nothing added to the contract with C#");
+
+MarsCloudCheck.Run(folder, Check);
+DustDevilCheck.Run(folder, Check);
+SolarDiscCheck.Run(folder, Check);
+
+Check("unconfigured Jezero source is valid GLSL", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"jezero-look.frag"),ShaderKind.FragmentShader).Length > 20,"no template substitution");
+var ingenuityPath = PilotShaderSources.PathOf(folder,"ingenuity.frag");
+Check("unconfigured Ingenuity source is valid GLSL", ShaderSources.Compile(ingenuityPath,ShaderKind.FragmentShader).Length > 20, "no template substitution");
+if (Environment.GetEnvironmentVariable("PLANETARY_GLSL_BASELINE") is { } baselineFile)
+{
+    var baselineSource=File.ReadAllText(baselineFile);
+    int variants=0, same=0;
+    foreach(int? layer in new int?[]{null,0,3,10,15})
+    foreach(var detailed in new[]{false,true})
+    foreach(var scene in new[]{false,true})
+    {
+        var old=ShaderSources.Compile(ingenuityPath,ShaderKind.FragmentShader,_=>baselineSource
+            .Replace("@LAYER@",layer is int id?FormattableString.Invariant($"{id}.0"):"material",StringComparison.Ordinal)
+            .Replace("@PROBE@",layer is null?"false":"true",StringComparison.Ordinal)
+            .Replace("@ENVIRONMENT@",detailed?"true":"false",StringComparison.Ordinal)
+            .Replace("@SCENE_ENVIRONMENT@",scene?"true":"false",StringComparison.Ordinal));
+        var @new=PilotShaderSources.IngenuityFragment(folder,layer,detailed,scene);
+        variants++; if(old.AsSpan().SequenceEqual(@new))same++;
+    }
+    Check("Ingenuity macro variants preserve SPIR-V bytes",same==variants,$"{same}/{variants} identical");
+}
 
 var pebbles = PebbleLayout.Build(out var closestDraw, stocky: true);
 Check("the relief pebbles are the same draw on the CPU and the GPU", pebbles.Count > 0 && closestDraw > 2e-5f, $"{pebbles.Count} pebbles, closest draw {closestDraw:E1} from going the other way");

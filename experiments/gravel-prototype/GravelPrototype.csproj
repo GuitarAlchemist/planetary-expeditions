@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\..\src\PlanetaryExpeditions\GravelPrototype.cs" Link="App\GravelPrototype.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\GravelPrototype.cs" Link="App\GravelPrototype.cs" />
   </ItemGroup>
 
 </Project>

@@ -2,7 +2,6 @@
 // See THIRD_PARTY.md for the revision and what changed.
 
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using Brutal;
@@ -67,6 +66,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     private readonly VkShaderModule fragmentModule;
     private readonly VkPipelineLayout layout;
     private readonly VkPipeline pipeline;
+    private readonly VkPipeline airlessPipeline; // the same one, unless the atmosphere is on: then for the moons
+    private readonly VkPipeline? cloudSkyPipeline; // the sky alone, with ice clouds: ground, robots and moons keep theirs
     private readonly VkPipeline? wirePipeline;
     private readonly VkCommandPool[] pools = new VkCommandPool[FramesInFlight];
     private readonly CommandBuffer[] commands = new CommandBuffer[FramesInFlight];
@@ -110,13 +111,14 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     private GpuMesh? daySky;
     private int? skySample;
     private const string DaySkyExperimentVariable = "PLANETARY_SKY_STUDY";
-    private static readonly bool DaySkyEnabled = Environment.GetEnvironmentVariable(DaySkyExperimentVariable) == "1";
+    private static readonly bool DaySkyEnabled = Environment.GetEnvironmentVariable(DaySkyExperimentVariable) == "1" || AtmosphereEnabled;
     private int frame;
 
 
 
-    public VulkanRenderer(GlfwWindow window, TerrainShaders shaders)
+    public VulkanRenderer(GlfwWindow window, TerrainShaders shaders, VkSampleCountFlags samples = SceneMultisampling.Off)
     {
+        sceneSamples = samples;
         var glfwExtensions = Glfw.GetRequiredInstanceExtensions(out var extensionCount);
         var extensions = new HashSet<string>();
         for (var i = 0; i < extensionCount; i++)
@@ -138,6 +140,14 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         surface = new VkSurfaceKHR((nint)rawSurface);
         (physical, var family) = PickGpu(instance, surface);
         Console.WriteLine($"GPU type {physical.GetProperties().DeviceType}");
+        if (MultisamplingRefusal(physical, samples) is { } refusal)
+        {
+            instance.DestroySurfaceKHR(surface, null);
+            instance.Dispose();
+            throw new MultisamplingUnsupportedException(refusal);
+        }
+
+        if (Multisampled) Console.WriteLine($"MSAA on: {(int)samples} samples in the window's pass, averaged into its image; one in the shadow map.");
 
         var features = new VkPhysicalDeviceFeatures { FillModeNonSolid = physical.GetFeatures().FillModeNonSolid };
         var priority = 1.0f;
@@ -158,7 +168,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             throw new NotSupportedException("The window offers no sRGB BGRA format");
         }
 
-        renderPass = CreateRenderPass(device);
+        renderPass = CreateRenderPass(device, samples);
         CreateSwapchain(physical.GetSurfaceCapabilitiesKHR(surface));
 
         // The shadow map: what the sun sees, as depths. Beyond its edge everything is lit.
@@ -212,7 +222,23 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             Size = ByteSize.Of<TerrainPush>(),
         };
         layout = device.CreatePipelineLayout([shadowSetLayout], [pushRange], null);
-        pipeline = Pipeline(device, layout, renderPass, vertexModule, fragmentModule);
+        airlessPipeline = Pipeline(device, layout, renderPass, vertexModule, fragmentModule);
+        pipeline = airlessPipeline;
+        if (AtmosphereEnabled)
+        {
+            var air = Shader(device, CompilePilotLook(atmosphere: true));
+            try { pipeline = Pipeline(device, layout, renderPass, vertexModule, air); }
+            finally { device.DestroyShaderModule(air, null); }
+            Console.WriteLine("ATMOSPHERE on: dust haze and glow around the sun at Jezero, none on the moons; assumed amounts, not measured.");
+            if (CloudSky is { } sky)
+            {
+                var cloudy = Shader(device, CompilePilotLook(atmosphere: true, cloudSky: sky));
+                try { cloudSkyPipeline = Pipeline(device, layout, renderPass, vertexModule, cloudy); }
+                finally { device.DestroyShaderModule(cloudy, null); }
+                Console.WriteLine($"MARS CLOUDS on ({sky}): a thin ice sheet at an assumed 45 km, seeded and still; not observed weather.");
+            }
+        }
+        else if (CloudSky is not null) Console.WriteLine("MARS CLOUDS off: they need PLANETARY_ATMOSPHERE=1.");
         wirePipeline = features.FillModeNonSolid ? Pipeline(device, layout, renderPass, vertexModule, fragmentModule, VkPolygonMode.Line) : null;
         shadowPipeline = Pipeline(device, layout, shadowPass, shadowModule, fragment: null);
 
@@ -379,6 +405,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     /// <param name="distantViewProjection">The same view with near and far planes for the distant terrain.</param>
     public bool DrawFrame(Matrix4x4 viewProjection, Matrix4x4 distantViewProjection, Matrix4x4 sunView, string? capturePath)
     {
+        if (solarDisc is not null) SolarDisc.Direction(sunView); // refuses a light without direction before anything is recorded
+
         // A new palette is only uploaded when the sampled sun elevation changes.
         // Replace it before resetting this frame's fence, once prior draws finish.
         if (DaySkyEnabled && !Wireframe)
@@ -410,6 +438,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
         var cb = commands[slot];
         cb.Begin(new VkCommandBufferBeginInfo { Flags = VkCommandBufferUsageFlags.OneTimeSubmitBit });
+        BeginStamps(cb, slot);
         var push = new TerrainPush(
             viewProjection,
             new Vector4(sunView.M11, sunView.M21, sunView.M31, sunView.M41),
@@ -436,6 +465,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }
 
         cb.EndRenderPass();
+        Stamp(cb, 1);
 
         var clears = stackalloc VkClearValue[2];
         clears[0] = new VkClearValue { Color = new VkClearColorValue { Float32 = moonDestination is not null ? new float4(.001f,.001f,.002f,1f) : new float4(0.015f, 0.018f, 0.03f, 1f) } };
@@ -448,7 +478,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             ClearValueCount = 2,
             ClearValues = clears,
         }, VkSubpassContents.Inline);
-        cb.BindPipeline(VkPipelineBindPoint.Graphics, Wireframe ? wirePipeline!.Value : pipeline);
+        cb.BindPipeline(VkPipelineBindPoint.Graphics, Wireframe ? wirePipeline!.Value : moonDestination is null ? pipeline : airlessPipeline);
         cb.BindDescriptorSets(VkPipelineBindPoint.Graphics, layout, TerrainShaderBindings.ShadowSet, [shadowSet], []);
         SetArea(cb, extent);
         if (moonDestination is null && daySky is not null && !Wireframe)
@@ -457,12 +487,15 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             var skyPush = new TerrainPush(push.ViewProjection,push.LightX,push.LightY,push.LightDepth,Vector2.One);
             cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&skyPush, sizeof(TerrainPush)));
             cb.BindVertexBuffer(0, daySky.Buffer);
+            if (cloudSkyPipeline is { } cloudy) cb.BindPipeline(VkPipelineBindPoint.Graphics, cloudy);
             cb.Draw(daySky.Count, 1, 0, 0);
+            if (cloudSkyPipeline is not null) cb.BindPipeline(VkPipelineBindPoint.Graphics, pipeline);
             cb.ClearAttachments(
                 [new VkClearAttachment { AspectMask = VkImageAspectFlags.DepthBit, ClearValue = new VkClearValue { DepthStencil = new VkClearDepthStencilValue { Depth = 1f } } }],
                 [new VkClearRect { Rect = new VkRect2D { Extent = extent }, LayerCount = 1 }]);
             cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&push, sizeof(TerrainPush)));
         }
+        DrawSolarDisc(cb);
         if (moonDestination is null) DrawMoonSky(cb,push);
         if (moonDestination is null && distant is not null)
         {
@@ -486,6 +519,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             cb.PushConstants(layout,VkShaderStageFlags.VertexBit|VkShaderStageFlags.FragmentBit,offset:0,
                 new ReadOnlySpan<byte>(&push,sizeof(TerrainPush)));
         }
+        DrawDustDevil(cb);
         if (moonDestination is null && (exploreHud ?? robotHud ?? overlay) is { } visibleOverlay)
         {
             cb.BindVertexBuffer(0, visibleOverlay.Buffer);
@@ -493,6 +527,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }
         DrawTelescopeOverlay(cb);
         cb.EndRenderPass();
+        Stamp(cb, 2);
         if (capturePath is not null)
         {
             cb.PipelineBarrier(VkPipelineStageFlags.ColorAttachmentOutputBit, VkPipelineStageFlags.TransferBit, VkDependencyFlags.None, [], [],
@@ -566,11 +601,14 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     public void Dispose()
     {
         device.WaitIdle();
+        SaveStamps();
         Destroy(mesh);
         neighbors.ForEach(Destroy);
         DestroyLocalTerrainMaterial();
         DestroyMaterialPilot();
         DestroyMoonSky();
+        DestroyDustDevil();
+        DestroySolarDisc();
         DestroyMoonDestinations();
         DestroyExploreWheel();
         DestroyRobotHud();
@@ -589,6 +627,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
         device.DestroyPipeline(shadowPipeline, null);
         device.DestroyPipeline(pipeline, null);
+        if (AtmosphereEnabled) device.DestroyPipeline(airlessPipeline, null);
+        if (cloudSkyPipeline is { } cloudy) device.DestroyPipeline(cloudy, null);
         if (wirePipeline is { } wires)
         {
             device.DestroyPipeline(wires, null);
@@ -641,7 +681,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         images = new VkImage[device.GetSwapchainImagesKHR_Count(swapchain)];
         device.GetSwapchainImagesKHR_Write(swapchain, images);
 
-        depthImage = device.CreateImage(DepthImage(extent.Width, extent.Height), null);
+        CreateSceneColor();
+        depthImage = device.CreateImage(DepthImage(extent.Width, extent.Height) with { Samples = sceneSamples }, null);
         depthMemory = device.AllocateMemory(physical, depthImage, VkMemoryPropertyFlags.DeviceLocalBit, null);
         device.BindImageMemory(depthImage, depthMemory, ByteSize.Zero);
         depthView = device.CreateImageView(View(depthImage, DepthFormat, VkImageAspectFlags.DepthBit), null);
@@ -649,16 +690,17 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         views = new VkImageView[images.Length];
         framebuffers = new VkFramebuffer[images.Length];
         renderDone = new VkSemaphore[images.Length];
-        var pair = stackalloc VkImageView[] { default, depthView };
+        var attached = stackalloc VkImageView[] { default, depthView, default }; // in the order of the pass's attachments
         for (var i = 0; i < images.Length; i++)
         {
             views[i] = device.CreateImageView(View(images[i], ColorFormat, VkImageAspectFlags.ColorBit), null);
-            pair[0] = views[i];
+            attached[0] = Multisampled ? sceneColorView : views[i];
+            attached[2] = views[i]; // read only when multisampled
             framebuffers[i] = device.CreateFramebuffer(new VkFramebufferCreateInfo
             {
                 RenderPass = renderPass,
-                AttachmentCount = 2,
-                Attachments = pair,
+                AttachmentCount = Multisampled ? 3 : 2,
+                Attachments = attached,
                 Width = extent.Width,
                 Height = extent.Height,
                 Layers = 1,
@@ -688,6 +730,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         device.DestroyImageView(depthView, null);
         device.DestroyImage(depthImage, null);
         device.FreeMemory(depthMemory, null);
+        DestroySceneColor();
         device.DestroySwapchainKHR(swapchain, null);
     }
 
@@ -797,34 +840,11 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }, null);
     }
 
-    /// <summary>One subpass: colour to present, depth cleared and discarded.</summary>
-    private static VkRenderPass CreateRenderPass(Device device)
+    /// <summary>One subpass: colour to present, depth cleared and discarded. Several samples end averaged in the window's image.</summary>
+    private static VkRenderPass CreateRenderPass(Device device, VkSampleCountFlags samples)
     {
-        Span<VkAttachmentDescription> attachments =
-        [
-            new()
-            {
-                Format = ColorFormat,
-                Samples = VkSampleCountFlags._1Bit,
-                LoadOp = VkAttachmentLoadOp.Clear,
-                StoreOp = VkAttachmentStoreOp.Store,
-                StencilLoadOp = VkAttachmentLoadOp.DontCare,
-                StencilStoreOp = VkAttachmentStoreOp.DontCare,
-                InitialLayout = VkImageLayout.Undefined,
-                FinalLayout = VkImageLayout.PresentSrcKHR,
-            },
-            new()
-            {
-                Format = DepthFormat,
-                Samples = VkSampleCountFlags._1Bit,
-                LoadOp = VkAttachmentLoadOp.Clear,
-                StoreOp = VkAttachmentStoreOp.DontCare,
-                StencilLoadOp = VkAttachmentLoadOp.DontCare,
-                StencilStoreOp = VkAttachmentStoreOp.DontCare,
-                InitialLayout = VkImageLayout.Undefined,
-                FinalLayout = VkImageLayout.DepthStencilAttachmentOptimal,
-            },
-        ];
+        var attachments = SceneMultisampling.Attachments(ColorFormat, DepthFormat, samples);
+        var resolveRef = new VkAttachmentReference { Attachment = 2, Layout = VkImageLayout.ColorAttachmentOptimal };
         var colorRef = new VkAttachmentReference { Attachment = 0, Layout = VkImageLayout.ColorAttachmentOptimal };
         var depthRef = new VkAttachmentReference { Attachment = 1, Layout = VkImageLayout.DepthStencilAttachmentOptimal };
         var subpass = new VkSubpassDescription
@@ -832,25 +852,22 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             PipelineBindPoint = VkPipelineBindPoint.Graphics,
             ColorAttachmentCount = 1,
             ColorAttachments = &colorRef,
+            ResolveAttachments = samples == SceneMultisampling.Off ? null : &resolveRef,
             DepthStencilAttachment = &depthRef,
         };
-        var dependency = new VkSubpassDependency
+        var dependency = SceneMultisampling.Dependency(samples);
+        fixed (VkAttachmentDescription* described = attachments)
         {
-            SrcSubpass = VK.SUBPASS_EXTERNAL,
-            DstSubpass = 0,
-            SrcStageMask = VkPipelineStageFlags.ColorAttachmentOutputBit | VkPipelineStageFlags.LateFragmentTestsBit,
-            DstStageMask = VkPipelineStageFlags.ColorAttachmentOutputBit | VkPipelineStageFlags.EarlyFragmentTestsBit,
-            DstAccessMask = VkAccessFlags.ColorAttachmentWriteBit | VkAccessFlags.DepthStencilAttachmentWriteBit,
-        };
-        return device.CreateRenderPass(new VkRenderPassCreateInfo
-        {
-            AttachmentCount = attachments.Length,
-            Attachments = (VkAttachmentDescription*)Unsafe.AsPointer(ref attachments[0]),
-            SubpassCount = 1,
-            Subpasses = &subpass,
-            DependencyCount = 1,
-            Dependencies = &dependency,
-        }, null);
+            return device.CreateRenderPass(new VkRenderPassCreateInfo
+            {
+                AttachmentCount = attachments.Length,
+                Attachments = described,
+                SubpassCount = 1,
+                Subpasses = &subpass,
+                DependencyCount = 1,
+                Dependencies = &dependency,
+            }, null);
+        }
     }
 
     /// <summary>A colour image's layout change.</summary>
@@ -882,8 +899,11 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }
     }
 
-    /// <summary>A pipeline for the mesh. Without a fragment shader it writes biased depths only, for the shadow map.</summary>
-    private static VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill, bool addLight=false)
+    /// <summary>
+    /// A mesh pipeline uses its pass's sample count. Without a fragment shader it writes biased shadow depths at 1x.
+    /// addLight adds light; veil also dims what is behind by its alpha. Neither writes depth.
+    /// </summary>
+    private VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill, bool addLight=false, bool veil=false)
     {
         var entry = "main"u8;
         fixed (byte* entryName = entry)
@@ -920,12 +940,13 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
                 DepthBiasConstantFactor = 2f,
                 DepthBiasSlopeFactor = 2.5f,
             };
-            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags._1Bit };
-            var depth = new VkPipelineDepthStencilStateCreateInfo { DepthTestEnable = true, DepthWriteEnable = !addLight, DepthCompareOp = VkCompareOp.Less };
+            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = SceneMultisampling.PipelineSamples(fragment is not null, sceneSamples) };
+            var depth = new VkPipelineDepthStencilStateCreateInfo { DepthTestEnable = true, DepthWriteEnable = !(addLight || veil), DepthCompareOp = VkCompareOp.Less };
             var blendAttachment = new VkPipelineColorBlendAttachmentState
             {
                 ColorWriteMask = VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
-                BlendEnable=addLight, SrcColorBlendFactor=VkBlendFactor.One, DstColorBlendFactor=VkBlendFactor.One,
+                BlendEnable=addLight || veil, SrcColorBlendFactor=VkBlendFactor.One,
+                DstColorBlendFactor=veil ? VkBlendFactor.OneMinusSrcAlpha : VkBlendFactor.One,
                 ColorBlendOp=VkBlendOp.Add, SrcAlphaBlendFactor=VkBlendFactor.Zero, DstAlphaBlendFactor=VkBlendFactor.One,
                 AlphaBlendOp=VkBlendOp.Add,
             };

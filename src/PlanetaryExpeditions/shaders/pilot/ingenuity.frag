@@ -1,4 +1,18 @@
 #version 450
+// Valid defaults for standalone editors and GLSL tools. The game supplies overrides.
+#ifndef INGENUITY_LAYER
+#define INGENUITY_LAYER material
+#endif
+#ifndef INGENUITY_PROBE
+#define INGENUITY_PROBE false
+#endif
+#ifndef INGENUITY_ENVIRONMENT
+#define INGENUITY_ENVIRONMENT false
+#endif
+#ifndef INGENUITY_SCENE_ENVIRONMENT
+#define INGENUITY_SCENE_ENVIRONMENT false
+#endif
+
 #include "../terrain-contract.glsl"
 layout(set=SHADOW_MAP_SET,binding=SHADOW_MAP_BINDING) uniform sampler2DShadow shadowMap;
 layout(set=1,binding=0) uniform sampler2DArray baseColorMap;
@@ -15,6 +29,8 @@ layout(location=0) out vec4 outColor;
 
 const float Pi = 3.14159265;
 
+// Sample the terrain shadow map in the robot's world coordinates.
+// Return direct Sun visibility; the material and surface angle are applied later.
 float sunlight()
 {
     vec4 point = vec4(worldPosition, 1);
@@ -28,6 +44,7 @@ float sunlight()
     return lit / 9.0;
 }
 
+// Convert the sampled tangent-space normal to world space without changing the mesh.
 vec3 detailNormal(vec3 n, vec3 sampled)
 {
     // Rebuild a tangent basis from the UV derivatives. Degenerate UVs use the mesh normal.
@@ -44,11 +61,13 @@ vec3 detailNormal(vec3 n, vec3 sampled)
     return normalize(t*sampled.x + b*sampled.y + n*sampled.z);
 }
 
+// Approximate Fresnel: f0 is reflectance at normal incidence; grazing reflections strengthen.
 vec3 schlick(vec3 f0, float cosine)
 {
     return f0 + (1.0-f0)*pow(1.0-cosine,5.0);
 }
 
+// Look up indirect reflection by world direction and interpolate the baked roughness levels.
 vec3 reflectedEnvironment(vec3 r, float rough)
 {
     // The six layers are prefiltered with increasing GGX roughness, not normal texture mips.
@@ -63,12 +82,13 @@ vec3 reflectedEnvironment(vec3 r, float rough)
 }
 
 
+// Read the chosen material layer and keep direct Sun and environment lighting separate.
 void main()
 {
-    vec3 lookup = vec3(uv, @LAYER@);
+    vec3 lookup = vec3(uv, INGENUITY_LAYER);
     vec3 albedo = texture(baseColorMap, lookup).rgb; // Hardware sRGB -> linear
     vec2 roughMetal = texture(roughMetalMap, lookup).gb; // Linear data, never sRGB
-    if (@PROBE@)
+    if (INGENUITY_PROBE)
     {
         outColor = vec4(albedo.r, roughMetal.x, roughMetal.y, 1);
         return;
@@ -101,9 +121,9 @@ void main()
     float skySide = smoothstep(-.4,.6,reflect(-v,n).y);
     vec3 fill = mix(vec3(.10,.070,.052),vec3(.29,.24,.20),skySide);
     fill = mix(fill,vec3(.16,.13,.105),rough*.7);
-    if (@ENVIRONMENT@) fill = reflectedEnvironment(reflect(-v,n),rough);
+    if (INGENUITY_ENVIRONMENT) fill = reflectedEnvironment(reflect(-v,n),rough);
     vec3 diffuseSky = albedo*(1.0-metal)*(.07+.08*max(n.y,0.0));
-    if (@SCENE_ENVIRONMENT@)
+    if (INGENUITY_SCENE_ENVIRONMENT)
     {
         // At dusk both the sky and the soil reflected by the metal darken.
         // The broad sunward tint is dust-colored sky, not a second sun highlight.

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+  <!-- The app's pinned Vulkan bindings, for their structures only: no device is opened here. -->
+  <ItemGroup>
+    <PackageReference Include="Ahwoo.Brutal.Vulkan" Version="[2026.10.2]" />
+  </ItemGroup>
+
+  <!-- The app's own rules and capture writer, which need no window. -->
+  <ItemGroup>
+    <Compile Include="../../src/PlanetaryExpeditions/Rendering/SceneMultisampling.cs" Link="App/SceneMultisampling.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Png.cs" Link="App/Png.cs" />
+  </ItemGroup>
+
+</Project>

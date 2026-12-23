@@ -1,0 +1,12 @@
+{
+  "Schema": "planetary.ray-oracle.v1",
+  "Scope": "synthetic bounded CPU samples; not a GPU check or a formal proof",
+  "Scenes": 225,
+  "Rays": 140625,
+  "Shadowed": 4363,
+  "Clear": 136262,
+  "Mismatches": 0,
+  "ShiftedOriginMismatches": 2126,
+  "IgnoredOcclusionMismatches": 4363,
+  "WrongSunSignMismatches": 7774
+}

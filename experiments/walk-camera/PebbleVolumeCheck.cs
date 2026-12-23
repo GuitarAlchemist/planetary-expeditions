@@ -4,11 +4,14 @@ using PlanetaryExpeditions;
 /// <summary>PROTOTYPE (MARS-VOLUME-01): what raising some pebbles into blocks changes, and what it must leave alone.</summary>
 internal static class PebbleVolumeCheck
 {
-    public static void Run(Action<string, bool, string> check)
+    private const float SlopeEast = .15f, SlopeNorth = -.10f;
+
+    public static void Run(Action<string, bool, string> check, RockGeometryObservations? observations = null)
     {
         // Steeper than the landing site, so that a stone that does not reach the ground would show.
-        static float Ground(float east, float north) => (0.15f * east) - (0.10f * north);
+        static float Ground(float east, float north) => SlopeEast * east + SlopeNorth * north;
         var pebbles = PebbleLayout.Build(out _, stocky: true);
+        var context = FormattableString.Invariant($"volume-v1/slope-{SlopeEast}-{SlopeNorth}/layout:{RockGeometryObservations.LayoutKey(pebbles)}");
         var (flat, raised) = (Build(false), Build(true));
         var blocks = pebbles.Count(p => p.Raise > 1);
         var plates = pebbles.Count(p => PebbleShapes.FamilyOf(p) == PebbleShapes.Family.Plate);
@@ -21,6 +24,9 @@ internal static class PebbleVolumeCheck
         var shallowest = raised.Min(s => Enumerable.Range(0, s.Length / 15).Min(side => Above(s[15 * side]) * -1));
         check("every stone reaches into the ground on all sides", shallowest > 0.004f, $"shallowest foot {1000 * shallowest:F1} mm under the ground");
 
+        observations?.Add(context, "raised_stone_fraction", "fraction", "without blocks", 0);
+        observations?.Add(context, "raised_stone_fraction", "fraction", "with blocks", (double)blocks / pebbles.Count);
+        observations?.Add(context, "plate_fraction", "fraction", "with blocks", (double)plates / pebbles.Count);
         Table("without blocks", flat);
         Table("with blocks", raised);
 
@@ -46,14 +52,23 @@ internal static class PebbleVolumeCheck
 
         void Table(string name, List<Vertex[]> stones)
         {
-            var rows = stones.Select((s, i) => (Family: PebbleShapes.FamilyOf(pebbles[i]), Block: name == "with blocks" && pebbles[i].Raise > 1, Ratio: s.Max(Above) / Width(s, pebbles[i]))).ToArray();
+            var rows = stones.Select((s, i) => (Seed: pebbles[i].Seed, Family: PebbleShapes.FamilyOf(pebbles[i]), Block: name == "with blocks" && pebbles[i].Raise > 1, Ratio: s.Max(Above) / Width(s, pebbles[i]))).ToArray();
             foreach (var family in Enum.GetValues<PebbleShapes.Family>()) Row(family.ToString(), rows.Where(r => r.Family == family));
             Row("(blocks only)", rows.Where(r => r.Block));
             Row("all", rows);
 
-            void Row(string label, IEnumerable<(PebbleShapes.Family, bool, float Ratio)> some)
+            void Row(string label, IEnumerable<(int Seed, PebbleShapes.Family, bool, float Ratio)> some)
             {
                 var r = some.Select(x => x.Ratio).Order().ToArray();
+                if (r.Length > 0 && observations is not null)
+                {
+                    var groupContext = context + "/group:" + label + "/cohort:" + RockGeometryObservations.CohortKey(some.Select(x => x.Seed));
+                    observations.Add(groupContext, "height_width_p10", "ratio", name, At(r, .1f));
+                    observations.Add(groupContext, "height_width_p50", "ratio", name, At(r, .5f));
+                    observations.Add(groupContext, "height_width_p90", "ratio", name, At(r, .9f));
+                    observations.Add(groupContext, "height_width_max", "ratio", name, r[^1]);
+                    observations.Add(groupContext, "stones", "count", name, r.Length);
+                }
                 if (r.Length > 0) Console.WriteLine($"HEIGHT/WIDTH {name,-14} {label,-13} n {r.Length,3}  p10 {At(r, .1f):F2}  p50 {At(r, .5f):F2}  p90 {At(r, .9f):F2}  max {r[^1]:F2}");
             }
         }

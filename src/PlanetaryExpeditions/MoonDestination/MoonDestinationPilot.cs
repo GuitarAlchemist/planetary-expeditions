@@ -1,17 +1,21 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using PlanetaryExpeditions.SceneReload;
 
 namespace PlanetaryExpeditions;
 
-/// <summary>Optional fixed illustrative viewpoints; not surveyed landing sites or ephemerides.</summary>
+/// <summary>
+/// Optional illustrative places on the moons, on their measured shape; not surveyed landing sites. Mars is shown where it
+/// can be seen, at its real apparent size but not in its real direction.
+/// </summary>
 internal static class MoonDestinationPilot
 {
     internal enum Destination { Phobos, Deimos }
 
     private const float MarsRadiusKm = 3389.5f;
-    private const float DisplayDistance = 2000f;
-    private static readonly Vector3 Eye = new(0, 1.7f, 0);
+    private const float DisplayDistance = 40_000f; // behind the whole moon
+    private static readonly Vector3 Eye = new(0, WalkCamera.EyeHeight, 0);
 
     internal static double AngularDiameterDegrees(Destination moon)
     {
@@ -21,35 +25,49 @@ internal static class MoonDestinationPilot
         return 2 * Math.Asin(MarsRadiusKm / rangeKm) * 180 / Math.PI;
     }
 
+    /// <summary>Mean surface gravity in m/s2: GM / mean radius squared, as if the moon were a sphere.</summary>
+    internal static float Gravity(Destination moon) => moon == Destination.Phobos ? 0.005773f : 0.002503f;
+
+    /// <summary>High from the south-east, or with PLANETARY_MOON_LOW_SUN=1 grazing from the east, to judge relief by its shadows.</summary>
+    internal static readonly LightingSettings Sun =
+        Environment.GetEnvironmentVariable("PLANETARY_MOON_LOW_SUN") == "1" ? new(100, 12) : new(138, 38);
+
+    internal static MoonGround Ground(Destination moon, string shapes, MoonRegolith? regolith = null) =>
+        new(MoonShape.Load(shapes, moon == Destination.Phobos ? 401 : 402), Seed(moon), regolith,
+            smoothMeasuredNormals: MoonGround.SelectSmoothNormals(moon == Destination.Deimos, Environment.GetEnvironmentVariable(MoonGround.SmoothNormalsVariable)));
+
+    private static uint Seed(Destination moon) => moon == Destination.Phobos ? 401u : 402u;
+
+    /// <summary>The made-up craters and blocks, only when asked for with PLANETARY_MOON_REGOLITH=1.</summary>
+    private static MoonRegolith? Regolith(Destination moon) => Environment.GetEnvironmentVariable("PLANETARY_MOON_REGOLITH") == "1"
+        ? new(moon == Destination.Phobos ? RegolithStyle.Phobos : RegolithStyle.Deimos, Seed(moon)) : null;
+
+    /// <summary>Fails if the measured shape is missing or not the expected one: there is no made-up ground to fall back to.</summary>
     internal static Stage Create(Destination moon)
     {
+        var shapes = Environment.GetEnvironmentVariable("PLANETARY_MOON_SHAPES");
+        if (string.IsNullOrWhiteSpace(shapes)) throw new InvalidDataException("set PLANETARY_MOON_SHAPES to the measured moon shapes");
+        var regolith = Regolith(moon);
+        var ground = Ground(moon, shapes, regolith);
+        var eye = Eye with { Y = (ground.Height(0, 0) ?? throw new InvalidDataException("no ground at the chosen place")) + WalkCamera.EyeHeight };
         var (sin, cos) = MathF.SinCos(22 * MathF.PI / 180);
         var direction = new Vector3(0, sin, -cos);
+        var (rise, level) = MathF.SinCos(12 * MathF.PI / 180); // looks lower than Mars, to open on the ground too
         var image=MarsGlobeTexture.FromEnvironment();
         return new Stage($"Planetary Expeditions - {moon} viewpoint (illustrative)",
-            Eye, Eye + direction, 3200, Vector3.Zero, 65, _ => Build(moon, direction,image),
-            Ground: null, FieldOfView: MathF.PI / 3);
+            eye, eye + new Vector3(0, rise, -level), 60_000, Vector3.Zero, 150, _ => Build(moon, direction,image,ground,regolith),
+            Ground: ground.Height, FieldOfView: MathF.PI / 3, Gravity: Gravity(moon));
     }
 
-    private static Vertex[] Build(Destination moon, Vector3 direction,MarsGlobeTexture? image)
+    private static Vertex[] Build(Destination moon, Vector3 direction,MarsGlobeTexture? image,MoonGround ground,MoonRegolith? regolith)
     {
         var mesh = new List<Vertex>();
-        float Height(float x, float z) => .32f * (MathF.Cos(x * .23f) * MathF.Cos(z * .28f) - 1)
-            + .16f * MathF.Sin(x * .97f + z * .83f) - .009f * MathF.Abs(z);
-        Vector3 Point(float x, float z) => new(x, Height(x,z), z);
-        for (int z = -80; z < 12; z++)
-        for (int x = -65; x < 65; x++)
+        ground.AddTo(mesh);
+        if (regolith is not null)
         {
-            var a = Point(x,z); var b = Point(x+1,z);
-            var c = Point(x,z+1); var d = Point(x+1,z+1);
-            float shade = .7f + .23f * MathF.Sin(x * 12.87f + z * 4.31f);
-            var color = new Vector3(.23f,.20f,.19f) * shade;
-            void Add(Vector3 p, Vector3 q, Vector3 r)
-            {
-                var n = Vector3.Normalize(Vector3.Cross(q-p,r-p));
-                mesh.Add(new(p,n,color)); mesh.Add(new(q,n,color)); mesh.Add(new(r,n,color));
-            }
-            Add(a,c,b); Add(b,c,d);
+            var before = mesh.Count;
+            var blocks = regolith.AddBlocks(mesh, ground.Height);
+            Console.WriteLine($"MOON REGOLITH {moon}: {regolith.Craters.Count} made-up craters in the ground, {blocks.Count} made-up blocks; {before / 3} + {(mesh.Count - before) / 3} triangles");
         }
         var center = Eye + DisplayDistance * direction;
         var radius = DisplayDistance * MathF.Sin((float)(AngularDiameterDegrees(moon) * Math.PI / 360));

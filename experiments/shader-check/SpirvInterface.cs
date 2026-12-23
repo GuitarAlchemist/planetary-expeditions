@@ -15,7 +15,7 @@ internal sealed class SpirvInterface(byte[] binary)
 
     private enum Decoration : uint
     {
-        ColMajor = 5, ArrayStride = 6, MatrixStride = 7, Location = 30,
+        ColMajor = 5, ArrayStride = 6, MatrixStride = 7, Flat = 14, Location = 30,
         Binding = 33, DescriptorSet = 34, Offset = 35,
     }
 
@@ -34,17 +34,37 @@ internal sealed class SpirvInterface(byte[] binary)
         VectorPort("outColor", Storage.Output, VertexLayout.ColorLocation, 3);
     }
 
-    public void TerrainFragment()
+    public void TerrainFragment(string prefix = "in")
     {
-        VectorPort("inPos", Storage.Input, VertexLayout.PositionLocation, 3);
-        VectorPort("inNormal", Storage.Input, VertexLayout.NormalLocation, 3);
-        VectorPort("inColor", Storage.Input, VertexLayout.ColorLocation, 3);
+        VectorPort(prefix + "Pos", Storage.Input, VertexLayout.PositionLocation, 3);
+        VectorPort(prefix + "Normal", Storage.Input, VertexLayout.NormalLocation, 3);
+        VectorPort(prefix + "Color", Storage.Input, VertexLayout.ColorLocation, 3);
         var (sampler, type) = Variable("shadowMap", Storage.UniformConstant);
         Need(DecorationValue(sampler, Decoration.DescriptorSet) == TerrainShaderBindings.ShadowSet
             && DecorationValue(sampler, Decoration.Binding) == TerrainShaderBindings.ShadowBinding, "shadowMap set/binding");
         var image = Type(Op.TypeImage, Type(Op.TypeSampledImage, type)[1]);
         Need(Float32(image[1]) && image[2] == Image2D && image[3] == 1 && image[4] == 0
             && image[5] == 0 && image[6] == 1, "shadowMap must be a combined 2D depth sampler");
+    }
+
+    // The dust devil's card: the terrain's vertex buffer layout with other meanings, then its own two connections.
+    public void DustDevilVertex()
+    {
+        VectorPort("inFoot", Storage.Input, VertexLayout.PositionLocation, 3);
+        VectorPort("inCorner", Storage.Input, VertexLayout.NormalLocation, 3);
+        VectorPort("inWhen", Storage.Input, VertexLayout.ColorLocation, 3);
+        VectorPort("outCard", Storage.Output, 0, 3);
+        VectorPort("outMoment", Storage.Output, 1, 4);
+    }
+
+    public void DustDevilFragment()
+    {
+        VectorPort("inCard", Storage.Input, 0, 3);
+        VectorPort("inMoment", Storage.Input, 1, 4);
+        VectorPort("outVeil", Storage.Output, 0, 4);
+        var moment = Variable("inMoment", Storage.Input).Id;
+        Need(ops.Any(x => x.Code == Op.Decorate && x.Args[0] == moment && x.Args[1] == (uint)Decoration.Flat), "inMoment must be flat");
+        Need(ops.All(x => x.Code != Op.Variable || x.Args[2] != (uint)Storage.UniformConstant), "the dust devil reads no texture or shadow map");
     }
 
     public void PushLayout()

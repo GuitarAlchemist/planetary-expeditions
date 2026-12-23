@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+  <!-- The app's pinned FreeType, already in its lock file. -->
+  <ItemGroup>
+    <PackageReference Include="Ahwoo.Brutal.FreeType" Version="[2026.10.1]" />
+  </ItemGroup>
+
+  <!-- The app's own text and overlay code, which need no window. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\PlanetaryExpeditions\Text\FreeTypeFont.cs" Link="App\FreeTypeFont.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Text\RealText.cs" Link="App\RealText.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\ExploreOverlay.cs" Link="App\ExploreOverlay.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\ExploreWheel.cs" Link="App\ExploreWheel.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Geometry.cs" Link="App\Geometry.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\StageMesh.cs" Link="App\StageMesh.cs" />
+    <Compile Include="..\scene-reload\SceneReload.cs" Link="App\SceneReload.cs" />
+    <Compile Include="..\scene-reload\ReloadOutcome.cs" Link="App\ReloadOutcome.cs" />
+  </ItemGroup>
+
+</Project>

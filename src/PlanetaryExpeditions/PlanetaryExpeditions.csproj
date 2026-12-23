@@ -11,7 +11,9 @@
 
   <!-- Window, Vulkan bindings and runtime GLSL compiler. See THIRD_PARTY.md for their terms. -->
   <ItemGroup>
+    <PackageReference Include="YamlDotNet" Version="[16.3.0]" />
     <PackageReference Include="Ahwoo.Brutal.Core" Version="[2026.10.1]" />
+    <PackageReference Include="Ahwoo.Brutal.FreeType" Version="[2026.10.1]" />
     <PackageReference Include="Ahwoo.Brutal.Glfw" Version="[2026.10.4]" />
     <PackageReference Include="Ahwoo.Brutal.Vulkan" Version="[2026.10.2]" />
     <PackageReference Include="Ahwoo.Brutal.Vulkan.Abstractions" Version="[2026.10.2]" />
@@ -25,6 +27,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="../../experiments/demo-dsl/jezero.yaml" Link="demos/jezero.yaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="shaders\*.vert;shaders\*.frag;shaders\*.glsl;shaders\pilot\*.vert;shaders\pilot\*.frag;shaders\pilot\*.glsl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\scenes\synthetic\*.json" LinkBase="scenes" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\NOTICE.txt;..\..\THIRD_PARTY.md" CopyToOutputDirectory="PreserveNewest" />

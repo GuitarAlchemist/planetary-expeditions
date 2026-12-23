@@ -3,3 +3,7 @@
 /bin/
 /obj/
 *.user
+/experiments/gravel-prototype/bin/
+/experiments/gravel-prototype/obj/
+/experiments/real-text-check/bin/
+/experiments/real-text-check/obj/

@@ -10,21 +10,28 @@
 
   <!-- The app's own camera and terrain code, which need no window. -->
   <ItemGroup>
-    <Compile Include="..\..\src\PlanetaryExpeditions\WalkCamera.cs" Link="App\WalkCamera.cs" />
-    <Compile Include="..\..\src\PlanetaryExpeditions\PendingLoad.cs" Link="App\PendingLoad.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\WalkCamera.cs" Link="App\WalkCamera.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonShape.cs" Link="App\MoonShape.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonGround.cs" Link="App\MoonGround.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonGround.Fine.cs" Link="App\MoonGround.Fine.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonGround.Shading.cs" Link="App\MoonGround.Shading.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonRegolith.cs" Link="App\MoonRegolith.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonBlocks.cs" Link="App\MoonBlocks.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\PendingLoad.cs" Link="App\PendingLoad.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Geometry.cs" Link="App\Geometry.cs" />
-    <Compile Include="..\..\src\PlanetaryExpeditions\TerrainTile.cs" Link="App\TerrainTile.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\TerrainTile.cs" Link="App\TerrainTile.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Atmosphere\DustDevil.cs" Link="App\DustDevil.cs" />
     <Compile Include="..\scene-reload\SceneReload.cs" Link="App\SceneReload.cs" />
     <Compile Include="..\scene-reload\ReloadOutcome.cs" Link="App\ReloadOutcome.cs" />
-    <Compile Include="..\..\src\PlanetaryExpeditions\ForegroundRocks.cs" Link="App\ForegroundRocks.cs" />
-    <Compile Include="..\..\src\PlanetaryExpeditions\PebbleShapes.cs" Link="App\PebbleShapes.cs" />
-    <Compile Include="..\..\src\PlanetaryExpeditions\StageMesh.cs" Link="App\StageMesh.cs" />
-    <Compile Include="..\..\src\PlanetaryExpeditions\PebbleLod.cs" Link="App\PebbleLod.cs" />
-    <Compile Include="..\..\src\PlanetaryExpeditions\PebbleLayout.cs" Link="App\PebbleLayout.cs" />
-    <Compile Include="..\..\src\PlanetaryExpeditions\ClusteredRocks.cs" Link="App\ClusteredRocks.cs" />
-    <Compile Include="..\..\src\PlanetaryExpeditions\FractalSlabOutline.cs" Link="App\FractalSlabOutline.cs" />
-    <Compile Include="..\..\src\PlanetaryExpeditions\HierarchicalGravel.cs" Link="App\HierarchicalGravel.cs" />
-    <Compile Include="..\..\src\PlanetaryExpeditions\RockRayExport.cs" Link="App\RockRayExport.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\ForegroundRocks.cs" Link="App\ForegroundRocks.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\PebbleShapes.cs" Link="App\PebbleShapes.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\StageMesh.cs" Link="App\StageMesh.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\PebbleLod.cs" Link="App\PebbleLod.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\PebbleLayout.cs" Link="App\PebbleLayout.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\ClusteredRocks.cs" Link="App\ClusteredRocks.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\FractalSlabOutline.cs" Link="App\FractalSlabOutline.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\HierarchicalGravel.cs" Link="App\HierarchicalGravel.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Diagnostics\RockRayExport.cs" Link="App\RockRayExport.cs" />
   </ItemGroup>
 
 </Project>

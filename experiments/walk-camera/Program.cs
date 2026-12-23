@@ -1,7 +1,9 @@
 // Deterministic checks of the walking camera, without a window.
 // Usage: dotnet run --project experiments/walk-camera [-- data/cache/jezero-landing.json [data/cache/jezero-landing-south.json]]
+//        dotnet run --project experiments/walk-camera -- --moons <measured shapes folder> <native patch folder> [tiles]
 // With a terrain tile, it also walks to that tile's four edges. With its southern neighbor too, it walks across the
 // join and back, and tries neighbors that must be refused.
+// With --moons, it compares the moons' ground with a projection of the same shapes made apart from the app.
 
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -9,6 +11,24 @@ using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using System.Text.Json;
 using PlanetaryExpeditions;
+
+// Fast CPU witness: synthetic ridge, and optionally the actual Deimos shape cache. Never opens a window.
+if (args is ["--deimos-normals"] or ["--deimos-normals", _])
+{
+    DeimosNormalsCheck.Run(Check, args.Length == 2 ? args[1] : null);
+    return;
+}
+
+// Export only on explicit request; ordinary CI is unchanged. A receipt is written after rock checks complete.
+string? observationPath = null;
+RockGeometryObservations? observations = null;
+if (args is ["--rock-observations", var path, ..])
+{
+    observationPath = Path.GetFullPath(path);
+    if (File.Exists(observationPath)) throw new IOException("Refusing to overwrite rock observations.");
+    observations = new RockGeometryObservations();
+    args = args[2..];
+}
 
 const float Frame = 1 / 60f;
 const float Tolerance = 0.01f;
@@ -79,10 +99,21 @@ Check("a stage without ground stays fixed", still.Eye == view.Eye && still.Targe
 CheckNeighborLifetime();
 CheckEmptyNeighbor();
 CheckFractalSeeds();
-PebbleShapeCheck.Run(Check);
-PebbleVolumeCheck.Run(Check);
+RockGeometryObservations.CheckContract(Check);
+PebbleShapeCheck.Run(Check, observations);
+PebbleVolumeCheck.Run(Check, observations);
+if (observationPath is not null) observations!.Save(observationPath);
 PebbleLodCheck.Run(Check);
 CheckSol4Foreground();
+DustDevilGroundCheck.Run(Check);
+MoonGroundCheck.Run(Check);
+DeimosNormalsCheck.Run(Check);
+MoonRegolithCheck.Run(Check);
+if (args is ["--moons", var shapes, var native, ..])
+{
+    MoonGroundCheck.RunMeasured(shapes, native, Check);
+    MoonRegolithCheck.RunMeasured(shapes, Check);    args = args[3..];
+}
 
 static void CheckSol4Foreground()
 {
@@ -132,6 +163,7 @@ static void CheckFractalSeeds()
 if (args.Length > 0)
 {
     var stage = TerrainTile.Load(args[0]).GroundLevelStage();
+    DustDevilGroundCheck.RunMeasured(stage.Ground!, Check);
     foreach (var (name, turn) in new[] { ("ahead", 0f), ("right", MathF.PI / 2), ("behind", MathF.PI), ("left", -MathF.PI / 2) })
     {
         var camera = new WalkCamera(stage);

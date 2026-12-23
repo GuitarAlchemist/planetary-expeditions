@@ -23,3 +23,7 @@ Before distributing a build to end users, that licence requires:
 - [NOTICE.txt](NOTICE.txt) alongside the app (the build already copies it).
 
 The logo and the credits are **not implemented**, so builds are for local use only for now. The packages' native notices must also be collected for a release.
+
+The opt-in real text prototype calls the native FreeType 2.14.3 in `Ahwoo.BRUTAL.FreeType` 2026.10.1 ([FreeType License](https://freetype.org/license.html), copyright The FreeType Project), which also brings libpng and zlib. The build copies those libraries even when the prototype is off. The notices are copied from the packages into [FreeType third-party notices](LICENSES/BRUTAL-FREETYPE-THIRD-PARTY-NOTICES.txt), [FTL](LICENSES/FTL.txt), and [zlib third-party notices](LICENSES/BRUTAL-ZLIB-THIRD-PARTY-NOTICES.txt); the complete application still has the release restrictions above. No font is included: the prototype reads Segoe UI from the user's own Windows, and that file must not be copied or redistributed.
+
+The optional virtual demo recipe reads YAML using [YamlDotNet 16.3.0](https://github.com/aaubry/YamlDotNet) (MIT, copyright (c) Antoine Aubry and contributors, [licence](LICENSES/YamlDotNet-MIT.txt)).
