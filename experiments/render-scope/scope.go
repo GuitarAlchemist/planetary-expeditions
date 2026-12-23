@@ -199,9 +199,8 @@ func compareOne(root string, c Check) Result {
 func samePath(a, b string) bool       { return strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) }
 func sameRGB(a, b []byte, i int) bool { return a[i] == b[i] && a[i+1] == b[i+1] && a[i+2] == b[i+2] }
 
-// Read only a manifest-relative, hash-pinned opaque PNG. The same byte snapshot
-// is hashed and decoded; the comparator does not accept a similarly named capture.
-func load(root string, c Capture) (*image.NRGBA, error) {
+// Read a manifest-relative, hash-pinned image snapshot. No comparator may reopen different bytes.
+func readPinned(root string, c Capture) ([]byte, error) {
 	if c.Path == "" || !filepath.IsLocal(c.Path) {
 		return nil, fmt.Errorf("capture path must be relative: %q", c.Path)
 	}
@@ -239,6 +238,15 @@ func load(root string, c Capture) (*image.NRGBA, error) {
 	hash := sha256.Sum256(raw)
 	if !strings.EqualFold(hex.EncodeToString(hash[:]), c.SHA256) {
 		return nil, fmt.Errorf("SHA-256 mismatch: %s", c.Path)
+	}
+	return raw, nil
+}
+
+// The exact-scope comparator accepts only the renderer's opaque 8-bit PNGs.
+func load(root string, c Capture) (*image.NRGBA, error) {
+	raw, err := readPinned(root, c)
+	if err != nil {
+		return nil, err
 	}
 	// The renderer writes opaque 8-bit PNGs. Do not silently round 16-bit samples.
 	if len(raw) < 25 || raw[24] != 8 {

@@ -47,6 +47,18 @@ try {
     $i=Get-Content $out2 -Raw|ConvertFrom-Json
     if($i.verdicts[0].status -ne 'NOT_MEASURED' -or $i.sources[0].status -ne 'NOT_MEASURED'){throw 'A changed check kind passed.'}
     'PASS render evidence: correct plan hash cannot hide a required kind substitution.'
+    $colorPlan=@{schema='planetary.render-color.v1';required_scenes=@('fixture')}
+    $cp=Join-Path $root 'color-plan.json';$colorPlan|ConvertTo-Json|Set-Content $cp
+    $color=@{schema='planetary.render-color.v1';status='OBSERVED';plan_sha256=(Get-FileHash $cp).Hash;scenes=@(@{id='fixture';status='OBSERVED';context='same view';image_sha256=$sha;groups=@(@{group='soil';median_patch_oklab=@{L_x100=50;chroma_x100=4};median_abs_deviation_L_x100=2})})}
+    $cr=Join-Path $root 'color-report.json';$color|ConvertTo-Json -Depth 10|Set-Content $cr
+    $s3=@{schema='planetary.render-evidence-input.v1';color_runs=@(@{id='color';revision='fixture';plan='color-plan.json';report='color-report.json'})}
+    $sp3=Join-Path $root 'spec3.json';$s3|ConvertTo-Json -Depth 8|Set-Content $sp3
+    $import3=Join-Path $root 'import3.json';$out3=Join-Path $root 'import-report3.json'
+    & (Join-Path $PSScriptRoot 'New-RenderEvidenceBundle.ps1') -Spec $sp3 -Output $import3
+    & (Join-Path $PSScriptRoot 'Query-RenderEvidence.ps1') -Bundle $import3 -Output $out3
+    $i=Get-Content $out3 -Raw|ConvertFrom-Json
+    if($i.verdicts[0].status -ne 'OBSERVED' -or $i.verdicts[0].passing -ne 0 -or $i.metric_coverage.usable -ne 3){throw 'Color observation became a pass or disappeared.'}
+    'PASS render evidence: display-color runs are OBSERVED, not deterministic approvals.'
 } finally {
     $actual=(Resolve-Path -LiteralPath $root).Path
     $parent=(Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path.TrimEnd('\','/')

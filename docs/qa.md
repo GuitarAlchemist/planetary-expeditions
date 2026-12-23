@@ -64,3 +64,5 @@ unverified claim is necessary for it to work safely or correctly. Do not add a p
 
 
 See [the Jezero milestone](first-milestone.md) for the checks and their limits. These GPU checks run locally when relevant; documentation-only changes do not need a Vulkan run. No push hook is required yet.
+
+For paired visual experiments, use the repo-local [render-evidence workflow](../.claude/skills/render-evidence/SKILL.md), including explicit plan/revision, one-change-at-a-time, isolated required scopes, versioned comparators, held-out views and separate display-color observations. Aggregate evidence using [DuckDB projections](../experiments/render-evidence/README.md) if the CLI is installed; an observational axis cannot override a failed deterministic check.

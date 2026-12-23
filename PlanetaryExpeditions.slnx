@@ -28,6 +28,8 @@
     <File Path="experiments/render-scope/scope.go" />
     <File Path="experiments/render-scope/main.go" />
     <File Path="experiments/render-scope/scope_test.go" />
+    <File Path="experiments/render-scope/color.go" />
+    <File Path="experiments/render-scope/color_test.go" />
     <File Path="experiments/render-scope/README.md" />
     <File Path="experiments/render-evidence/README.md" />
     <File Path="experiments/render-evidence/evidence.sql" />

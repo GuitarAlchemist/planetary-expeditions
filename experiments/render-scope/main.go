@@ -53,4 +53,9 @@ func run(args []string, output io.Writer) int {
 		return 2
 	}
 }
-func main() { os.Exit(run(os.Args[1:], os.Stdout)) }
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "color" {
+		os.Exit(runColor(os.Args[2:], os.Stdout))
+	}
+	os.Exit(run(os.Args[1:], os.Stdout))
+}

@@ -32,7 +32,7 @@ foreach($root in $specData.allowed_roots){
 }
 $experiments=@();$checks=@();$metrics=@();$annotations=@();$opinions=@();$sources=@()
 foreach($r in $specData.scope_runs){
-    $e=[ordered]@{id=$r.id;revision=$r.revision;plan_sha256=$null;report_sha256=$null;source_status='NOT_MEASURED';reported_status='NOT_MEASURED';required_ids=@();required_checks=@()}
+    $e=[ordered]@{id=$r.id;kind='scope';revision=$r.revision;plan_sha256=$null;report_sha256=$null;source_status='NOT_MEASURED';reported_status='NOT_MEASURED';required_ids=@();required_checks=@()}
     try{
         $p=Read-Snapshot $r.plan;$plan=$p.text|ConvertFrom-Json
         if($plan.schema -ne 'planetary.render-scope.v1' -or @($plan.required_ids).Count -eq 0){throw 'Invalid required plan.'}
@@ -49,6 +49,28 @@ foreach($r in $specData.scope_runs){
         foreach($c in $report.checks){$checks+=@{experiment_id=$r.id;check_id=$c.id;kind=$c.kind;status=$c.status;changed_rgb_pixels=$c.changed_rgb_pixels;mask_pixels=$c.mask_pixels;inside_changed_rgb_pixels=$c.inside_changed_rgb_pixels;outside_changed_rgb_pixels=$c.outside_changed_rgb_pixels;total_pixels=$c.total_pixels}}
         $sources+=@{kind='scope';name=$r.id;status=$e.source_status;sha256=$receipt.sha256;reason=if($e.source_status -ne 'AVAILABLE'){'Report check IDs or kinds differ from plan'}else{$null}}
     }catch{$sources+=@{kind='scope';name=$r.id;status='NOT_MEASURED';sha256=$e.report_sha256;reason=$_.Exception.Message}}
+    $experiments+=$e
+}
+# Observation-only runs have no required promotion gates. They are never PASS.
+foreach($r in $specData.color_runs){
+    $e=[ordered]@{id=$r.id;kind='observation';revision=$r.revision;plan_sha256=$null;report_sha256=$null;source_status='NOT_MEASURED';reported_status='NOT_MEASURED';required_ids=@();required_checks=@()}
+    try {
+        $p=Read-Snapshot $r.plan;$plan=$p.text|ConvertFrom-Json
+        if($plan.schema -ne 'planetary.render-color.v1' -or !@($plan.required_scenes).Count){throw 'Invalid color plan.'}
+        $e.plan_sha256=$p.sha256;$receipt=Read-Snapshot $r.report;$report=$receipt.text|ConvertFrom-Json;$e.report_sha256=$receipt.sha256
+        if($report.schema -ne 'planetary.render-color.v1' -or $report.plan_sha256 -ine $p.sha256){throw 'Color report does not match its pinned plan.'}
+        $expected=@($plan.required_scenes|Sort-Object -CaseSensitive);$actual=@($report.scenes.id|Sort-Object -CaseSensitive)
+        if(($expected -join "`n") -cne ($actual -join "`n") -or @($expected|Sort-Object -CaseSensitive -Unique).Count -ne $expected.Count){throw 'Required color scenes missing or duplicated.'}
+        $e.source_status='AVAILABLE';$e.reported_status=if($report.status -eq 'OBSERVED' -and @($report.scenes|Where-Object {$_.status -ne 'OBSERVED'}).Count -eq 0){'OBSERVED'}else{'NOT_MEASURED'}
+        # Keep source/scene context separate. Do not combine different light/camera conditions.
+        foreach($scene in $report.scenes|Where-Object status -eq 'OBSERVED'){
+            foreach($g in $scene.groups){foreach($m in @(@('median_L','L_x100',$g.median_patch_oklab.L_x100),@('median_chroma','chroma_x100',$g.median_patch_oklab.chroma_x100),@('MAD_L','L_x100',$g.median_abs_deviation_L_x100))){
+                $metrics+=@{experiment_id=$r.id;context_key=$scene.context;axis='display_color';metric="$($g.group)/$($m[0])";unit=$m[1];variant=$scene.id;repeat_id=$scene.image_sha256;value=$m[2];evidence_sha256=$receipt.sha256}
+            }}
+            if($null -ne $scene.rock_minus_soil_L_x100){$metrics+=@{experiment_id=$r.id;context_key=$scene.context;axis='display_color';metric='rock_minus_soil_L';unit='L_x100';variant=$scene.id;repeat_id=$scene.image_sha256;value=$scene.rock_minus_soil_L_x100;evidence_sha256=$receipt.sha256}}
+        }
+        $sources+=@{kind='color';name=$r.id;status='AVAILABLE';sha256=$receipt.sha256;reason=$null}
+    } catch {$sources+=@{kind='color';name=$r.id;status='NOT_MEASURED';sha256=$e.report_sha256;reason=$_.Exception.Message}}
     $experiments+=$e
 }
 foreach($path in $specData.metric_files){
