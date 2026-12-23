@@ -60,6 +60,8 @@ internal readonly record struct Crater(float East, float North, float Radius, fl
 internal sealed class MoonRegolith
 {
     private readonly uint _seed;
+    private const float CellSize = 8f;
+    private readonly Dictionary<(int East, int North), Crater[]> _nearby;
 
     public MoonRegolith(RegolithStyle style, uint seed)
     {
@@ -82,7 +84,8 @@ internal sealed class MoonRegolith
                 craters.Add(crater);
             }
         }
-        Craters = craters;
+        Craters = craters.AsReadOnly();
+        _nearby = Index(craters);
         LargestRelief = style.Grain + style.Tiers.Sum(t => 1.2f * style.Depth * t.Largest);
     }
 
@@ -96,9 +99,35 @@ internal sealed class MoonRegolith
     /// <summary>What the craters add to the ground at a place.</summary>
     public float Relief(float east, float north)
     {
+        // The index only removes craters whose contribution is zero. Retain generation order so
+        // floating-point addition and hence the walked/drawn surface remain identical.
+        if (!float.IsFinite(east) || !float.IsFinite(north)) return Sum(Craters, east, north);
+        return _nearby.TryGetValue((Cell(east), Cell(north)), out var craters) ? Sum(craters, east, north) : 0f;
+    }
+
+    private static float Sum(IReadOnlyList<Crater> craters, float east, float north)
+    {
         var sum = 0f;
-        foreach (var crater in Craters) sum += crater.At(east, north);
+        for (var i = 0; i < craters.Count; i++) sum += craters[i].At(east, north);
         return sum;
+    }
+
+    private static int Cell(float position) => (int)MathF.Floor(position / CellSize);
+
+    /// <summary>Conservatively bin the support of each crater. An extra cell on each side
+    /// prevents a rounding error at a cell or reach boundary from omitting a contributing crater.</summary>
+    private static Dictionary<(int East, int North), Crater[]> Index(IEnumerable<Crater> craters)
+    {
+        var bins = new Dictionary<(int East, int North), List<Crater>>();
+        foreach (var crater in craters)
+            for (var east = Cell(crater.East - crater.Reach) - 1; east <= Cell(crater.East + crater.Reach) + 1; east++)
+                for (var north = Cell(crater.North - crater.Reach) - 1; north <= Cell(crater.North + crater.Reach) + 1; north++)
+                {
+                    var key = (east, north);
+                    if (!bins.TryGetValue(key, out var bin)) bins.Add(key, bin = []);
+                    bin.Add(crater);
+                }
+        return bins.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray());
     }
 
     /// <summary>Unevenness too small for the 1 m grid.</summary>

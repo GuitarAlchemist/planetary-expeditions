@@ -23,6 +23,7 @@ internal static class MoonRegolithCheck
         {
             var regolith = new MoonRegolith(style, seed);
             Craters(name, regolith, check);
+            IndexParity(name, regolith, check);
             Ground($"{name} style, plane", plane, regolith, seed, check);
 
             var (bare, ground) = (new MoonGround(holed, seed), new MoonGround(holed, seed, regolith));
@@ -62,6 +63,38 @@ internal static class MoonRegolithCheck
     {
         var now = Hash(MoonGroundCheck.Mesh(ground));
         check($"{name}, without regolith not a byte changes", now == hash, now[..16]);
+    }
+
+    /// <summary>Independent full scan is the oracle, including the float neighbors of cell and crater boundaries.</summary>
+    private static void IndexParity(string name, MoonRegolith regolith, Action<string, bool, string> check)
+    {
+        var (count, mismatches) = (0, 0);
+        void Compare(float east, float north)
+        {
+            var expected = 0f;
+            foreach (var crater in regolith.Craters) expected += crater.At(east, north);
+            count++;
+            if (BitConverter.SingleToInt32Bits(expected) != BitConverter.SingleToInt32Bits(regolith.Relief(east, north))) mismatches++;
+        }
+        for (var e = -100f; e <= 100; e += .5f)
+            for (var n = -100f; n <= 100; n += .5f) Compare(e, n);
+        var random = new Random(1234);
+        for (var i = 0; i < 50_000; i++) Compare(240 * random.NextSingle() - 120, 240 * random.NextSingle() - 120);
+        foreach (var crater in regolith.Craters)
+            foreach (var sign in new[] { -1f, 1f })
+            {
+                var e = crater.East + sign * crater.Reach;
+                var n = crater.North + sign * crater.Reach;
+                Compare(e, crater.North); Compare(MathF.BitDecrement(e), crater.North); Compare(MathF.BitIncrement(e), crater.North);
+                Compare(crater.East, n); Compare(crater.East, MathF.BitDecrement(n)); Compare(crater.East, MathF.BitIncrement(n));
+            }
+        for (var e = -120f; e <= 120; e += 8)
+            for (var n = -120f; n <= 120; n += 8)
+            {
+                Compare(MathF.BitDecrement(e), MathF.BitDecrement(n));
+                Compare(MathF.BitIncrement(e), MathF.BitIncrement(n));
+            }
+        check($"{name}, spatial index equals full scan bit for bit", mismatches == 0, $"{count} independent samples, {mismatches} mismatches");
     }
 
     private static void Craters(string name, MoonRegolith regolith, Action<string, bool, string> check)
