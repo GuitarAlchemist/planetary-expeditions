@@ -45,5 +45,6 @@
     <File Path="experiments/mars-clouds/suns/minus10.json" />
     <File Path="experiments/mars-clouds/views/dawn.json" />
     <File Path="experiments/mars-clouds/views/high.json" />
+    <File Path="experiments/mars-dust-devil/README.md" />
   </Folder>
 </Solution>

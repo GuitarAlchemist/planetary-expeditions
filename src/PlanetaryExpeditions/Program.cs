@@ -108,6 +108,23 @@ internal static partial class Program
             return 2;
         }
 
+        DustDevil? dustDevil = null;
+        try
+        {
+            if (DustDevil.Read(Environment.GetEnvironmentVariable(DustDevil.Variable), Environment.GetEnvironmentVariable(DustDevil.SecondsVariable)) is { } wanted)
+            {
+                // The moons in Jezero's sky are drawn far behind it, and nothing may be laid over them.
+                if (Environment.GetEnvironmentVariable("PLANETARY_MOON_FIXTURE") is not null)
+                    throw new InvalidDataException("it is not drawn together with the moons in the sky (PLANETARY_MOON_FIXTURE)");
+                dustDevil = DustDevil.OnGround(wanted, stage.Ground);
+            }
+        }
+        catch (InvalidDataException e)
+        {
+            Console.Error.WriteLine($"Cannot start: dust devil: {e.Message}");
+            return 2;
+        }
+
         if (options.CaptureDirectory is not null)
         {
             Directory.CreateDirectory(options.CaptureDirectory);
@@ -153,6 +170,7 @@ internal static partial class Program
             using var trace = options.TracePath is null ? null : new StreamWriter(options.TracePath) { AutoFlush = true };
             Console.WriteLine($"WATCHING {options.ScenePath}");
             ShowDistant(renderer, options);
+            if (dustDevil is not null) renderer.SetDustDevil(dustDevil);
             Run(window, renderer, reloader, stage, tile, options, trace, recipe, video);
             return 0;
         }

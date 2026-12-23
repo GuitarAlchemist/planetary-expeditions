@@ -25,6 +25,8 @@
     <Compile Include="../../src/PlanetaryExpeditions/Atmosphere/DaySkyGradient.cs" Link="App/DaySkyGradient.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\StageMesh.cs" Link="App\StageMesh.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Geometry.cs" Link="App\Geometry.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Atmosphere\DustDevil.cs" Link="App\DustDevil.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Png.cs" Link="App\Png.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\TerrainPush.cs" Link="App\TerrainPush.cs" />
     <Compile Include="..\scene-reload\SceneReload.cs" Link="App\SceneReload.cs" />
     <Compile Include="..\scene-reload\ReloadOutcome.cs" Link="App\ReloadOutcome.cs" />

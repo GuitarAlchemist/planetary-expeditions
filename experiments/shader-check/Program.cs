@@ -55,6 +55,7 @@ air.PushLayout();
 Check("the atmosphere uses the same inputs, shadow map and push constants",true,"nothing added to the contract with C#");
 
 MarsCloudCheck.Run(folder, Check);
+DustDevilCheck.Run(folder, Check);
 
 Check("unconfigured Jezero source is valid GLSL", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"jezero-look.frag"),ShaderKind.FragmentShader).Length > 20,"no template substitution");
 var ingenuityPath = PilotShaderSources.PathOf(folder,"ingenuity.frag");

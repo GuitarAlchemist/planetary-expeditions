@@ -4,13 +4,15 @@ param(
   [Parameter(Mandatory)][string]$TerrainCache,
   [ValidateSet('Drone','Destinations','Telescope','Materials')][string]$Mode='Drone',
   [ValidateSet('phobos','deimos')][string]$Moon='phobos',
-  [string]$MoonFixture,[string]$MoonShapes,[string]$MarsTexture,[switch]$Sol4Rocks,[switch]$Sol4View,[switch]$SceneReflections,[switch]$ReliefPebbles,[switch]$VariedPebbles,[switch]$Atmosphere,[switch]$Clouds,[switch]$MoonRegolith,[switch]$LowMoonSun,
+  [string]$MoonFixture,[string]$MoonShapes,[string]$MarsTexture,[switch]$Sol4Rocks,[switch]$Sol4View,[switch]$SceneReflections,[switch]$ReliefPebbles,[switch]$VariedPebbles,[switch]$Atmosphere,[switch]$Clouds,[switch]$MoonRegolith,[switch]$LowMoonSun,[switch]$DustDevil,[ValidateRange(0,21)][double]$DustDevilSecond,
   [int]$Seconds=43200,[switch]$Hidden,[string]$CaptureDir,[switch]$DroneRecipe,
   [ValidateSet(15,30)][int]$VideoFps,
   [switch]$RealText,[ValidateSet('en','fr')][string]$TextLanguage
 )
 $ErrorActionPreference='Stop'
 if($Clouds -and !$Atmosphere){throw "-Clouds requires -Atmosphere."}
+if($DustDevil -and (!$Atmosphere -or $Mode -eq 'Telescope')){throw "-DustDevil requires -Atmosphere and a ground scene."}
+if($PSBoundParameters.ContainsKey('DustDevilSecond') -and !$DustDevil){throw "-DustDevilSecond requires -DustDevil."}
 $exe=(Resolve-Path -LiteralPath $Executable).Path
 $asset=(Resolve-Path -LiteralPath $AssetCache).Path
 $elevation=(Resolve-Path -LiteralPath $TerrainCache).Path
@@ -50,6 +52,8 @@ $vars=@{
   PLANETARY_PEBBLE_SHAPES=$(if($VariedPebbles){'families'});
   PLANETARY_ATMOSPHERE=$(if($Atmosphere){'1'}else{[Environment]::GetEnvironmentVariable('PLANETARY_ATMOSPHERE')});
   PLANETARY_MARS_CLOUDS=$(if($Clouds){'1'}else{[Environment]::GetEnvironmentVariable('PLANETARY_MARS_CLOUDS')});
+  PLANETARY_MARS_DUST_DEVIL=$(if($DustDevil){'1'}else{[Environment]::GetEnvironmentVariable('PLANETARY_MARS_DUST_DEVIL')});
+  PLANETARY_MARS_DUST_DEVIL_SECONDS=$(if($PSBoundParameters.ContainsKey('DustDevilSecond') -and $DustDevil){$DustDevilSecond.ToString('R',[Globalization.CultureInfo]::InvariantCulture)}else{[Environment]::GetEnvironmentVariable('PLANETARY_MARS_DUST_DEVIL_SECONDS')});
   PLANETARY_REAL_TEXT=$(if($RealText){'1'}else{[Environment]::GetEnvironmentVariable('PLANETARY_REAL_TEXT')});
   PLANETARY_TEXT_LANG=$(if($TextLanguage){$TextLanguage}else{[Environment]::GetEnvironmentVariable('PLANETARY_TEXT_LANG')});
   PLANETARY_ROBOT_ASSETS=$assetMode; PLANETARY_ROBOT_VIEW=$modeName;

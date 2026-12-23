@@ -19,6 +19,7 @@
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\PendingLoad.cs" Link="App\PendingLoad.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Geometry.cs" Link="App\Geometry.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\TerrainTile.cs" Link="App\TerrainTile.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Atmosphere\DustDevil.cs" Link="App\DustDevil.cs" />
     <Compile Include="..\scene-reload\SceneReload.cs" Link="App\SceneReload.cs" />
     <Compile Include="..\scene-reload\ReloadOutcome.cs" Link="App\ReloadOutcome.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\ForegroundRocks.cs" Link="App\ForegroundRocks.cs" />

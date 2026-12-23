@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 
 // Runs one function of a compiled shader on the CPU, so a check reads the shader that ships and not a copy of its
-// formulas. Only the instructions the sky functions need: scalars, vectors, branches and calls. Anything else throws.
+// formulas. Only the instructions the sky and dust devil need: scalars, vectors, branches and calls. Anything else throws.
 // https://registry.khronos.org/SPIR-V/specs/unified1/SPIRV.html and GLSL.std.450.html
 internal sealed class SpirvMath
 {
@@ -113,6 +113,7 @@ internal sealed class SpirvMath
                 case 132: values[a[1]] = Pair(a[2], a[3], (x, y) => unchecked(x * y)); break;
                 case 133: values[a[1]] = Floats(a[2], a[3], (x, y) => x * y); break;
                 case 136: values[a[1]] = Floats(a[2], a[3], (x, y) => x / y); break;
+                case 141: values[a[1]] = Floats(a[2], a[3], (x, y) => x - (y * MathF.Floor(x / y))); break; // GLSL's mod: the sign of y
                 case 142:
                     var scale = F(Value(a[3])[0]);
                     values[a[1]] = Each(Value(a[2]), v => BitConverter.SingleToUInt32Bits(F(v) * scale));
@@ -140,6 +141,7 @@ internal sealed class SpirvMath
             12 => float.RadiansToDegrees(x[0][c]),
             13 => MathF.Sin(x[0][c]),
             16 => MathF.Asin(x[0][c]),
+            25 => MathF.Atan2(x[0][c], x[1][c]),
             26 => MathF.Pow(x[0][c], x[1][c]),
             27 => MathF.Exp(x[0][c]),
             31 => MathF.Sqrt(x[0][c]),

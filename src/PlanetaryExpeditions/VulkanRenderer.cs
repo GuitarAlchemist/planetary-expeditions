@@ -508,6 +508,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             cb.PushConstants(layout,VkShaderStageFlags.VertexBit|VkShaderStageFlags.FragmentBit,offset:0,
                 new ReadOnlySpan<byte>(&push,sizeof(TerrainPush)));
         }
+        DrawDustDevil(cb);
         if (moonDestination is null && (exploreHud ?? robotHud ?? overlay) is { } visibleOverlay)
         {
             cb.BindVertexBuffer(0, visibleOverlay.Buffer);
@@ -595,6 +596,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         DestroyLocalTerrainMaterial();
         DestroyMaterialPilot();
         DestroyMoonSky();
+        DestroyDustDevil();
         DestroyMoonDestinations();
         DestroyExploreWheel();
         DestroyRobotHud();
@@ -908,8 +910,11 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }
     }
 
-    /// <summary>A pipeline for the mesh. Without a fragment shader it writes biased depths only, for the shadow map.</summary>
-    private static VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill, bool addLight=false)
+    /// <summary>
+    /// A pipeline for the mesh. Without a fragment shader it writes biased depths only, for the shadow map. addLight adds
+    /// the shader's light to the picture; veil also dims what is behind by the shader's alpha. Neither writes depth.
+    /// </summary>
+    private static VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill, bool addLight=false, bool veil=false)
     {
         var entry = "main"u8;
         fixed (byte* entryName = entry)
@@ -947,11 +952,12 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
                 DepthBiasSlopeFactor = 2.5f,
             };
             var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags._1Bit };
-            var depth = new VkPipelineDepthStencilStateCreateInfo { DepthTestEnable = true, DepthWriteEnable = !addLight, DepthCompareOp = VkCompareOp.Less };
+            var depth = new VkPipelineDepthStencilStateCreateInfo { DepthTestEnable = true, DepthWriteEnable = !(addLight || veil), DepthCompareOp = VkCompareOp.Less };
             var blendAttachment = new VkPipelineColorBlendAttachmentState
             {
                 ColorWriteMask = VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
-                BlendEnable=addLight, SrcColorBlendFactor=VkBlendFactor.One, DstColorBlendFactor=VkBlendFactor.One,
+                BlendEnable=addLight || veil, SrcColorBlendFactor=VkBlendFactor.One,
+                DstColorBlendFactor=veil ? VkBlendFactor.OneMinusSrcAlpha : VkBlendFactor.One,
                 ColorBlendOp=VkBlendOp.Add, SrcAlphaBlendFactor=VkBlendFactor.Zero, DstAlphaBlendFactor=VkBlendFactor.One,
                 AlphaBlendOp=VkBlendOp.Add,
             };

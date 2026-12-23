@@ -85,6 +85,7 @@ PebbleShapeCheck.Run(Check);
 PebbleVolumeCheck.Run(Check);
 PebbleLodCheck.Run(Check);
 CheckSol4Foreground();
+DustDevilGroundCheck.Run(Check);
 MoonGroundCheck.Run(Check);
 MoonRegolithCheck.Run(Check);
 if (args is ["--moons", var shapes, var native, ..])
@@ -141,6 +142,7 @@ static void CheckFractalSeeds()
 if (args.Length > 0)
 {
     var stage = TerrainTile.Load(args[0]).GroundLevelStage();
+    DustDevilGroundCheck.RunMeasured(stage.Ground!, Check);
     foreach (var (name, turn) in new[] { ("ahead", 0f), ("right", MathF.PI / 2), ("behind", MathF.PI), ("left", -MathF.PI / 2) })
     {
         var camera = new WalkCamera(stage);

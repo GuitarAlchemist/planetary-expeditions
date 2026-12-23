@@ -40,6 +40,10 @@ internal static class PilotShaderSources
                 $"#define INGENUITY_ENVIRONMENT {Literal(detailedEnvironment)}\n#define INGENUITY_SCENE_ENVIRONMENT {Literal(sceneEnvironment)}\n");
         });
 
+    // The probe draws the pixels the dust may change instead of the dust.
+    public static byte[] DustDevilFragment(string root,bool probe) =>
+        ShaderSources.Compile(PathOf(root,"dust-devil.frag"),ShaderKind.FragmentShader,source =>
+            WithDefines(source,$"#define DUST_DEVIL_PROBE {Literal(probe)}\n"));
 
     private static string Literal(bool value)=>value?"true":"false";
 }
