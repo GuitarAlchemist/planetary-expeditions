@@ -3,3 +3,5 @@
 /bin/
 /obj/
 *.user
+/experiments/gravel-prototype/bin/
+/experiments/gravel-prototype/obj/
