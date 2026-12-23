@@ -205,16 +205,16 @@ internal static class MoonGroundCheck
     private static Stage Flat(float gravity, Func<float, float, float?>? ground = null) => new("check", new(0, WalkCamera.EyeHeight, 0), new(0, WalkCamera.EyeHeight, -1),
         100, Vector3.Zero, 10, _ => new([]), ground ?? ((_, _) => 0), Gravity: gravity);
 
-    private static WalkCamera Walked(MoonGround ground, float turn, float seconds)
+    internal static WalkCamera Walked(MoonGround ground, float turn, float seconds, float east = 0, float north = 0)
     {
-        var eye = new Vector3(0, ground.Height(0, 0)!.Value + WalkCamera.EyeHeight, 0);
+        var eye = Geometry.World(east, north, ground.Height(east, north)!.Value + WalkCamera.EyeHeight);
         var camera = new WalkCamera(Flat(Phobos, ground.Height) with { Eye = eye, Target = eye - Vector3.UnitZ });
         camera.Look(turn, 0);
         for (var i = 0; i < seconds * 60; i++) camera.Walk(1, 0, 1 / 60f);
         return camera;
     }
 
-    private static List<Vertex> Mesh(MoonGround ground)
+    internal static List<Vertex> Mesh(MoonGround ground)
     {
         var mesh = new List<Vertex>();
         ground.AddTo(mesh);
@@ -238,7 +238,7 @@ internal static class MoonGroundCheck
         return best;
     }
 
-    private static MoonShape Patch(Func<float, float, float> relief, Func<int, int, bool> hole)
+    internal static MoonShape Patch(Func<float, float, float> relief, Func<int, int, bool> hole)
     {
         const int cells = 40, size = 40, side = cells + 1;
         var corners = new Vector3[side * side];

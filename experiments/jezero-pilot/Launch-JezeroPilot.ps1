@@ -4,7 +4,7 @@ param(
   [Parameter(Mandatory)][string]$TerrainCache,
   [ValidateSet('Drone','Destinations','Telescope','Materials')][string]$Mode='Drone',
   [ValidateSet('phobos','deimos')][string]$Moon='phobos',
-  [string]$MoonFixture,[string]$MoonShapes,[string]$MarsTexture,[switch]$Sol4Rocks,[switch]$Sol4View,[switch]$SceneReflections,[switch]$ReliefPebbles,[switch]$VariedPebbles,[switch]$Atmosphere,
+  [string]$MoonFixture,[string]$MoonShapes,[string]$MarsTexture,[switch]$Sol4Rocks,[switch]$Sol4View,[switch]$SceneReflections,[switch]$ReliefPebbles,[switch]$VariedPebbles,[switch]$Atmosphere,[switch]$MoonRegolith,[switch]$LowMoonSun,
   [int]$Seconds=43200,[switch]$Hidden,[string]$CaptureDir,[switch]$DroneRecipe
 )
 $ErrorActionPreference='Stop'
@@ -47,6 +47,7 @@ $vars=@{
   PLANETARY_ATMOSPHERE=$(if($Atmosphere){'1'}else{[Environment]::GetEnvironmentVariable('PLANETARY_ATMOSPHERE')});
   PLANETARY_ROBOT_ASSETS=$assetMode; PLANETARY_ROBOT_VIEW=$modeName;
   PLANETARY_MOON_DESTINATIONS=([int]($Mode -eq 'Destinations')).ToString();
+  PLANETARY_MOON_REGOLITH=$(if($MoonRegolith){'1'}); PLANETARY_MOON_LOW_SUN=$(if($LowMoonSun){'1'});
   PLANETARY_MOON_FIXTURE=$(if($MoonFixture){(Resolve-Path -LiteralPath $MoonFixture).Path});
   PLANETARY_MOON_SHAPES=$(if($MoonShapes){(Resolve-Path -LiteralPath $MoonShapes).Path});
   PLANETARY_MARS_TEXTURE=$(if($MarsTexture){(Resolve-Path -LiteralPath $MarsTexture).Path});

@@ -86,10 +86,11 @@ PebbleVolumeCheck.Run(Check);
 PebbleLodCheck.Run(Check);
 CheckSol4Foreground();
 MoonGroundCheck.Run(Check);
+MoonRegolithCheck.Run(Check);
 if (args is ["--moons", var shapes, var native, ..])
 {
     MoonGroundCheck.RunMeasured(shapes, native, Check);
-    args = args[3..];
+    MoonRegolithCheck.RunMeasured(shapes, Check);    args = args[3..];
 }
 
 static void CheckSol4Foreground()

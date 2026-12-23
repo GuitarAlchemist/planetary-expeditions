@@ -9,6 +9,7 @@ namespace PlanetaryExpeditions;
 /// <summary>Opt-in GPU times: PLANETARY_GPU_TIMES names a CSV file, written when the app closes. Off, nothing is recorded.</summary>
 internal sealed unsafe partial class VulkanRenderer
 {
+    internal int RenderedFrames => frame;
     private const int Stamps = 3; // the frame's start, after the shadow map, the frame's end
     private static readonly string? GpuTimesPath = Environment.GetEnvironmentVariable("PLANETARY_GPU_TIMES") is { Length: > 0 } path ? path : null;
     private readonly List<(int FrameId, ulong[] Times)> gpuTimes = [];

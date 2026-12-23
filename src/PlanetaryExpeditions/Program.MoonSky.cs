@@ -5,7 +5,7 @@ namespace PlanetaryExpeditions;
 
 internal static partial class Program
 {
-    private static readonly LightingSettings DestinationSun=new(138,38);
+    private static readonly LightingSettings DestinationSun=MoonDestinationPilot.Sun;
 
     private static void RunMoonDestinationSmoke(VulkanRenderer renderer,Stage stage,LightingSettings sun,
         LandingMarker marker,string directory)
@@ -17,12 +17,25 @@ internal static partial class Program
                 Geometry.SunView(light,scene.ShadowCenter,scene.ShadowRadius),Path.Combine(directory,name+".png")))
                 throw new InvalidOperationException($"Cannot capture destination {name}.");
         }
+        var bench = Environment.GetEnvironmentVariable("PLANETARY_MOON_BENCH") == "1";
         Capture(stage,sun,"jezero-before");
         foreach(var key in Enum.GetValues<MoonDestinationPilot.Destination>())
         {
+            var load = System.Diagnostics.Stopwatch.StartNew();
             var dest=MoonDestinationPilot.Create(key);
             renderer.SelectMoonDestination(key,dest.BuildMesh(marker));
             var moon=key.ToString().ToLowerInvariant();
+            if (bench) Console.WriteLine(FormattableString.Invariant($"MOON BENCH {moon} initial_load_ms={load.Elapsed.TotalMilliseconds:F3}"));
+            if (bench)
+            {
+                var fixedCamera = new WalkCamera(dest);
+                fixedCamera.Look(0,-.45f);
+                int start = renderer.RenderedFrames;
+                for (int i=0;i<240;i++)
+                    if (!renderer.DrawFrame(ViewProjection(dest,fixedCamera,renderer.Size),DistantViewProjection(dest,fixedCamera,renderer.Size),Geometry.SunView(DestinationSun,dest.ShadowCenter,dest.ShadowRadius),null))
+                        throw new InvalidOperationException("Moon benchmark frame failed.");
+                Console.WriteLine($"MOON BENCH {moon} frame_begin={start+60} frame_end_exclusive={renderer.RenderedFrames}");
+            }
             Capture(dest,DestinationSun,moon);
             // Look down and around, then walk: the same ground must be under the feet and on screen.
             var walker=new WalkCamera(dest);

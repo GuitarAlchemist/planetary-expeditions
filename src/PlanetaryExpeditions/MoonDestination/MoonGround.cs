@@ -8,7 +8,7 @@ namespace PlanetaryExpeditions;
 /// Near it, a 1 m grid is laid on the measured facets and given small made-up bumps; everything farther is the measured
 /// facets themselves, to the horizon. The drawn triangles and <see cref="Height"/> read the same grid.
 /// </summary>
-internal sealed class MoonGround
+internal sealed partial class MoonGround
 {
     /// <summary>Half the side of the grid, in metres.</summary>
     public const int Half = 128;
@@ -30,10 +30,12 @@ internal sealed class MoonGround
     private readonly float?[] _up = new float?[Side * Side];
     private readonly uint _seed;
 
-    public MoonGround(MoonShape shape, uint seed)
+    /// <param name="regolith">Opt-in craters and grain, on top of the bumps. Without it the ground is exactly what it was before they existed.</param>
+    public MoonGround(MoonShape shape, uint seed, MoonRegolith? regolith = null)
     {
         _triangles = shape.Triangles;
         _seed = seed;
+        _regolith = regolith;
         var metres = shape.RadiusKm * 1000;
         _corners = [.. shape.Corners.Select(v => (v.Y * metres, v.Z * metres, v.X * metres))];
         for (var i = 0; i < _near.Length; i++) _near[i] = [];
@@ -54,6 +56,11 @@ internal sealed class MoonGround
         for (var r = 0; r < Side; r++)
             for (var q = 0; q < Side; q++)
                 _up[(r * Side) + q] = Measured(q - Half, r - Half) is { } up ? up + Bump(q - Half, r - Half) : null;
+        if (regolith is null) return;
+        for (var r = 0; r < Side; r++)
+            for (var q = 0; q < Side; q++)
+                _up[(r * Side) + q] += Fade(q - Half, r - Half) * regolith.Relief(q - Half, r - Half);
+        _fine = BuildFine(regolith);
     }
 
     /// <summary>Metres from the body's centre to the chosen place.</summary>
@@ -71,10 +78,13 @@ internal sealed class MoonGround
         if (!(MathF.Abs(east) <= Walkable && MathF.Abs(north) <= Walkable)) return null;
         var (q, r) = ((int)MathF.Floor(east + Half), (int)MathF.Floor(north + Half));
         if (Cell(q, r) is not { } at) return null;
-        var (x, y) = (east + Half - q, north + Half - r);
-        // The two triangles BuildMesh draws, split from south-west to north-east.
-        return x >= y ? at.SW + ((at.SE - at.SW) * x) + ((at.NE - at.SE) * y) : at.SW + ((at.NE - at.NW) * x) + ((at.NW - at.SW) * y);
+        if (_regolith is not null && InFine(east, north)) return FineHeight(east, north);
+        return Between(at, east + Half - q, north + Half - r);
     }
+
+    /// <summary>The height inside a cell, on the two triangles that are drawn, split from south-west to north-east.</summary>
+    private static float Between((float SW, float SE, float NW, float NE) at, float x, float y) =>
+        x >= y ? at.SW + ((at.SE - at.SW) * x) + ((at.NE - at.SE) * y) : at.SW + ((at.NE - at.NW) * x) + ((at.NW - at.SW) * y);
 
     /// <summary>The grid, then every measured facet that can face an eye standing in the square, cut away where the grid lies.</summary>
     public void AddTo(List<Vertex> mesh)
@@ -83,9 +93,10 @@ internal sealed class MoonGround
         {
             for (var q = 0; q < Side - 1; q++)
             {
-                if (Cell(q, r) is null) continue;
+                if (Cell(q, r) is null || (_regolith is not null && InFine(q - Half + .5f, r - Half + .5f))) continue;
                 Vertex sw = Corner(q, r), se = Corner(q + 1, r), ne = Corner(q + 1, r + 1), nw = Corner(q, r + 1);
-                Geometry.AddQuad(mesh, sw, se, ne, nw);
+                if (_regolith is null) Geometry.AddQuad(mesh, sw, se, ne, nw);
+                else { AddBeside(mesh, sw, se, ne); AddBeside(mesh, sw, ne, nw); }
                 // A facet's edge can cross the square's side between two grid corners; a short skirt closes the sliver.
                 if (r == 0) Skirt(sw, se);
                 if (r == Side - 2) Skirt(ne, nw);
@@ -93,6 +104,8 @@ internal sealed class MoonGround
                 if (q == Side - 2) Skirt(se, ne);
             }
         }
+
+        if (_regolith is not null) AddFine(mesh);
 
         void Skirt(Vertex a, Vertex b) => Geometry.AddQuad(mesh, a, Down(a), Down(b), b);
         static Vertex Down(Vertex v) => v with { Position = v.Position - Vector3.UnitY };
@@ -172,9 +185,12 @@ internal sealed class MoonGround
             return float.IsNaN(before) ? (float.IsNaN(after) ? 0 : after - up) : float.IsNaN(after) ? up - before : (after - before) / 2;
         }
         var (east, north) = (q - Half, r - Half);
-        var shade = 1 + (Fade(east, north) * ((.16f * Noise(east, north, 5.3f, 11)) + (.12f * Noise(east, north, 1.9f, 12)))); // synthetic too
-        return new(Geometry.World(east, north, up), Vector3.Normalize(Geometry.World(-Slope(1, 0), -Slope(0, 1), 1)), Regolith * shade);
+        return new(Geometry.World(east, north, up), Vector3.Normalize(Geometry.World(-Slope(1, 0), -Slope(0, 1), 1)), Regolith * Shade(east, north));
     }
+
+    /// <summary>The soft mottling, synthetic too.</summary>
+    private float Shade(float east, float north) =>
+        1 + (Fade(east, north) * ((.16f * Noise(east, north, 5.3f, 11, _seed)) + (.12f * Noise(east, north, 1.9f, 12, _seed))));
 
     private ((double E, double N, double U) A, (double E, double N, double U) B, (double E, double N, double U) C) Facet(int t) =>
         (_corners[_triangles[t]], _corners[_triangles[t + 1]], _corners[_triangles[t + 2]]);
@@ -206,10 +222,10 @@ internal sealed class MoonGround
     }
 
     private float Bump(float east, float north) => Fade(east, north)
-        * ((.16f * Noise(east, north, 19, 1)) + (.07f * Noise(east, north, 7.3f, 2)) + (.03f * Noise(east, north, 3.1f, 3)));
+        * ((.16f * Noise(east, north, 19, 1, _seed)) + (.07f * Noise(east, north, 7.3f, 2, _seed)) + (.03f * Noise(east, north, 3.1f, 3, _seed)));
 
     /// <summary>Smooth noise from -1 to 1, the same at the same place every time.</summary>
-    private float Noise(float east, float north, float size, uint octave)
+    internal static float Noise(float east, float north, float size, uint octave, uint seed)
     {
         var (x, y) = (east / size, north / size);
         var (i, j) = ((int)MathF.Floor(x), (int)MathF.Floor(y));
@@ -217,7 +233,7 @@ internal sealed class MoonGround
         (u, v) = (u * u * (3 - (2 * u)), v * v * (3 - (2 * v)));
         float Corner(int a, int b)
         {
-            var h = (uint)a * 0x9E3779B1u ^ (uint)b * 0x85EBCA77u ^ ((octave * 0xC2B2AE3Du) + _seed);
+            var h = (uint)a * 0x9E3779B1u ^ (uint)b * 0x85EBCA77u ^ ((octave * 0xC2B2AE3Du) + seed);
             h = (h ^ (h >> 15)) * 0x2C1B3C6Du;
             h = (h ^ (h >> 12)) * 0x297A2D39u;
             return ((h ^ (h >> 15)) / (float)uint.MaxValue * 2) - 1;
