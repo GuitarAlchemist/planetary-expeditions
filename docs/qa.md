@@ -9,6 +9,8 @@ builds the solution and checks the shader files that the app actually ships. It 
 `global.json`, not a GPU, terrain cache, Rider or a signed-in account. For just the shader check, run
 `dotnet run --project experiments/shader-check`.
 
+The GPU-independent [render scope comparator](../experiments/render-scope/README.md) checks hash-pinned, same-context PNG receipts separately from runtime shader compilation. The local script runs its synthetic positive and negative controls if Go 1.22+ is installed; a missing tool is explicitly `NOT_MEASURED`. Actual captures, subjective reviews and GPU timing are not interchangeable evidence.
+
 The GitHub Actions workflow calls the same script. It caches only downloaded NuGet packages, keyed by the two
 `packages.lock.json` files. It does not cache binaries, generated contracts, captures or terrain. To prove that
 a clean machine can start, the nightly job runs at 08:23 UTC without caches. You can also use `-ColdRestore` locally

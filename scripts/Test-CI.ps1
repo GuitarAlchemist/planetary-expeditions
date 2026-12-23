@@ -35,6 +35,23 @@ try {
     Invoke-DotNet run --project experiments/explore-check --no-build -c $Configuration
     Invoke-DotNet run --project experiments/demo-dsl --no-build -c $Configuration
     & ./experiments/mars-atmosphere/Test-GpuTimeReceipt.ps1
+    if (Get-Command go -ErrorAction SilentlyContinue) {
+        Push-Location ./experiments/render-scope
+        $previousToolchain = $env:GOTOOLCHAIN
+        $previousProxy = $env:GOPROXY
+        try {
+            $env:GOTOOLCHAIN = 'local'
+            $env:GOPROXY = 'off'
+            go test -count=1 -v ./...
+            if ($LASTEXITCODE -ne 0) { throw 'Render scope comparator tests failed.' }
+        } finally {
+            $env:GOTOOLCHAIN = $previousToolchain
+            $env:GOPROXY = $previousProxy
+            Pop-Location
+        }
+    } else {
+        Write-Warning 'NOT_MEASURED: render-scope CPU tests require locally installed Go 1.22+.'
+    }
 }
 finally {
     Pop-Location

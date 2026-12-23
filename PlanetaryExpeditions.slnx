@@ -22,5 +22,10 @@
     <File Path="experiments/mars-atmosphere/README.md" />
     <File Path="experiments/demo-dsl/jezero.yaml" />
     <File Path="experiments/demo-dsl/README.md" />
+    <File Path="experiments/render-scope/go.mod" />
+    <File Path="experiments/render-scope/scope.go" />
+    <File Path="experiments/render-scope/main.go" />
+    <File Path="experiments/render-scope/scope_test.go" />
+    <File Path="experiments/render-scope/README.md" />
   </Folder>
 </Solution>
