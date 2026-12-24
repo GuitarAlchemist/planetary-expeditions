@@ -1,6 +1,8 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
 using System.Xml.Linq;
+using PlanetaryExpeditions.SceneReload;
 
 namespace PlanetaryExpeditions;
 
@@ -71,6 +73,84 @@ internal static class ObservedCommonSite
         };
     }
 
+    // Bookmarks are distinct acquisitions and retain their own fixed view and shadow footprint.
+    // The survey is a third illustrative camera, not a NASA observation. It alone draws both
+    // patches at once. No bridges, background ground, visual smoothing or texture projection.
+    public static Stage SurveyStage(ObservedStereoZone first, ObservedStereoZone second, string view, LightingSettings sun)
+    {
+        if (first.Placement.Drive == 386) (first,second)=(second,first);
+        if (first.Placement.Drive != 110 || second.Placement.Drive != 386 || first.Placement.Site != 3 || second.Placement.Site != 3)
+            throw new InvalidDataException("Survey requires the distinct pinned Sol15 and Sol16 SITE_FRAME 3 acquisitions.");
+        var anchor = first.Placement;
+        var a = Place(first,anchor);
+        var b = Place(second,anchor);
+        if (view is "sol15" or "sol16")
+        {
+            var is15 = view=="sol15";
+            var expectedAz = is15 ? 201.281 : 186.605;
+            var expectedEl = is15 ? 75.9686 : 76.9911;
+            if (Math.Abs(sun.Azimuth-expectedAz)>1e-5 || Math.Abs(sun.Elevation-expectedEl)>1e-5)
+                throw new InvalidDataException("Source camera bookmark requires its own pinned SUN angles.");
+            return is15 ? a : b;
+        }
+        if (view!="survey") throw new InvalidDataException("Unknown common-site bookmark.");
+        // Both patch centres fit in a top-down, baseline-horizontal survey at the same metric scale.
+        var center=(a.ShadowCenter+b.ShadowCenter)/2;
+        var horizontal=b.ShadowCenter-a.ShadowCenter;
+        horizontal.Y=0;
+        var right=Vector3.Normalize(horizontal);
+        var up=Vector3.Cross(Vector3.UnitY,right);
+        var distance=horizontal.Length();
+        if (!float.IsFinite(distance) || distance<1 || distance>100)
+            throw new InvalidDataException("Unexpected same-site survey extent.");
+        var radius=Vector3.Distance(a.ShadowCenter,b.ShadowCenter)/2+Math.Max(a.ShadowRadius,b.ShadowRadius);
+        var height=(distance+4)/(2*MathF.Tan(MathF.PI/8)*(ObservedStereoZone.Width/(float)ObservedStereoZone.Height));
+        // Minimum 10 percent screen margin, with additional headroom for observed patch bounds.
+        height*=1.25f;
+        Console.WriteLine(FormattableString.Invariant($"SITE_SURVEY illustrative shared illumination {sun.Azimuth:R}/{sun.Elevation:R}; gap UNKNOWN; metric patch separation {distance:R} m; no walkability"));
+        return new("NASA SITE 3 survey - observed islands, unknown gap (illustration only)",center+height*Vector3.UnitY,
+            center,120f,center,radius,marker=>Combine(first,second,anchor),FieldOfView:MathF.PI/4,FixedViewUp:up);
+    }
+
+    private static StageMesh Combine(ObservedStereoZone first, ObservedStereoZone second, SitePlacement anchor)
+    {
+        var a=first.BuildMesh();
+        var b=second.BuildMesh();
+        var result=ImmutableArray.CreateBuilder<Vertex>(checked(a.Vertices.Length+b.Vertices.Length));
+        var offsetA=first.Placement.CameraOffsetFrom(anchor);
+        foreach(var v in a.Vertices) result.Add(offsetA==Vector3.Zero?v:v with { Position=v.Position+offsetA });
+        var offset=second.Placement.CameraOffsetFrom(anchor);
+        foreach(var v in b.Vertices) result.Add(v with { Position=v.Position+offset });
+        return new StageMesh(result.MoveToImmutable());
+    }
+
+    public static void CheckSurvey(Stage stage, string view, LandingMarker marker)
+    {
+        if (stage.Ground is not null || stage.Contact is not null || stage.Gravity != 0 || stage.FixedViewUp is not { } up)
+            throw new InvalidDataException("Survey must not imply supported ground.");
+        var camera=new WalkCamera(stage);
+        var eye=camera.Eye; var direction=camera.Direction;
+        camera.Walk(1,1,1); camera.Look(.3f,.4f);
+        if (camera.CanWalk || camera.Eye != eye || camera.Direction!=direction || camera.Hop())
+            throw new InvalidDataException("Survey camera escaped its fixed bookmark.");
+        if(Math.Abs(Vector3.Dot(direction,up))>2e-6f || Math.Abs(up.Length()-1)>2e-6f)
+            throw new InvalidDataException("Invalid bookmark view basis.");
+        var mesh=stage.BuildMesh(marker);
+        var expected=view=="sol15"?7_447_926:view=="sol16"?8_800_923:16_248_849;
+        if(mesh.Vertices.Length!=expected) throw new InvalidDataException("Unexpected bookmark geometry count.");
+        var right=Vector3.Normalize(Vector3.Cross(direction,up));
+        var fovy=MathF.Tan(stage.FieldOfView/2);
+        float maxX=0,maxY=0;
+        foreach(var v in mesh.Vertices)
+        {
+            var rel=v.Position-eye; var depth=Vector3.Dot(rel,direction);
+            if(!float.IsFinite(depth) || depth<=.1f || depth>=stage.ViewDistance) throw new InvalidDataException("Bookmark clips measured geometry in depth.");
+            maxX=Math.Max(maxX,Math.Abs(Vector3.Dot(rel,right)/(depth*fovy*ObservedStereoZone.Width/ObservedStereoZone.Height)));
+            maxY=Math.Max(maxY,Math.Abs(Vector3.Dot(rel,up)/(depth*fovy)));
+        }
+        if(view=="survey" && (maxX>.95f || maxY>.95f)) throw new InvalidDataException("Wide survey framing clips measured patches.");
+        Console.WriteLine(FormattableString.Invariant($"PASS: SITE_BOOKMARK {view}; eye={eye}; target={stage.Target}; fov_deg={float.RadiansToDegrees(stage.FieldOfView):R}; vertices={mesh.Vertices.Length}; ndc_max_abs={maxX:R},{maxY:R}; no ground or synthetic links"));
+    }
     private static StageMesh Translate(StageMesh original, Vector3 offset)
     {
         if (original.Lod is not null || original.Painted is not null)
@@ -155,4 +235,3 @@ internal static class ObservedCommonSite
         }
     }
 }
-
