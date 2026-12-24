@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -67,11 +69,11 @@ func checkBudget(step stepper, border Border) (string, error) {
 			return "", err
 		}
 		lowest = math.Min(lowest, slices.Min(s.H))
-		if lowest < 0 {
+		if !(lowest >= 0) {
 			return "", fmt.Errorf("negative depth %.3g at step %d", lowest, n+1)
 		}
 		worst = math.Max(worst, math.Abs(s.GrainVolume()+s.Crossed-start)/start)
-		if worst > massTolerance {
+		if !(worst <= massTolerance) {
 			return "", fmt.Errorf("mass error %.3g at step %d", worst, n+1)
 		}
 		if !slices.Equal(s.Bed, bed) {
@@ -370,5 +372,52 @@ func farFromBorder(t *testing.T, s *Sim) {
 	}
 	if edge > 1e-3*sum {
 		t.Fatalf("%.2g of the sand is against the border", edge/sum)
+	}
+}
+
+func TestExtremeFiniteInputDoesNotCorruptStep(t *testing.T) {
+	law := testLaw
+	law.SlopeGain = 0
+	s, err := NewSim(2, 1, 1, []float64{-1e308, 1e308}, []float64{.1, .1}, 3, 0, Closed, law)
+	if err != nil {
+		return
+	} // explicit rejection at construction is acceptable
+	h, qx, qy := slices.Clone(s.H), slices.Clone(s.QX), slices.Clone(s.QY)
+	crossed, limited := s.Crossed, s.Limited
+	if err := s.Step(s.MaxStep()); err == nil {
+		t.Fatal("overflowing face accepted")
+	}
+	if !slices.Equal(h, s.H) || !slices.Equal(qx, s.QX) || !slices.Equal(qy, s.QY) || crossed != s.Crossed || limited != s.Limited {
+		t.Fatal("invalid step partially mutated state")
+	}
+}
+
+func TestFinalStepNaNMutantIsCaught(t *testing.T) {
+	n := 0
+	inject := func(s *Sim, dt float64) error {
+		if err := s.Step(dt); err != nil {
+			return err
+		}
+		n++
+		if n == 2000 {
+			s.H[0] = math.NaN()
+		}
+		return nil
+	}
+	if _, err := checkBudget(inject, Closed); err == nil {
+		t.Fatal("last-step NaN escaped budget checks")
+	}
+}
+
+func TestDemoPreservesExistingPicture(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "existing.png")
+	must(t, os.WriteFile(p, []byte("sentinel"), 0600))
+	if err := demo(p); err == nil {
+		t.Fatal("existing picture accepted")
+	}
+	b, err := os.ReadFile(p)
+	must(t, err)
+	if string(b) != "sentinel" {
+		t.Fatal("existing output corrupted")
 	}
 }

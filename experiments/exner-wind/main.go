@@ -67,7 +67,7 @@ func demo(picture string) error {
 			}
 		}
 	}
-	f, err := os.Create(picture)
+	f, err := os.OpenFile(picture, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}

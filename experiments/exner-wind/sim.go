@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"slices"
 )
 
 type Border int
@@ -129,12 +130,31 @@ func (s *Sim) Step(dt float64) error {
 	if err := s.check(); err != nil {
 		return err
 	}
-	if !finite(dt) || dt <= 0 || dt > s.MaxStep() {
-		return fmt.Errorf("time step %v is outside (0, %v]", dt, s.MaxStep())
+	maxDT := s.MaxStep()
+	if !finite(dt) || !(dt > 0 && dt <= maxDT) {
+		return fmt.Errorf("time step %v is outside (0, %v]", dt, maxDT)
 	}
-	s.flux()
-	s.limit(dt)
-	s.apply(dt)
+
+	// Evaluate on private copies so a failed floating-point step cannot
+	// change the depth, face fluxes or accumulated boundary loss.
+	next := *s
+	next.H, next.QX, next.QY, next.keep = slices.Clone(s.H), slices.Clone(s.QX), slices.Clone(s.QY), slices.Clone(s.keep)
+	next.flux()
+	if !finite(next.QX...) || !finite(next.QY...) {
+		return fmt.Errorf("non-finite face flux")
+	}
+	next.limit(dt)
+	if !finite(next.QX...) || !finite(next.QY...) || !finite(next.keep...) {
+		return fmt.Errorf("non-finite limited flux")
+	}
+	next.apply(dt)
+	if err := next.check(); err != nil {
+		return err
+	}
+	if !finite(next.Crossed, next.GrainVolume()) {
+		return fmt.Errorf("non-finite grain budget")
+	}
+	*s = next
 	return nil
 }
 
@@ -153,7 +173,11 @@ func (s *Sim) face(capacity float64, a, b int) float64 {
 	slope := 1.0 // the ground outside an open border is unknown: assume level
 	if to >= 0 {
 		rise := (s.Bed[to] + s.H[to]) - (s.Bed[from] + s.H[from])
-		slope = math.Min(maxSlopeFactor, math.Max(0, 1-s.Law.SlopeGain*rise/s.Cell))
+		weighted := s.Law.SlopeGain * rise / s.Cell
+		if !finite(rise, weighted) {
+			return math.NaN()
+		}
+		slope = math.Min(maxSlopeFactor, math.Max(0, 1-weighted))
 	}
 	return capacity * math.Min(1, s.H[from]/s.Law.Cover) * slope
 }
