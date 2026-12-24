@@ -41,3 +41,48 @@ Expected local CPU checks (using the pinned products):
 
 These are local deterministic geometry witnesses, not independent triangulation or a guarantee of
 visual fidelity. Keep source products, rectified photographs, derived data and captures outside Git.
+
+## Opt-in source-specific appearance recipes
+
+These two separate adjustments are **not** calibrated albedo. Sol16 may enable both; Sol15
+may enable pigment only. Neither is compatible with the provenance mode or external terrain
+and visual overrides. No change to source support, triangles, positions, camera, or default mesh.
+
+- `--observed-zone-smooth` (Sol16 only): one normal-only smoothing pass over a maximum
+  two-pixel neighborhood and 1.5 mm world-space radius; preserve a 45° crease bound.
+- `--observed-zone-pigment` (Sol15 or Sol16): two illustrative pigments blended by
+  height relative to the source-specific geometry-only fitted plane (8–25 mm transition).
+  Never copy a source photo pixel into the scene. Sol15 uses only its own coefficients.
+
+Reproduce the NumPy-only offline derivation using the matching **original** PDS signed
+big-endian spectral RAD image (not the browse image):
+
+    python experiments/observed-stereo-zone/derive-pigment.py --sol 15 --source <pinned-source-dir> --rad <original-private-RAD.IMG> --out <new-private-receipt.json>
+
+Repeat with --sol 16 and its corresponding source. The script checks every input SHA256.
+Geometry determines the plane; 160×160 native-pixel checkerboard blocks reserve held-out
+radiance measurements. The fit uses full measured geometry, but no held-out radiance
+coefficients. Calibration/holdout apparent raised-to-soil channel ratios:
+
+| Sol | Calibration | Holdout |
+| --- | --- | --- |
+| 15 | 1.518 / 1.557 / 1.540 | 1.517 / 1.559 / 1.538 |
+| 16 | 1.425 / 1.644 / 1.738 | 1.396 / 1.597 / 1.675 |
+
+These are relative apparent radiances, not material reflectance or independent transfer tests.
+Known direct Sun does not separate local incidence, atmospheric scattering and exposure.
+The two output families are an illustrative rendering recipe, not a material classification map.
+
+CPU verification and rendering (append --observed-zone-pigment for the Sol15-only mode,
+or both flags for the combined Sol16 mode):
+
+    PlanetaryExpeditions --observed-zone <pinned-Sol16-dir> --observed-zone-check --observed-zone-smooth --observed-zone-pigment
+    PlanetaryExpeditions <reference-sun.json> --observed-zone <pinned-Sol16-dir> --observed-zone-smooth --observed-zone-pigment --hidden --seconds 2 --capture-dir <private-output-dir>
+
+Local CPU evidence preserves the stock mesh SHA256 values above. All 8,800,923 Sol16
+positions and colors match stock for smoothing; 8,800,750 normals changed (minimum
+normal dot 0.8444713). Its combined pigment patch changes 2,018,744 colors with positions
+and smoothed normals identical. Sol15 pigment changes 1,972,793 colors with all 7,447,926
+positions and normals identical. Synthetic CI tests include crease and gap exclusion,
+per-source pigment endpoints and midpoint, and incompatible-mode refusal. Real GPU and
+motion validation are separate; neither recipe is enabled in the playable scene.

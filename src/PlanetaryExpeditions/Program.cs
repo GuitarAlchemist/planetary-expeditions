@@ -25,7 +25,7 @@ internal static partial class Program
     private const string CoarseDistantVariable = "PLANETARY_COARSE_CTX";
     private static int SelectDistantStride() =>
         Environment.GetEnvironmentVariable(CoarseDistantVariable) == "1" ? CoarseDistantStride : DistantStride;
-    private const string Usage = "Usage: PlanetaryExpeditions [scene.json] [--terrain tile.json [--neighbor tile.json]] [--observed-zone FOLDER [--observed-zone-provenance | --observed-zone-check]] [--no-shadows] [--distant ctx.json] [--view camera.json] [--seconds N] [--capture-dir DIR] [--trace frames.csv] [--hidden]";
+    private const string Usage = "Usage: PlanetaryExpeditions [scene.json] [--terrain tile.json [--neighbor tile.json]] [--observed-zone FOLDER [--observed-zone-provenance | [--observed-zone-smooth] [--observed-zone-pigment]] [--observed-zone-check]] [--no-shadows] [--distant ctx.json] [--view camera.json] [--seconds N] [--capture-dir DIR] [--trace frames.csv] [--hidden]";
 
     private static int Main(string[] args)
     {
@@ -52,7 +52,7 @@ internal static partial class Program
             }
             if (options.ObservedZoneCheck)
             {
-                try { ObservedStereoZone.Load(options.ObservedZonePath, false).Check(); return 0; }
+                try { ObservedStereoZone.Load(options.ObservedZonePath, false, options.ObservedZoneSmooth, options.ObservedZonePigment).Check(); return 0; }
                 catch (Exception e) when (IsUnusableTile(e) || e is InvalidOperationException or FormatException or System.Xml.XmlException)
                 {
                     Console.Error.WriteLine($"Cannot start: observed stereo: {e.Message}");
@@ -122,7 +122,7 @@ internal static partial class Program
         try
         {
             if (options.ObservedZonePath is { } observedPath)
-                stage = ObservedStereoZone.Load(observedPath, options.ObservedZoneProvenance).Stage;
+                stage = ObservedStereoZone.Load(observedPath, options.ObservedZoneProvenance, options.ObservedZoneSmooth, options.ObservedZonePigment).Stage;
             else if (options.TerrainPath is not null)
             {
                 tile = TerrainTile.Load(options.TerrainPath);
@@ -131,7 +131,7 @@ internal static partial class Program
         }
         catch (Exception e) when (IsUnusableTile(e))
         {
-            Console.Error.WriteLine($"Cannot start: terrain {options.TerrainPath}: {e.Message}");
+            Console.Error.WriteLine($"Cannot start: terrain {options.ObservedZonePath ?? options.TerrainPath}: {e.Message}");
             return 2;
         }
 
@@ -1031,6 +1031,12 @@ internal static partial class Program
                 case "--observed-zone-provenance":
                     options = options with { ObservedZoneProvenance = true };
                     break;
+                case "--observed-zone-smooth":
+                    options = options with { ObservedZoneSmooth = true };
+                    break;
+                case "--observed-zone-pigment":
+                    options = options with { ObservedZonePigment = true };
+                    break;
                 case "--observed-zone-check":
                     options = options with { ObservedZoneCheck = true };
                     break;
@@ -1051,7 +1057,8 @@ internal static partial class Program
             }
         }
 
-        if (options.ObservedZonePath is null && (options.ObservedZoneProvenance || options.ObservedZoneCheck)) return false;
+        if (options.ObservedZonePath is null && (options.ObservedZoneProvenance || options.ObservedZoneCheck || options.ObservedZoneSmooth || options.ObservedZonePigment)) return false;
+        if (options.ObservedZoneProvenance && (options.ObservedZoneSmooth || options.ObservedZonePigment)) return false;
         if (options.ObservedZonePath is not null && (options.TerrainPath is not null || options.NeighborPath is not null ||
             options.DistantPath is not null || options.ViewPath is not null ||
             options.ObservedZoneCheck && (options.CaptureDirectory is not null || options.ObservedZoneProvenance))) return false;
@@ -1059,7 +1066,7 @@ internal static partial class Program
     }
 
     private sealed record Options(
-        string ScenePath, string? TerrainPath, string? NeighborPath, bool Shadows, double Seconds, string? CaptureDirectory, string? TracePath, bool Hidden, string? DistantPath = null, string? ViewPath = null, string? ObservedZonePath = null, bool ObservedZoneProvenance = false, bool ObservedZoneCheck = false);
+        string ScenePath, string? TerrainPath, string? NeighborPath, bool Shadows, double Seconds, string? CaptureDirectory, string? TracePath, bool Hidden, string? DistantPath = null, string? ViewPath = null, string? ObservedZonePath = null, bool ObservedZoneProvenance = false, bool ObservedZoneCheck = false, bool ObservedZoneSmooth = false, bool ObservedZonePigment = false);
 
     /// <summary>Both tiles joined and the new one's mesh, or the problem that keeps it out.</summary>
     private sealed record Neighbor(TerrainTile? Joined, VulkanRenderer.GpuMesh? Mesh, string? Problem);
