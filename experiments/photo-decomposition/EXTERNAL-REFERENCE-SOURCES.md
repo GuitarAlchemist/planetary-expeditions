@@ -23,11 +23,10 @@ and links; keep the data/derivative local. No institutional endorsement.
 [Original archive directory](https://pds-geosciences.wustl.edu/m2020/urn-nasa-pds-mars2020_supercam/data_special_rmi/sol_00037/).
 The fused browse and annotated version reference exactly the same three
 calibrated RMI data products (SCAM01037, observations 01p, 05p, 10p).
-Both decoded 3143x2083 RGB; the fused image shows centimeter scale bar
-and a distance of 2551 mm. Bright facets, cavities and variable dust
-coating motivate a material model, not a measured roughness/BRDF.
-The annotated mosaic marks ten measurement locations; it is not a
-texture input, and its stitch/exposure differs from the fused version.
+The fused browse product has a captioned scale bar and observation distance;
+the annotated product marks measurement locations. Use the second product
+only to identify excluded regions and compare display-processing sensitivity.
+Neither product measures roughness/BRDF or material albedo by itself.
 PDS XML Product_Browse version 2.0, no per-file licence stated in label.
 Raw calibrated RMI and spectra must be matched before using spectra as
 constraints. Do not infer material color directly from display RGB.
@@ -38,9 +37,10 @@ SHA256:
 - annotated PNG 6d5067d1fcdd020e97f2244e3494b324975167979c9d215cf1e8b212f49e12ea
 - annotated XML f3950a8b8b11dbf4d1831cac81c0bd82b82d6db6d67a71c9563dd5b02595e81d
 
-Retrieved to ignored artifacts/supercam-hedgehog-sol37, no external
-publication. Exact credits should be resolved at product/team level
-before using visuals outside local research.
+These are public product identifiers and exact byte pins, not image samples.
+Inputs, derived recipes, previews and measured output values remain local in
+ignored artifacts. Exact credits and redistribution rights must be resolved
+at product/team level before any external publication of those materials.
 
 ## Official terms to review with each product
 

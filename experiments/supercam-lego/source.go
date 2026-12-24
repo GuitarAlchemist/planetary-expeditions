@@ -54,6 +54,13 @@ func checkLabel(raw []byte, name string) (label, error) {
 	case l.Version != "2.0" || l.Class != "Product_Browse" || len(l.Sources) != 3:
 		return l, errors.New("label is not the pinned v2.0 browse product with three source frames")
 	}
+	seen := map[string]bool{}
+	for _, source := range l.Sources {
+		if source == "" || seen[source] {
+			return l, errors.New("label has an empty or duplicate source frame")
+		}
+		seen[source] = true
+	}
 	return l, nil
 }
 

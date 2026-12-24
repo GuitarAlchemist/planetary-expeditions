@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"math"
 	"math/rand/v2"
@@ -48,6 +49,86 @@ func TestLabelMustDescribeItsPicture(t *testing.T) {
 		if _, err := checkLabel([]byte(s), fusedName); err == nil {
 			t.Errorf("label accepted after %q became %q", c[0], c[1])
 		}
+	}
+}
+
+func TestSyntheticLabelContract(t *testing.T) {
+	// Invented XML metadata, not an extracted archive label.
+	name := fusedName
+	valid := fmt.Sprintf(`<Product_Browse><Identification_Area><logical_identifier>urn:nasa:pds:mars2020_supercam:data_special_rmi:%s</logical_identifier><version_id>2.0</version_id><product_class>Product_Browse</product_class></Identification_Area><Reference_List><Internal_Reference><lid_reference>synthetic-a</lid_reference></Internal_Reference><Internal_Reference><lid_reference>synthetic-b</lid_reference></Internal_Reference><Internal_Reference><lid_reference>synthetic-c</lid_reference></Internal_Reference></Reference_List><File_Area_Browse><File><file_name>%s.png</file_name></File></File_Area_Browse></Product_Browse>`, name[:len(name)-2], name)
+	if _, err := checkLabel([]byte(valid), name); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range [][2]string{{"<version_id>2.0", "<version_id>1.0"}, {"synthetic-a", ""}, {"<file_name>" + name, "<file_name>wrong"}} {
+		if _, err := checkLabel([]byte(strings.ReplaceAll(valid, change[0], change[1])), name); err == nil {
+			t.Errorf("bad label accepted: %v", change)
+		}
+	}
+}
+
+func TestFrozenMaskSyntheticHoldout(t *testing.T) {
+	// 6+ windows on each side, separated by the same gap as the pinned recipe.
+	const w, h = 2848, 512
+	p := &picture{W: w, H: h, Lum: make([]float64, w*h), Warm: make([]float64, w*h), Valid: make([]bool, w*h)}
+	for i := range p.Lum {
+		x, y := float64(i%w), float64(i/w)
+		p.Valid[i] = true
+		p.Lum[i] = -1.8 + .08*math.Sin(x*.81+y*.13) + .1*math.Cos(x*.067-y*.093)
+		p.Warm[i] = .2 + .1*math.Cos(x*.032+y*.013)
+	}
+	// Mask a known synthetic drawn mark. It must not enter any window.
+	box := image.Rect(100, 100, 110, 110)
+	p.bar(box)
+	if checkWindow(p.validSums(), w, h, image.Rect(0, 0, window, window)) == nil {
+		t.Fatal("window over synthetic annotation accepted")
+	}
+	before, err := observe(p, calibration, .025, math.NaN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h0, err := observe(p, holdout, .025, before.WarmCut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range p.Lum {
+		if i%w >= farFrom {
+			p.Lum[i] *= 2
+			p.Warm[i] += 1
+		}
+	}
+	after, err := observe(p, calibration, .025, math.NaN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("held-out values altered the frozen-mask calibration")
+	}
+	h1, err := observe(p, holdout, .025, before.WarmCut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reflect.DeepEqual(h0, h1) {
+		t.Fatal("mutant has no effect on held-out evidence")
+	}
+}
+
+func TestUnsupportedContrastRefused(t *testing.T) {
+	c := Observed{Grain: make([]Band, levels)}
+	for i := range c.Grain {
+		c.Grain[i].RMS = .1
+	}
+	if err := checkBands(c); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []float64{0, math.NaN(), math.Inf(1)} {
+		c.Grain[0].RMS = bad
+		if err := checkBands(c); err == nil {
+			t.Errorf("unsupported band accepted: %g", bad)
+		}
+	}
+	c.Grain[0].RMS = .1
+	if _, err := build(c, .025, 1); err == nil {
+		t.Fatal("missing bright-patch evidence accepted")
 	}
 }
 
@@ -138,12 +219,14 @@ func TestAssumedNeverPassesForMeasured(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, spoil := range map[string]func(*Recipe){
-		"measured roughness": func(r *Recipe) { r.Hypotheses[0].Status = "MEASURED" },
-		"single value":       func(r *Recipe) { r.Hypotheses[0].Range = [2]float64{0.4, 0.4} },
-		"no basis":           func(r *Recipe) { r.Hypotheses[0].Basis = "" },
-		"render allowed":     func(r *Recipe) { r.RenderAllowed = true },
-		"material measured":  func(r *Recipe) { r.MaterialStatus = "MEASURED" },
-		"promoted":           func(r *Recipe) { r.Status = "PASS" },
+		"empty material assumptions": func(r *Recipe) { r.Hypotheses = nil },
+		"infinite range":             func(r *Recipe) { r.Hypotheses[0].Range[1] = math.Inf(1) },
+		"measured roughness":         func(r *Recipe) { r.Hypotheses[0].Status = "MEASURED" },
+		"single value":               func(r *Recipe) { r.Hypotheses[0].Range = [2]float64{0.4, 0.4} },
+		"no basis":                   func(r *Recipe) { r.Hypotheses[0].Basis = "" },
+		"render allowed":             func(r *Recipe) { r.RenderAllowed = true },
+		"material measured":          func(r *Recipe) { r.MaterialStatus = "MEASURED" },
+		"promoted":                   func(r *Recipe) { r.Status = "PASS" },
 	} {
 		r := good()
 		spoil(&r)

@@ -51,9 +51,30 @@ func (r Recipe) validate() error {
 	if r.RenderAllowed || r.Status != "HOLD" || r.MaterialStatus != "NOT_MEASURED" {
 		return errors.New("a recipe from display pixels must stay HOLD, NOT_MEASURED and not renderable")
 	}
+	if len(r.Hypotheses) == 0 {
+		return errors.New("unresolved material hypotheses must be explicit")
+	}
 	for _, h := range r.Hypotheses {
-		if h.Status != "ASSUMED" || h.Basis == "" || !(h.Range[0] < h.Range[1]) {
+		if h.Status != "ASSUMED" || h.Property == "" || h.Basis == "" ||
+			!finite(h.Range[0]) || !finite(h.Range[1]) || !(h.Range[0] < h.Range[1]) ||
+			!finite(h.ScaleMM) || h.ScaleMM < 0 {
 			return fmt.Errorf("%s: a material value must be an ASSUMED range with a basis", h.Property)
+		}
+	}
+	return nil
+}
+
+func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+
+// Relative errors and the positive-power fit are only meaningful when each
+// measured band has a finite, nonzero witness. An unsupported band is not zero.
+func checkBands(o Observed) error {
+	if len(o.Grain) != levels {
+		return errors.New("NOT_MEASURED: incomplete contrast bands")
+	}
+	for l, b := range o.Grain {
+		if !finite(b.RMS) || b.RMS <= 0 {
+			return fmt.Errorf("NOT_MEASURED: band %d has no finite positive contrast", l+1)
 		}
 	}
 	return nil
@@ -64,10 +85,17 @@ func calibrate(p *picture, mm float64) (Recipe, error) {
 	if err != nil {
 		return Recipe{}, err
 	}
+	if err := checkBands(c); err != nil {
+		return Recipe{}, err
+	}
+	bricks, err := build(c, mm, calibrationSeed)
+	if err != nil {
+		return Recipe{}, err
+	}
 	r := Recipe{
 		Schema: "planetary-supercam-appearance-recipe/1", Status: "HOLD", MaterialStatus: "NOT_MEASURED",
 		ObservedDomain: "ln of 8-bit browse display luminance; not radiance, not albedo",
-		MMPerPixel:     mm, Observed: c, Bricks: build(c, mm, calibrationSeed),
+		MMPerPixel:     mm, Observed: c, Bricks: bricks,
 	}
 	// One light direction cannot split pigment from relief, so each grain size
 	// gets both extremes. Upper ends assume a 2.2 display curve and, for slope,
@@ -148,22 +176,24 @@ type Input struct {
 }
 
 type Receipt struct {
-	Schema     string            `json:"schema"`
-	Mandate    string            `json:"mandate"`
-	Status     string            `json:"status"`
-	Inputs     []Input           `json:"inputs"`
-	LIDs       []string          `json:"product_lids"`
-	Frames     []string          `json:"source_frames_shared_by_both_mosaics"`
-	CodeSHA    string            `json:"code_sha256"`
-	Scale      map[string]any    `json:"scale"`
-	Split      map[string]any    `json:"split"`
-	Holdout    Observed          `json:"observed_holdout"`
-	Replay     []map[string]any  `json:"holdout_grain_by_scale"`
-	Scores     map[string]any    `json:"mean_relative_error"`
-	Stitch     []float64         `json:"annotated_over_fused_rms_by_scale"`
-	Limits     []string          `json:"limits"`
-	Outputs    map[string]string `json:"outputs_sha256"`
-	RecipeFile string            `json:"recipe"`
+	Schema         string            `json:"schema"`
+	Mandate        string            `json:"mandate"`
+	Status         string            `json:"status"`
+	RenderAllowed  bool              `json:"renderAllowed"`
+	MaterialStatus string            `json:"materialStatus"`
+	Inputs         []Input           `json:"inputs"`
+	LIDs           []string          `json:"product_lids"`
+	Frames         []string          `json:"source_frames_shared_by_both_mosaics"`
+	CodeSHA        string            `json:"code_sha256"`
+	Scale          map[string]any    `json:"scale"`
+	Split          map[string]any    `json:"split"`
+	Holdout        Observed          `json:"observed_holdout"`
+	Replay         []map[string]any  `json:"holdout_grain_by_scale"`
+	Scores         map[string]any    `json:"mean_relative_error"`
+	Stitch         []float64         `json:"annotated_over_fused_rms_by_scale"`
+	Limits         []string          `json:"limits"`
+	Outputs        map[string]string `json:"outputs_sha256"`
+	RecipeFile     string            `json:"recipe"`
 }
 
 func prepare(dir string) (fused, marked *picture, box image.Rectangle, labels [2]label, err error) {
@@ -171,6 +201,10 @@ func prepare(dir string) (fused, marked *picture, box image.Rectangle, labels [2
 		return
 	}
 	if marked, labels[1], err = loadPicture(dir, annotatedName); err != nil {
+		return
+	}
+	if fused.W != marked.W || fused.H != marked.H {
+		err = errors.New("the pinned mosaics do not have a common pixel grid")
 		return
 	}
 	for i := range labels[0].Sources {
@@ -208,6 +242,9 @@ func run(dir, out string) error {
 	if err != nil {
 		return err
 	}
+	if err := checkBands(held); err != nil {
+		return err
+	}
 	want, cal := rms(held), rms(recipe.Observed)
 	tile := render(recipe.Bricks, mm, evaluationSeed)
 	syn := measure(tile)
@@ -221,7 +258,7 @@ func run(dir, out string) error {
 	}
 	turnedE := measure(render(turned, mm, evaluationSeed))
 
-	r := Receipt{Schema: "planetary-supercam-lego-receipt/1", Mandate: "MARS-LEGO-SUPERCAM-01", Status: "HOLD",
+	r := Receipt{Schema: "planetary-supercam-lego-receipt/1", Mandate: "MARS-LEGO-SUPERCAM-01", Status: "HOLD", RenderAllowed: false, MaterialStatus: "NOT_MEASURED",
 		LIDs: []string{labels[0].LID, labels[1].LID}, Frames: labels[0].Sources, Holdout: held, Outputs: map[string]string{}, RecipeFile: "recipe.json"}
 	for _, n := range []string{fusedName, annotatedName} {
 		for _, e := range []string{".png", ".xml"} {
@@ -264,19 +301,31 @@ func run(dir, out string) error {
 			at = append(at, w)
 		}
 	}
+	if len(at) < 6 {
+		return errors.New("NOT_MEASURED: too few common stitch windows")
+	}
 	a, b := grain(fused.Lum, fused.W, fused.H, at, mm), grain(marked.Lum, marked.W, marked.H, at, mm)
+	if err := checkBands(Observed{Grain: a}); err != nil {
+		return err
+	}
+	if err := checkBands(Observed{Grain: b}); err != nil {
+		return err
+	}
 	for l := range a {
 		r.Stitch = append(r.Stitch, b[l].RMS/a[l].RMS)
 	}
 	r.Limits = []string{
 		"The input is an 8-bit browse picture. Its display curve, white balance and sharpening are unknown: these are display contrasts, not radiance.",
-		"The other published stitch of the same frames changes every contrast, see annotated_over_fused_rms_by_scale: absolute strength is no better known than that.",
+		"The second stitch of the same frames gives different display contrasts; the ratios show processing sensitivity, not a calibrated uncertainty bound.",
 		"Calibrated RMI frames were not available locally, so albedo, roughness, slope and depth are ASSUMED ranges.",
+		"The two illustrative pigment/relief scenarios are not physical uncertainty bounds; coupled illumination, pigment and relief remain ambiguous.",
 		"Holdout is other ground on the same rock, same Sol and same light. It is not an independent target.",
+		"Support masks and scale are selected from the paired full images before the split; the recipe is fitted only to calibration display samples with these choices frozen.",
+		"Pixel scale is a caption-based nominal projection, not the measured surface tangent metric.",
 		"Both mosaics come from the same three frames and do not confirm each other.",
 		"The two finest scales may show lens blur, focus and stitching as much as rock.",
 		"Cavities are too few for a size law and are not in the synthetic tile.",
-		"Matching contrast by size is not matching the look: real glints gather on facet crests, here they are scattered, and rims, cracks and edges are missing.",
+		"Matching contrast by size is not matching the look: bright-patch candidates have spatial structure in the browse image; here they are scattered, and rims, cracks and edges are missing.",
 		"Glint cover does not carry over: compare facet_glints of recipe.json with observed_holdout.",
 		"Grain bricks have the same strength in every direction; the rock does not.",
 	}

@@ -157,6 +157,9 @@ func patches(w, h int, mark []bool, contrast func(int) float64, areaPx, mm, minM
 // observe measures one region. warmCut is NaN when the region sets its own
 // cut (calibration) and the frozen calibration value for the holdout.
 func observe(p *picture, r region, mm, warmCut float64) (Observed, error) {
+	if !finite(mm) || mm <= 0 {
+		return Observed{}, errors.New("NOT_MEASURED: invalid nominal pixel scale")
+	}
 	at := r.windows(p)
 	if len(at) < 6 {
 		return Observed{}, fmt.Errorf("only %d clean windows", len(at))
@@ -307,8 +310,19 @@ func measure(f []float64) (e [levels]float64) {
 }
 
 // build turns a calibration measurement into bricks. It sees nothing else.
-func build(c Observed, mm float64, seed uint64) []Brick {
+func build(c Observed, mm float64, seed uint64) ([]Brick, error) {
+	if err := checkBands(c); err != nil {
+		return nil, err
+	}
+	if c.Facets.Count <= 0 || !finite(c.Facets.MedianMM) || c.Facets.MedianMM <= 0 ||
+		!finite(c.Facets.AreaFraction) || c.Facets.AreaFraction <= 0 || c.Facets.AreaFraction >= 1 ||
+		!finite(c.Facets.ContrastLn) || c.Facets.ContrastLn <= 0 {
+		return nil, errors.New("NOT_MEASURED: no supported bright-patch brick")
+	}
 	b := glintBrick(c, mm, seed)
+	if b.Kind != "facet_glint" || !finite(b.ScaleMM) || b.ScaleMM <= 0 {
+		return nil, errors.New("NOT_MEASURED: no usable bright-patch scale")
+	}
 	base := measure(render([]Brick{b}, mm, seed))
 	resp := responses(seed)
 	var want, a [levels]float64
@@ -337,15 +351,21 @@ func build(c Observed, mm float64, seed uint64) []Brick {
 				down += w * resp[k][l] * fit[k]
 			}
 			if a[l] > 0 {
+				if !finite(up) || !finite(down) || !(down > 0) {
+					return nil, errors.New("NOT_MEASURED: unsupported power-fit step")
+				}
 				a[l] *= up / down
 			}
 		}
 	}
 	out := []Brick{}
 	for l := 0; l < levels; l += 2 {
+		if !finite(a[l]) || a[l] < 0 {
+			return nil, errors.New("NOT_MEASURED: nonfinite brick power")
+		}
 		out = append(out, Brick{"grain", float64(int(2)<<l) * mm, math.Sqrt(a[l]), 0})
 	}
-	return append(out, b)
+	return append(out, b), nil
 }
 
 // responses[k][l] is the power a unit brick of level l+1 puts in Haar level k+1.
