@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Xml.Linq;
 using PlanetaryExpeditions.SceneReload;
 
@@ -82,8 +84,6 @@ internal static class ObservedCommonSite
         if (first.Placement.Drive != 110 || second.Placement.Drive != 386 || first.Placement.Site != 3 || second.Placement.Site != 3)
             throw new InvalidDataException("Survey requires the distinct pinned Sol15 and Sol16 SITE_FRAME 3 acquisitions.");
         var anchor = first.Placement;
-        var a = Place(first,anchor);
-        var b = Place(second,anchor);
         if (view is "sol15" or "sol16")
         {
             var is15 = view=="sol15";
@@ -91,10 +91,17 @@ internal static class ObservedCommonSite
             var expectedEl = is15 ? 75.9686 : 76.9911;
             if (Math.Abs(sun.Azimuth-expectedAz)>1e-5 || Math.Abs(sun.Elevation-expectedEl)>1e-5)
                 throw new InvalidDataException("Source camera bookmark requires its own pinned SUN angles.");
-            return is15 ? a : b;
+            // Render precision origin is per acquisition: use the EXACT existing source-relative
+            // Stage (including its shadow centre and vertex bytes). Common placement stays metadata.
+            var selected=is15?first:second;
+            var origin=selected.Placement.CameraOffsetFrom(anchor);
+            Console.WriteLine(FormattableString.Invariant($"SITE_BOOKMARK_ORIGIN {view}; site={anchor.Site}; drive={selected.Placement.Drive}; shared_origin_world_eus={origin}; native_camera_site_ned={selected.Placement.CameraSite}; render_origin=own optical centre; no geometry translation in renderer"));
+            return selected.Stage;
         }
         if (view!="survey") throw new InvalidDataException("Unknown common-site bookmark.");
         // Both patch centres fit in a top-down, baseline-horizontal survey at the same metric scale.
+        var a = Place(first,anchor);
+        var b = Place(second,anchor);
         var center=(a.ShadowCenter+b.ShadowCenter)/2;
         var horizontal=b.ShadowCenter-a.ShadowCenter;
         horizontal.Y=0;
@@ -124,7 +131,7 @@ internal static class ObservedCommonSite
         return new StageMesh(result.MoveToImmutable());
     }
 
-    public static void CheckSurvey(Stage stage, string view, LandingMarker marker)
+    public static void CheckSurvey(Stage stage, string view, LandingMarker marker, ObservedStereoZone first, ObservedStereoZone second)
     {
         if (stage.Ground is not null || stage.Contact is not null || stage.Gravity != 0 || stage.FixedViewUp is not { } up)
             throw new InvalidDataException("Survey must not imply supported ground.");
@@ -138,6 +145,39 @@ internal static class ObservedCommonSite
         var mesh=stage.BuildMesh(marker);
         var expected=view=="sol15"?7_447_926:view=="sol16"?8_800_923:16_248_849;
         if(mesh.Vertices.Length!=expected) throw new InvalidDataException("Unexpected bookmark geometry count.");
+        var hash=Convert.ToHexStringLower(SHA256.HashData(MemoryMarshal.AsBytes(mesh.Vertices.AsSpan())));
+        if(view is "sol15" or "sol16")
+        {
+            var drive=view=="sol15"?110:386;
+            var source=first.Placement.Drive==drive?first:second;
+            var reference=source.Stage;
+            var pinnedHash=view=="sol15"?"b9fef1a884fcb73f32997c2add2c4e5f6d8830fe7da3b20a91e6f2eb8dba251d":"16ff0253be20580ded37c36dacf5bf95265dd2896cd7cfc6291db6095f101487";
+            if ((stage with { BuildMesh=reference.BuildMesh })!=reference || hash!=pinnedHash)
+                throw new InvalidDataException("Source bookmark differs from its original stage or observed mesh bytes.");
+            Console.WriteLine($"PASS: local source stage exact; reference mesh SHA256={hash}");
+        }
+        else
+        {
+            // Check survey ordering and offsets against stock source meshes directly (no Combine).
+            if(first.Placement.Drive==386)(first,second)=(second,first);
+            int start=0;
+            foreach(var source in new[]{first,second})
+            {
+                var sourceMesh=source.BuildMesh();
+                var shift=source.Placement.CameraOffsetFrom(first.Placement);
+                for(var i=0;i<sourceMesh.Vertices.Length;i++)
+                {
+                    var sourceV=sourceMesh.Vertices[i];
+                    var v=mesh.Vertices[start+i];
+                    var position=shift==Vector3.Zero?sourceV.Position:sourceV.Position+shift;
+                    if(v.Position!=position || v.Normal!=sourceV.Normal || v.Color!=sourceV.Color)
+                        throw new InvalidDataException("Survey vertex differs from its original common placement.");
+                }
+                start+=sourceMesh.Vertices.Length;
+            }
+            if(start!=mesh.Vertices.Length) throw new InvalidDataException("Survey contains unaccounted vertices.");
+            Console.WriteLine($"PASS: survey positions, normals and colors exact against common-site placement oracle; mesh SHA256={hash}");
+        }
         var right=Vector3.Normalize(Vector3.Cross(direction,up));
         var fovy=MathF.Tan(stage.FieldOfView/2);
         float maxX=0,maxY=0;

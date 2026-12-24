@@ -133,7 +133,7 @@ internal static partial class Program
                     stage = ObservedCommonSite.SurveyStage(zone, other, options.ObservedSiteView!, reloader.ActiveScene!.Sun!);
                     if (options.ObservedZoneCheck)
                     {
-                        ObservedCommonSite.CheckSurvey(stage, options.ObservedSiteView!, reloader.ActiveScene!.Marker!);
+                        ObservedCommonSite.CheckSurvey(stage, options.ObservedSiteView!, reloader.ActiveScene!.Marker!, zone, other);
                         return 0;
                     }
                 }
