@@ -38,11 +38,11 @@ internal sealed class ObservedStereoZone
     private readonly bool[] _valid;
     private readonly Vector3 _axis, _up, _center;
     private readonly float _fov, _radius;
-    private readonly bool _provenance;
+    private readonly bool _provenance, _smooth, _pigment;
 
-    private ObservedStereoZone(Contract contract, Vector3[] points, bool[] valid, Vector3 axis, Vector3 up, float focal, bool provenance)
+    private ObservedStereoZone(Contract contract, Vector3[] points, bool[] valid, Vector3 axis, Vector3 up, float focal, bool provenance, bool smooth = false, bool pigment = false)
     {
-        (_contract, _points, _valid, _axis, _up, _provenance) = (contract, points, valid, axis, up, provenance);
+        (_contract, _points, _valid, _axis, _up, _provenance, _smooth, _pigment) = (contract, points, valid, axis, up, provenance, smooth, pigment);
         _fov = 2 * MathF.Atan(Height / (2 * focal));
         var lo = new Vector3(float.PositiveInfinity); var hi = new Vector3(float.NegativeInfinity);
         for (var i = 0; i < points.Length; i++)
@@ -98,16 +98,56 @@ internal sealed class ObservedStereoZone
             Conflict(false, true, []) is null || Conflict(true, false, []) is null ||
             Conflict(true, true, ["planetary_moon_fixture"]) is null)
             throw new InvalidDataException("Synthetic isolated-mode guard failed.");
-        Console.WriteLine("PASS: observed stereo synthetic mesh, missing corner, depth break, provenance, camera roll and mode guard");
+        // Construct an isolated neighborhood: one compatible sloped normal, one crease, one missing sample.
+        var area = new Vector3[points.Length];
+        var tilted = Vector3.Normalize(new Vector3(0, .5f, 1));
+        area[0] = Vector3.UnitZ;
+        area[1] = tilted;
+        area[Width] = Vector3.UnitX; // 90-degree crease, must not enter the weighted average
+        var shading = zone.CreaseNormals(area);
+        if (Vector3.Distance(shading[0], Vector3.Normalize(2 * Vector3.UnitZ + tilted)) > 1e-6f ||
+            shading[Width + 1] != Vector3.Zero || shading[Width] != Vector3.UnitX)
+            throw new InvalidDataException("Synthetic normal smoothing crossed a crease or a gap.");
+
+        // Independent frozen endpoint/midpoint checks, not values from the recipe implementation.
+        CheckPigment(Contracts.Single(c => c.Sol == 15), -1.90212441f, new(.63743213f, .46710433f, .32349564f));
+        CheckPigment(Contracts.Single(c => c.Sol == 16), -1.85624918f, new(.5985f, .4932f, .36498f));
+        void CheckPigment(Contract contract, float intercept, Vector3 raised)
+        {
+            var source = new ObservedStereoZone(contract with { Source = "synthetic-fixture" },
+                points, valid, axis, up, 1000, false);
+            var soil = new Vector3(.42f, .30f, .21f);
+            Vector3 At(float h) => source.GeologicalPigment(new(0, intercept + h, 0));
+            if (Vector3.Distance(At(.004f), soil) > 1e-6f ||
+                Vector3.Distance(At(.0165f), (soil + raised) / 2) > 1e-5f ||
+                Vector3.Distance(At(.026f), raised) > 1e-6f)
+                throw new InvalidDataException($"Synthetic Sol{contract.Sol} independent pigment endpoints or blend failed.");
+        }
+
+        var sol15 = Contracts.Single(c => c.Sol == 15);
+        var sol16 = Contracts.Single(c => c.Sol == 16);
+        ValidateVariants(sol15, false, true, false);
+        ValidateVariants(sol16, true, true, false);
+        MustRefuse(() => ValidateVariants(sol15, true, false, false));
+        MustRefuse(() => ValidateVariants(sol16, true, false, true));
+        MustRefuse(() => ValidateVariants(sol16, false, true, true));
+        static void MustRefuse(Action action)
+        {
+            try { action(); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidDataException("Synthetic incompatible mode was accepted.");
+        }
+        Console.WriteLine("PASS: observed stereo synthetic mesh, gaps, depth, provenance, camera roll, crease, separate pigments and mode guards");
     }
     private sealed record Camera(Vector3 C, Vector3 A, Vector3 H, Vector3 V, Vector3 O, Vector3 R);
 
-    public static ObservedStereoZone Load(string folder, bool provenance)
+    public static ObservedStereoZone Load(string folder, bool provenance, bool smooth = false, bool pigment = false)
     {
         var radBytes = File.ReadAllBytes(Path.Combine(folder, "rad.xml"));
         var radHash = Convert.ToHexStringLower(SHA256.HashData(radBytes));
         var contract = Contracts.SingleOrDefault(x => x.RadHash == radHash)
             ?? throw new InvalidDataException("Observed stereo RAD label is not in the pinned source table.");
+        ValidateVariants(contract, smooth, pigment, provenance);
         var rad = XDocument.Parse(System.Text.Encoding.UTF8.GetString(radBytes));
         var label = XDocument.Parse(System.Text.Encoding.UTF8.GetString(Pinned(folder, "xyr.xml", contract.LabelHash)));
         _ = Pinned(folder, "browse.png", contract.PhotoHash); // identity only, never texture the mesh
@@ -151,7 +191,7 @@ internal sealed class ObservedStereoZone
             points[i] = Rotate(p - camera.C);
             valid[i] = true;
         }
-        return new(contract, points, valid, axis, up, focal, provenance);
+        return new(contract, points, valid, axis, up, focal, provenance, smooth, pigment);
     }
 
     private static Camera ReadCamera(XDocument document)
@@ -182,13 +222,14 @@ internal sealed class ObservedStereoZone
     }
 
     public Stage Stage => new($"NASA Mars 2020 Sol {_contract.Sol} - observed stereo only (illustration)",
-        Vector3.Zero, _axis, 10f, _center, _radius, _ => BuildMesh(), FieldOfView: _fov, FixedViewUp: _up);
+        Vector3.Zero, _axis, 10f, _center, _radius, _ => BuildMesh(_smooth, _pigment), FieldOfView: _fov, FixedViewUp: _up);
 
     private readonly record struct Triangle(int A, int B, int C);
 
     /// <summary>Only adjacent observed source pixels; reject long and near-edge-on links. No vertices are synthesized.</summary>
-    public StageMesh BuildMesh()
+    public StageMesh BuildMesh(bool smooth = false, bool pigment = false)
     {
+        ValidateVariants(_contract, smooth, pigment, _provenance);
         var normals = new Vector3[_points.Length];
         var triangles = new List<Triangle>(_valid.Count(x => x) * 2);
         var maxEdge = 0f;
@@ -213,6 +254,7 @@ internal sealed class ObservedStereoZone
             { Add(a, b, d); Add(b, c, d); }
         }
 
+        var shaded = smooth ? CreaseNormals(normals) : null;
         var vertices = ImmutableArray.CreateBuilder<Vertex>(checked(triangles.Count * 3));
         foreach (var t in triangles)
         {
@@ -239,15 +281,125 @@ internal sealed class ObservedStereoZone
         }
         void Corner(int i)
         {
-            var n = Vector3.Normalize(normals[i]);
-            // A single illustrative color, independent of the source image. Provenance shows only observed geometry.
-            vertices.Add(new(_points[i], n, _provenance ? new(0.05f, 0.44f, 0.28f) : new(0.42f, 0.30f, 0.21f)));
+            var n = shaded is null ? Vector3.Normalize(normals[i]) : shaded[i];
+            // Illustrative color or geometry-only calibrated apparent pigment; never a source photo texture.
+            vertices.Add(new(_points[i], n, _provenance ? new(0.05f, 0.44f, 0.28f) : pigment ? GeologicalPigment(_points[i]) : SoilPigment));
         }
+    }
+
+    // Normal smoothing has only been evaluated on Sol16. Pigment is per-source and may only use
+    // its own frozen calibration. The closed contract table still refuses arbitrary acquisitions.
+    private static void ValidateVariants(Contract contract, bool smooth, bool pigment, bool provenance)
+    {
+        if (provenance && (smooth || pigment))
+            throw new InvalidDataException("Observed stereo variants must be isolated from provenance.");
+        if (contract.Sol != 16 && smooth)
+            throw new InvalidDataException("Observed stereo smooth is a Sol16-only experiment.");
+        if (contract.Sol is not (15 or 16) && pigment)
+            throw new InvalidDataException("No geological pigment recipe is calibrated for this source.");
+    }
+
+    private static readonly Vector3 SoilPigment = new(.42f,.30f,.21f);
+    // Geometry-only plane fitted to lower/middle heights of the actual Sol16 patch.
+    // Relative channel factors from flat, well-oriented soil/raised calibration bins in the RAD image;
+    // not reflectance. Holdout bins were reserved and did not set these values.
+    private static readonly Vector3 RaisedPigment = SoilPigment * new Vector3(1.425f,1.644f,1.738f);
+    // Sol15 has its own plane and ratios from the calibration half of the pinned spectral RAD.
+    // Holdout checkerboard samples are not used for its coefficients; no Sol16 transfer.
+    private static readonly Vector3 Sol15RaisedPigment = SoilPigment * new Vector3(1.51769555f,1.55701443f,1.54045541f);
+    private float RaisedWeight(Vector3 p)
+    {
+        var residual = _contract.Sol == 15
+            ? p.Y-(-.00521497f*p.X+.03836848f*p.Z-1.90212441f)
+            : p.Y-(-.03297544f*p.X-.00729118f*p.Z-1.85624918f);
+        // Same 8..25 mm blend as Sol16; those are rendering recipe bounds, not additional observations.
+        var t=Math.Clamp((residual-.008f)/.017f,0,1);
+        return t*t*(3-2*t);
+    }
+    private Vector3 GeologicalPigment(Vector3 p) => Vector3.Lerp(SoilPigment,
+        _contract.Sol == 15 ? Sol15RaisedPigment : RaisedPigment,RaisedWeight(p));
+
+    // One bounded normal-only neighborhood. No interpolation of positions or invented mesh.
+    // A 1.5 mm world-space radius and 45-degree crease guard prevent indiscriminate blur.
+    private Vector3[] CreaseNormals(Vector3[] areaNormals)
+    {
+        var unit = new Vector3[areaNormals.Length];
+        for (var i=0;i<unit.Length;i++)
+            if (areaNormals[i].LengthSquared()>0) unit[i]=Vector3.Normalize(areaNormals[i]);
+        var result = new Vector3[unit.Length];
+        for (var i=0;i<unit.Length;i++)
+        {
+            if(unit[i]==Vector3.Zero) continue;
+            var x=i%Width; var y=i/Width; var original=unit[i]; var sum=2*original;
+            for(var oy=-2;oy<=2;oy++)for(var ox=-2;ox<=2;ox++)
+            {
+                if((ox==0&&oy==0)||x+ox<0||x+ox>=Width||y+oy<0||y+oy>=Height) continue;
+                var j=(y+oy)*Width+x+ox;
+                if(unit[j]==Vector3.Zero||Vector3.Dot(original,unit[j])<.70710678f) continue;
+                if(Vector3.DistanceSquared(_points[i],_points[j])>.0015f*.0015f) continue;
+                sum+=unit[j];
+            }
+            result[i]=Vector3.Normalize(sum);
+        }
+        return result;
     }
 
     public void Check()
     {
         var mesh = BuildMesh();
+        if(_smooth)
+        {
+            var candidate=BuildMesh(smooth:true).Vertices.AsSpan();
+            var stock=mesh.Vertices.AsSpan();
+            if(candidate.Length!=stock.Length)throw new InvalidDataException("normal-only variant changed vertex count");
+            int changed=0;float minDot=1;
+            for(var i=0;i<stock.Length;i++)
+            {
+                if(candidate[i].Position!=stock[i].Position||candidate[i].Color!=stock[i].Color)
+                    throw new InvalidDataException("normal-only variant changed measured geometry or pigment");
+                var dot=Vector3.Dot(candidate[i].Normal,stock[i].Normal);
+                if(!float.IsFinite(dot)||Math.Abs(candidate[i].Normal.Length()-1)>1e-5f||dot<.70710f)
+                    throw new InvalidDataException("normal-only variant violated crease bound");
+                if(candidate[i].Normal!=stock[i].Normal)changed++;
+                minDot=Math.Min(minDot,dot);
+            }
+            if(changed==0)throw new InvalidDataException("no effective normal change");
+            Console.WriteLine($"PASS: crease normals only; {stock.Length} exact positions and colors; {changed} changed normals; minimum normal dot={minDot:R}");
+        }
+        if(_pigment)
+        {
+            if (_contract.Sol == 15)
+            {
+                // Independent expected endpoint/midpoint colors from the Sol15 source receipt.
+                // At X=Z=0 the plane intercept is -1.90212441 m, blend starts at 8 mm.
+                var soil = new Vector3(.42f,.30f,.21f);
+                var raised = new Vector3(.63743213f,.46710433f,.32349564f);
+                Vector3 At(float h) => GeologicalPigment(new Vector3(0,-1.90212441f+h,0));
+                if (Vector3.Distance(At(.004f),soil)>1e-6f ||
+                    Vector3.Distance(At(.0165f),(soil+raised)/2)>1e-5f ||
+                    Vector3.Distance(At(.026f),raised)>1e-6f)
+                    throw new InvalidDataException("Sol15 pigment endpoint or transition differs from its own calibration.");
+                Console.WriteLine("PASS: Sol15-only independent pigment endpoints and midpoint (8..25 mm blend)");
+            }
+            var baseline=BuildMesh(_smooth).Vertices.AsSpan();
+            var painted=BuildMesh(_smooth,true).Vertices.AsSpan();
+            if(painted.Length!=baseline.Length)throw new InvalidDataException("pigment changed source mesh count");
+            int changed=0;
+            for(var i=0;i<baseline.Length;i++)
+            {
+                if(painted[i].Position!=baseline[i].Position||painted[i].Normal!=baseline[i].Normal)
+                    throw new InvalidDataException("pigment changed geometry or shading normals");
+                var expected=GeologicalPigment(baseline[i].Position);
+                if(painted[i].Color!=expected)throw new InvalidDataException("color not from geometry-only recipe");
+                if(painted[i].Color!=baseline[i].Color)
+                {
+                    if(RaisedWeight(baseline[i].Position)<=0)throw new InvalidDataException("pigment escaped raised support");
+                    changed++;
+                }
+            }
+            if(changed==0)throw new InvalidDataException("pigment recipe had no raised surfaces");
+            Console.WriteLine($"PASS: geological pigment only; {baseline.Length} exact positions and normals; {changed} changed pigment vertices");
+        }
         var span = mesh.Vertices.AsSpan();
         var hash = Convert.ToHexStringLower(SHA256.HashData(MemoryMarshal.AsBytes(span)));
         if (_valid.Count(x => x) != _contract.ObservedPoints || span.Length % 3 != 0 || span.Length < 3_000_000 ||
