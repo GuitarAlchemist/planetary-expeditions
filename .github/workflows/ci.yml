@@ -97,3 +97,20 @@ jobs:
       - name: Check identifiability and held-out-light controls
         working-directory: experiments/inverse-lambert
         run: go test -count=1 -v ./...
+
+  relief-morphology:
+    name: Synthetic morphology and support diagnostics
+    if: ${{ toJSON(github.event.repository.private) == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: experiments/relief-morphology/go.mod
+          cache: false
+      - name: Check full support, metric grid and phase negative controls
+        working-directory: experiments/relief-morphology
+        run: go test -count=1 -v ./...
