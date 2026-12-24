@@ -80,3 +80,20 @@ jobs:
       - name: Run deterministic synthetic controls
         working-directory: experiments/sol22-seeds
         run: go test -count=1 -v ./...
+
+  inverse-lambert:
+    name: Synthetic Lambertian inverse diagnostic
+    if: ${{ toJSON(github.event.repository.private) == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: experiments/inverse-lambert/go.mod
+          cache: false
+      - name: Check identifiability and held-out-light controls
+        working-directory: experiments/inverse-lambert
+        run: go test -count=1 -v ./...
