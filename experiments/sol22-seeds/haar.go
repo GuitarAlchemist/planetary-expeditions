@@ -42,8 +42,8 @@ func unhaar(base float64, levels [][3][]float64) []float64 {
 // Bands holds mean squared height per cell, m^2, for each level. Added over all
 // levels and directions it gives the mean squared height of the window.
 type Bands struct {
-	Across []float64 `json:"left_right_m2"` // true metric scale: cell width x 2^level
-	Upward []float64 `json:"top_bottom_m2"` // scale is longer by 1/facing
+	Across []float64 `json:"left_right_m2"` // image-column direction; physical tangent scale is unmeasured
+	Upward []float64 `json:"top_bottom_m2"` // image-row direction; physical tangent scale is unmeasured
 	Mixed  []float64 `json:"diagonal_m2"`
 }
 

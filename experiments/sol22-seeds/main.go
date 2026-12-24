@@ -22,7 +22,7 @@ var visible = Rule{CellM: .025, Cells: 4, MinFill: .9, MinCellPx: 17.2989, MinFa
 
 const (
 	tiltedFacing = .25 // level ground 2 m below the camera shows about 0.06 to 0.14
-	squareFacing = .5  // picture-up scale at most twice the across scale
+	squareFacing = .5  // heuristic view-facing cutoff; not a directional metric correction
 	minSignal    = 4.  // band energy over expected noise energy at 0.1 px
 )
 
@@ -180,8 +180,15 @@ func compare(s Sol3, square Counts, table []Band, r Rule) Comparison {
 	if s.Windows < minHoldout {
 		refuse("only %d Sol 3 tile windows are observed well enough", s.Windows)
 	}
-	if square.Calibration < minHoldout || square.Holdout < minHoldout {
-		refuse("Sol 22 has %d calibration and %d holdout windows seen squarely enough (facing >= %.1f); others are stretched more than twice along the slope", square.Calibration, square.Holdout, squareFacing)
+	if square.Calibration < minCalibration || square.Holdout < minHoldout {
+		refuse("Sol 22 has %d calibration and %d holdout windows seen squarely enough (facing >= %.1f); directional physical footprints are not established", square.Calibration, square.Holdout, squareFacing)
+	}
+	expected := 0
+	for l := 0; 2<<l <= r.Cells; l++ {
+		expected += 2
+	}
+	if len(table) != expected {
+		refuse("incomplete square-cohort band evidence: %d of %d bands", len(table), expected)
 	}
 	for _, b := range table {
 		if !b.Usable {
@@ -243,6 +250,10 @@ func run(sol22, sol3, out string) error {
 	if err != nil {
 		return err
 	}
+	reprojection := reproject(c)
+	if err := checkReprojection(reprojection, 1085472); err != nil {
+		return err
+	}
 	close, err := loadSol3(sol3, visible)
 	if err != nil {
 		return err
@@ -251,7 +262,7 @@ func run(sol22, sol3, out string) error {
 		inputs[n] = pinned[n]
 	}
 	r := Receipt{Schema: "planetary-sol22-seeds-receipt/1", Mandate: "MARS-LEGO-SOL22-03", Status: "HOLD", MaterialStatus: "NOT_MEASURED",
-		Inputs: inputs, CodeSHA: codeHash(), Reprojection: reproject(c), BaselineM: c.Right.C.sub(c.Left.C).norm(),
+		Inputs: inputs, CodeSHA: codeHash(), Reprojection: reprojection, BaselineM: c.Right.C.sub(c.Left.C).norm(),
 		Filter:  "Range_Filter_Deen_2020: window 10.27, from 7.34 to 17.30 (XYR label)",
 		Spacing: spacing(c), Rule: visible, SmallestBlock: 1000 * visible.CellM, SmallestShape: 2000 * visible.CellM, Outputs: map[string]string{}}
 	r.FocalPx[0], r.FocalPx[1] = c.Left.focal()
@@ -284,7 +295,12 @@ func run(sol22, sol3, out string) error {
 	if r.Check.Status != "SET_BEATS_SINGLE_AND_SHUFFLED" || r.Check.Seeds < r.Check.Random[0] {
 		return errors.New("the seed verdict no longer matches the check")
 	}
-	r.Comparison = compare(close, square, r.Bands, visible)
+	var squareBands []Band
+	if square.Enough {
+		a, b := visible.facing(squareFacing).split(c)
+		squareBands = bandTable(c, visible.facing(squareFacing), [2][]Window{a, b})
+	}
+	r.Comparison = compare(close, square, squareBands, visible)
 	if r.Comparison.Status != "NOT_MEASURED" {
 		return errors.New("the Sol 3 comparison is allowed but not written")
 	}
@@ -292,9 +308,10 @@ func run(sol22, sol3, out string) error {
 		"Reprojection tests frame and pixel grid only; it is not absolute accuracy.",
 		"Range noise is an estimate from an assumed disparity error, not a measurement.",
 		"One scene, one viewpoint. Windows are not independent and may share a rock.",
+		"Directional footprint estimates assume stretching along image rows. The actual tangent metric is unmeasured; these estimates are heuristic, not transferable physical scales.",
 		"Left half calibrates and right half is held out; the right half has no tilted faces.",
 		"A window is a visible patch, not an identified rock. Backs are unknown.",
-		"The 90 percent support rule replaced a 100 percent rule after counting windows, before any height was read.",
+		"Exploratory frozen split: the 90 percent support rule replaced 100 percent after counting geometrically supported windows in both halves, before band energy was read.",
 		"No material, albedo, roughness or mineral claim. NASA-derived files stay out of Git.",
 	}
 	if err = os.MkdirAll(filepath.Dir(out), 0o755); err != nil {

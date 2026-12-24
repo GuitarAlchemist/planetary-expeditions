@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"slices"
 )
@@ -42,6 +43,21 @@ func reproject(c *Cloud) Reprojection {
 	r.Points, r.MeanDx, r.MeanDy = len(e), r.MeanDx/n, r.MeanDy/n
 	r.MedianPx, r.P95Px, r.MaxPx = quantile(e, .5), quantile(e, .95), quantile(e, 1)
 	return r
+}
+
+func checkReprojection(r Reprojection, expectedPoints int) error {
+	if expectedPoints <= 0 || r.Points != expectedPoints {
+		return fmt.Errorf("unexpected reprojection point count %d, expected %d", r.Points, expectedPoints)
+	}
+	for _, v := range []float64{r.MedianPx, r.P95Px, r.MaxPx, r.MeanDx, r.MeanDy} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return fmt.Errorf("non-finite reprojection residual")
+		}
+	}
+	if r.MedianPx < 0 || r.P95Px < r.MedianPx || r.MaxPx < r.P95Px || r.MaxPx > .01 {
+		return fmt.Errorf("reprojection outside pinned frame tolerance: %+v", r)
+	}
+	return nil
 }
 
 // Spacing describes samples in one distance band. "Across" is at right angles

@@ -153,3 +153,34 @@ func TestRealFiles(t *testing.T) {
 		t.Fatal("changed receipt accepted")
 	}
 }
+
+func TestComparisonRequiresCalibrationAndQualifiedBands(t *testing.T) {
+	s := Sol3{Windows: 20, SeedBlockMM: 50}
+	band := []Band{{Usable: true, BlockMM: 25, Direction: "left_right"}}
+	if got := compare(s, Counts{Calibration: 11, Holdout: 8}, band, visible); got.Status != "NOT_MEASURED" {
+		t.Fatalf("insufficient calibration admitted: %+v", got)
+	}
+	if got := compare(s, Counts{Calibration: 12, Holdout: 8}, nil, visible); got.Status != "NOT_MEASURED" {
+		t.Fatalf("missing square-cohort band evidence admitted: %+v", got)
+	}
+	if got := compare(s, Counts{Calibration: 12, Holdout: 8}, band, visible); got.Status != "NOT_MEASURED" {
+		t.Fatalf("partial square-cohort band evidence admitted: %+v", got)
+	}
+}
+
+func TestReprojectionGateRejectsInvalidCoordinates(t *testing.T) {
+	valid := Reprojection{Points: 5, MedianPx: .001, P95Px: .002, MaxPx: .003}
+	if err := checkReprojection(valid, 5); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []Reprojection{
+		{Points: 0},
+		{Points: 5, MaxPx: .02},
+		{Points: 5, MeanDx: math.NaN()},
+		{Points: 5, MaxPx: math.Inf(1)},
+	} {
+		if checkReprojection(bad, 5) == nil {
+			t.Fatalf("invalid projection accepted: %+v", bad)
+		}
+	}
+}

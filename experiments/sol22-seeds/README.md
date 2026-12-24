@@ -48,9 +48,9 @@ missing pixels are skipped, never filled. Windows with a step of more than 0.1 m
 per pixel along the view are refused as hidden edges. The left half of the
 picture calibrates, the right half is held out, with a 128 pixel gap. The local
 plane is removed, then a Haar transform gives energy per block size, with
-left-right and up-down kept apart: up-down distances are longer by 1/facing.
+left-right and up-down kept apart: the putative up-down stretch by 1/facing is only a heuristic, not a measured tangent metric. Real foreshortening can run along either image axis or rotate. Directional physical transfer remains NOT_MEASURED.
 
-The 90 % rule replaced a 100 % rule after counting windows, before any height
+The exploratory split used the 90 % rule after counting supported windows in both halves, before any band energy
 was read. After the first holdout score only labels changed: a plain "PASS"
 became a more careful verdict, and seeds above noise are now listed.
 
@@ -73,3 +73,19 @@ enough real heights. The invented heights in that tile are never used.
 - A window is a visible patch, not an identified rock. Backs are unknown.
 - Nothing here measures material, albedo, roughness or minerals.
 - NASA-derived files stay in the ignored `artifacts/` folder.
+
+## Reference identification
+
+The official PDS science products are identified by these public product IDs
+(see the [instrument team's stereo reference](https://mastcamz.asu.edu/mars-rocks-stereoscopic-corner-3/)):
+
+- ZL0_0022_0668905215_098RAD_N0030770ZCAM07000_1100LUA01
+- ZR0_0022_0668905215_098RAD_N0030770ZCAM07000_1100LUA01
+- ZLF_0022_0668905215_098XYR_N0030770ZCAM07000_1100LUJ01
+
+The local pinned receipts identify exact bytes. CI uses synthetic controls;
+the optional real-file test needs these inputs locally. The filtered XYR
+frame check is required at runtime, not an independent accuracy proof.
+Any-facing noise statistics are exploratory; comparison requires a distinct,
+qualified square-facing cohort with at least 12 calibration and 8 held-out
+windows, and its own band evidence. This cohort has no holdout windows.
