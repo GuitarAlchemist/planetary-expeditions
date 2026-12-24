@@ -63,3 +63,20 @@ jobs:
             'Checks the solution build and the shipped GLSL contract without terrain data or a GPU.'
             'Vulkan GPU output and HLSL-to-SPIR-V: not run. See docs/qa.md.'
           ) | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+
+  sol22-seeds:
+    name: Sol 22 geometry diagnostic (synthetic)
+    if: ${{ toJSON(github.event.repository.private) == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: experiments/sol22-seeds/go.mod
+          cache: false
+      - name: Run deterministic synthetic controls
+        working-directory: experiments/sol22-seeds
+        run: go test -count=1 -v ./...
