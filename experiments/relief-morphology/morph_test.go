@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -314,5 +316,59 @@ func TestReadMaskUsesObservedHeightsOnly(t *testing.T) {
 	}
 	if _, err := readMask(build(0.002)); err == nil {
 		t.Error("a 2 mm grid was accepted as 1 mm")
+	}
+}
+
+func TestReadMaskRejectsInvalidMetricGrid(t *testing.T) {
+	build := func(shear bool, nan bool) []byte {
+		const w, h = 3, 3
+		data := binary.LittleEndian.AppendUint32(nil, w)
+		data = binary.LittleEndian.AppendUint32(data, h)
+		for i := 0; i < w*h; i++ {
+			x, y := float32(i%w)*.001, float32(i/w)*.001
+			if shear {
+				x += float32(i/w) * .0006
+				y *= .8
+			}
+			if nan && i == 4 {
+				x = float32(math.NaN())
+			}
+			for _, v := range []float32{x, y, .25} {
+				data = binary.LittleEndian.AppendUint32(data, math.Float32bits(v))
+			}
+			data = append(data, 1, 1)
+		}
+		return data
+	}
+	if _, err := readMask(build(false, false)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readMask(build(true, false)); err == nil {
+		t.Error("nonorthogonal equal-length grid accepted")
+	}
+	if _, err := readMask(build(false, true)); err == nil {
+		t.Error("nonfinite coordinate accepted")
+	}
+}
+
+func TestWriteNewFilePreservesExistingInput(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mask.bin")
+	if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeNewFile(path, []byte("overwritten")); err == nil {
+		t.Fatal("existing file accepted")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "original" {
+		t.Fatalf("input changed: %q %v", got, err)
+	}
+	fresh := filepath.Join(filepath.Dir(path), "result.json")
+	if err := writeNewFile(fresh, []byte("result")); err != nil {
+		t.Fatal(err)
+	}
+	got, err = os.ReadFile(fresh)
+	if err != nil || string(got) != "result" {
+		t.Fatalf("fresh result: %q %v", got, err)
 	}
 }

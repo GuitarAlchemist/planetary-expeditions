@@ -123,8 +123,34 @@ func readMask(data []byte) (Grid, error) {
 	at := func(i, k int) float64 {
 		return float64(math.Float32frombits(binary.LittleEndian.Uint32(data[8+14*i+4*k:])))
 	}
+	// The square morphological footprint is meaningful only on a finite,
+	// regular orthogonal 1 mm grid. Verify both basis vectors and every edge.
+	const tolMM = .01
+	type step2 struct{ x, y float64 }
+	edge := func(i, j int) step2 {
+		return step2{1000 * (at(j, 0) - at(i, 0)), 1000 * (at(j, 1) - at(i, 1))}
+	}
+	dx, dy := edge(0, 1), edge(0, w)
+	finiteXY := func(i int) bool {
+		for _, k := range []int{0, 1} {
+			v := at(i, k)
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				return false
+			}
+		}
+		return true
+	}
+	if !finiteXY(0) || !finiteXY(1) || !finiteXY(w) ||
+		math.Abs(math.Hypot(dx.x, dx.y)-1) > tolMM ||
+		math.Abs(math.Hypot(dy.x, dy.y)-1) > tolMM ||
+		math.Abs(dx.x*dy.x+dx.y*dy.y) > tolMM {
+		return Grid{}, fmt.Errorf("grid basis is not finite, orthogonal and 1 mm")
+	}
 	z, state := make([]float64, w*h), make([]State, w*h)
 	for i := range z {
+		if !finiteXY(i) {
+			return Grid{}, fmt.Errorf("cell %d has a nonfinite coordinate", i)
+		}
 		z[i] = at(i, 2) * 1000
 		finite := !math.IsNaN(z[i]) && !math.IsInf(z[i], 0)
 		if finite && data[8+14*i+13] == 1 {
@@ -134,9 +160,12 @@ func readMask(data []byte) (Grid, error) {
 			if n >= w*h || (n == i+1 && n%w == 0) {
 				continue
 			}
-			step := 1000 * math.Hypot(at(n, 0)-at(i, 0), at(n, 1)-at(i, 1))
-			if math.Abs(step-1) > 0.01 { // false for NaN
-				return Grid{}, fmt.Errorf("cells %d and %d are %.4f mm apart, not 1", i, n, step)
+			actual, expected := edge(i, n), dx
+			if n == i+w {
+				expected = dy
+			}
+			if !finiteXY(n) || math.Hypot(actual.x-expected.x, actual.y-expected.y) > tolMM {
+				return Grid{}, fmt.Errorf("cells %d and %d do not follow the grid basis", i, n)
 			}
 		}
 	}
@@ -181,7 +210,20 @@ func main() {
 	if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil {
 		log.Fatal(err)
 	}
-	if err := os.WriteFile(*out, text.Bytes(), 0o644); err != nil {
+	if err := writeNewFile(*out, text.Bytes()); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func writeNewFile(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	return closeErr
 }
