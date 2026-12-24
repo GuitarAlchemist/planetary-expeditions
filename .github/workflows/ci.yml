@@ -114,3 +114,20 @@ jobs:
       - name: Check full support, metric grid and phase negative controls
         working-directory: experiments/relief-morphology
         run: go test -count=1 -v ./...
+
+  exner-wind:
+    name: Synthetic sediment conservation diagnostic
+    if: ${{ toJSON(github.event.repository.private) == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: experiments/exner-wind/go.mod
+          cache: false
+      - name: Check mass, positivity, symmetry and nonfinite-step refusal
+        working-directory: experiments/exner-wind
+        run: go test -count=1 -v ./...
