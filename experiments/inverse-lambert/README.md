@@ -30,10 +30,10 @@ Go standard library only; no GPU, window or network.
    zero residual cannot turn a repeated Sun into a success.
 3. A damped least-squares fit runs from seven distant starts. If they fit
    equally well with different answers, the result is `UNIDENTIFIABLE`.
-4. Readings that no matte surface explains give `INCONSISTENT`: a poor fit, or a
-   dark reading where the surface should be lit. Unusable input is an error.
+4. The diagnostic reports `INCONSISTENT` if no acceptable fit was found, or a
+   dark reading where the fitted surface should be lit. Numerical failure is not a formal proof of infeasibility. Unusable input is an error.
 
-The 0.02 threshold is a choice about noise, not a law. Exact readings can be
+The 0.02 threshold measures conditioning of lights, not parameter uncertainty. Near-grazing normals and low albedo can amplify noise separately. This threshold is a choice, not a law. Exact readings can be
 solved below it, but noise of 0.001 then gives slope errors near 0.1 or more.
 
 ## Checks
@@ -50,8 +50,8 @@ solved below it, but noise of 0.001 then gives slope errors near 0.1 or more.
 ## Limits
 
 - Light directions and strengths are assumed exact, and `sigma` must be given.
-- With exactly three lit readings the fit is always perfect, so nothing tests
-  whether the surface is matte. That needs a fourth lit reading.
+- Three independent lit equations determine an unconstrained scaled normal. If physically admissible, no residual degrees of freedom remain to test
+  whether the surface is matte. That needs a fourth independent held-out lit reading.
 - No skylight, cast shadow, gloss or light bouncing between surfaces.
 - `rho` is only an albedo if brightness is calibrated; the code does not check
   that it stays below 1.

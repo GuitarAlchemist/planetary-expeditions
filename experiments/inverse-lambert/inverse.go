@@ -32,7 +32,7 @@ type Verdict string
 const (
 	Identified     Verdict = "IDENTIFIED"
 	Unidentifiable Verdict = "UNIDENTIFIABLE" // several surfaces explain the readings
-	Inconsistent   Verdict = "INCONSISTENT"   // no matte surface explains them
+	Inconsistent   Verdict = "INCONSISTENT"   // no acceptable fit found, not a proof of infeasibility
 )
 
 const (
@@ -85,7 +85,7 @@ func Solve(lights []Vec, y []float64, sigma float64) (Result, error) {
 	r.Surface, r.Residual, r.Agreeing, r.Spread = compare(fits, litLights, litY)
 	switch {
 	case !(r.Residual <= math.Max(residualFloor, 4*sigma)):
-		r.Verdict, r.Reason = Inconsistent, "no matte surface fits the lit readings"
+		r.Verdict, r.Reason = Inconsistent, "no acceptable matte fit found for the lit readings"
 	case r.Agreeing < 2 || r.Spread > agreeTolerance:
 		r.Verdict, r.Reason = Unidentifiable, "different starts fit equally well with different answers"
 	default:
