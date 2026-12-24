@@ -120,7 +120,7 @@ func TestShuffleKeepsOnePointStatistics(t *testing.T) {
 		if !ok {
 			t.Fatal("shuffle failed")
 		}
-		if err := validate(f, reg, got); err != nil {
+		if err := validate(f, reg, got, 0); err != nil {
 			t.Fatal(err)
 		}
 		a, b, moved := key(obs), key(got), false
@@ -178,7 +178,7 @@ func TestNoImpossiblePlacement(t *testing.T) {
 		if err != nil || len(r.Stones) == 0 {
 			t.Fatal(err, len(r.Stones))
 		}
-		if err := validate(f, reg, r.Stones); err != nil {
+		if err := validate(f, reg, r.Stones, m.Gap); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -192,7 +192,7 @@ func TestNoImpossiblePlacement(t *testing.T) {
 		t.Fatalf("2000 stones cannot fit: %d placed, %d short, %v", len(r.Stones), r.Short, err)
 	}
 	t.Logf("2000 requested on 4 square metres: %d placed, %d reported short", len(r.Stones), r.Short)
-	if err := validate(f, small, r.Stones); err != nil {
+	if err := validate(f, small, r.Stones, m.Gap); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -258,7 +258,7 @@ func TestMutantWithoutOverlapCheckIsCaught(t *testing.T) {
 	for seed := uint64(0); seed < 10; seed++ {
 		sm := &sampler{m: m, f: f, reg: heldOutRegions[0], skipOverlap: true}
 		sm.run(0, rand.New(rand.NewPCG(seed, 1)))
-		err := validate(f, heldOutRegions[0], sm.stones)
+		err := validate(f, heldOutRegions[0], sm.stones, m.Gap)
 		if err == nil || !strings.Contains(err.Error(), "overlap") {
 			t.Fatalf("seed %d: mutant not caught: %v", seed, err)
 		}

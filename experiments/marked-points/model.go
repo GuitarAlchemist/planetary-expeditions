@@ -210,18 +210,33 @@ func Generate(m *Model, f *Relief, reg Region, count int, seed uint64) (Result, 
 	}
 	sm := &sampler{m: m, f: f, reg: reg}
 	sm.run(count, rand.New(rand.NewPCG(seed, 1)))
+	if err := validate(f, reg, sm.stones, m.Gap); err != nil {
+		return Result{}, err
+	}
 	return Result{sm.stones, max(0, count-len(sm.stones))}, nil
 }
 
 // validate is the independent check for impossible placements.
-func validate(f *Relief, reg Region, stones []Stone) error {
+func validate(f *Relief, reg Region, stones []Stone, gap float64) error {
+	if !(gap >= 0) || math.IsInf(gap, 0) {
+		return fmt.Errorf("invalid minimum gap %g", gap)
+	}
 	for i, s := range stones {
+		for _, v := range []float64{s.X, s.Y, s.A, s.B, s.Theta} {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				return fmt.Errorf("stone %d has a nonfinite mark", i)
+			}
+		}
+		if !(s.A >= s.B && s.B > 0 && s.Theta >= 0 && s.Theta < math.Pi) {
+			return fmt.Errorf("stone %d has invalid axes or orientation", i)
+		}
 		if !reg.inside(s.X, s.Y, s.A) || !f.discKnown(s.X, s.Y, s.A) {
 			return fmt.Errorf("stone %d leaves the region or touches UNKNOWN ground", i)
 		}
 		for j := range stones[:i] {
-			if gapBetween(s, stones[j]) < 0 {
-				return fmt.Errorf("stones %d and %d overlap", j, i)
+			o := stones[j]
+			if math.Hypot(s.X-o.X, s.Y-o.Y)-s.A-o.A < gap {
+				return fmt.Errorf("stones %d and %d overlap or violate the minimum gap", j, i)
 			}
 		}
 	}

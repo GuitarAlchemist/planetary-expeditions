@@ -259,9 +259,6 @@ func Judge(m *Model, f *Relief, all []Stone, reg Region, cfg Config) (Report, er
 	w := newWindow(f, reg, cfg, m)
 	model, mean, err := w.draw(func(seed uint64) ([]Stone, error) {
 		r, err := Generate(m, f, reg, 0, seed)
-		if err == nil {
-			err = validate(f, reg, r.Stones)
-		}
 		return r.Stones, err
 	})
 	if err != nil {

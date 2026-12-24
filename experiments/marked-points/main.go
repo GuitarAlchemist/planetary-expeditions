@@ -79,19 +79,23 @@ func readMask(path string) (*Ground, []Stone, error) {
 		return nil, nil, errors.New("mask is too short")
 	}
 	g := &Ground{Cols: int(int32(binary.LittleEndian.Uint32(b))), Rows: int(int32(binary.LittleEndian.Uint32(b[4:]))), MetresPerSample: .001}
-	n := g.Cols * g.Rows
-	if g.Cols <= 0 || g.Rows <= 0 || len(b) != 8+14*n {
+	// Use the byte count to bound multiplication before allocating the grid.
+	if g.Cols < 2 || g.Rows < 2 || (len(b)-8)%14 != 0 || g.Cols > (len(b)-8)/14/g.Rows || g.Cols*g.Rows != (len(b)-8)/14 {
 		return nil, nil, fmt.Errorf("mask size does not match %d x %d cells", g.Cols, g.Rows)
+	}
+	n := g.Cols * g.Rows
+	if err := checkMaskMetric(b, g.Cols, g.Rows); err != nil {
+		return nil, nil, err
 	}
 	g.Z, g.Class = make([]float64, n), make([]uint8, n)
 	raised := make([]bool, n)
 	for i := range g.Z {
 		c := b[8+14*i:]
 		g.Z[i] = float64(math.Float32frombits(binary.LittleEndian.Uint32(c[8:])))
-		if c[12] != 0 && c[13] == 1 {
+		if c[12] != 0 && c[13] == 1 && !math.IsNaN(g.Z[i]) && !math.IsInf(g.Z[i], 0) {
 			g.Class[i] = 1
 		}
-		raised[i] = c[12] == 2 && c[13] == 1
+		raised[i] = c[12] == 2 && g.Class[i] != 0
 	}
 	var stones []Stone
 	for start := range raised {
@@ -127,6 +131,45 @@ func readMask(path string) (*Ground, []Stone, error) {
 		stones = append(stones, Stone{mx * .001, my * .001, 2 * math.Sqrt(mid+half) * .001, 2 * math.Sqrt(math.Max(0, mid-half)) * .001, t})
 	}
 	return g, stones, nil
+}
+
+// Measurements in metres and circular exclusion areas assume a finite,
+// regular orthogonal 1 mm grid. Verify that assumption, not just edge lengths.
+func checkMaskMetric(b []byte, w, h int) error {
+	const tolMM = .01
+	type point struct{ x, y float64 }
+	at := func(i int) point {
+		p := b[8+14*i:]
+		return point{1000 * float64(math.Float32frombits(binary.LittleEndian.Uint32(p))), 1000 * float64(math.Float32frombits(binary.LittleEndian.Uint32(p[4:])))}
+	}
+	finite := func(p point) bool {
+		return !math.IsNaN(p.x) && !math.IsNaN(p.y) && !math.IsInf(p.x, 0) && !math.IsInf(p.y, 0)
+	}
+	edge := func(i, j int) point { a, b := at(i), at(j); return point{b.x - a.x, b.y - a.y} }
+	dx, dy := edge(0, 1), edge(0, w)
+	if !finite(at(0)) || !finite(at(1)) || !finite(at(w)) ||
+		math.Abs(math.Hypot(dx.x, dx.y)-1) > tolMM || math.Abs(math.Hypot(dy.x, dy.y)-1) > tolMM ||
+		math.Abs(dx.x*dy.x+dx.y*dy.y) > tolMM {
+		return errors.New("mask basis is not finite, orthogonal and 1 mm")
+	}
+	for i := 0; i < w*h; i++ {
+		if !finite(at(i)) {
+			return fmt.Errorf("mask cell %d has a nonfinite coordinate", i)
+		}
+		for _, j := range []int{i + 1, i + w} {
+			if j >= w*h || (j == i+1 && j%w == 0) {
+				continue
+			}
+			actual, expected := edge(i, j), dx
+			if j == i+w {
+				expected = dy
+			}
+			if !finite(at(j)) || math.Hypot(actual.x-expected.x, actual.y-expected.y) > tolMM {
+				return fmt.Errorf("mask cells %d and %d do not follow the grid basis", i, j)
+			}
+		}
+	}
+	return nil
 }
 
 func realPatch(path string) error {
@@ -168,6 +211,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if *out != "" {
+		if err := prepareResultDirectory(*out); err != nil {
+			return err
+		}
+	}
 	fmt.Printf("synthetic ground, known process; calibrated on %d stones\n", m.Stones)
 	for k, reg := range heldOutRegions {
 		rep, err := Judge(m, f, stones, reg, syntheticConfig)
@@ -182,19 +230,37 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		if err := os.MkdirAll(*out, 0o755); err != nil {
-			return err
-		}
 		b, err := json.MarshalIndent(map[string]any{"status": "hypothetical", "ground": "synthetic", "groundSeed": *ground, "seed": *seed,
 			"region": reg, "stones": res.Stones, "judgement": rep}, "", " ")
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(*out, fmt.Sprintf("heldout-%d.json", k+1)), b, 0o644); err != nil {
+		if err := writeNewResult(filepath.Join(*out, fmt.Sprintf("heldout-%d.json", k+1)), b); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// Never reuse a run directory or overwrite an earlier receipt.
+func prepareResultDirectory(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.Mkdir(path, 0o755)
+}
+
+func writeNewResult(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	return closeErr
 }
 
 func (r Report) String() string {
