@@ -125,11 +125,13 @@ type cahvorXML struct {
 }
 type axisXML struct {
 	Name     string `xml:"axis_name"`
+	Sequence int    `xml:"sequence_number"`
 	Elements int    `xml:"elements"`
 }
 type imageXML struct {
-	Offset  int64 `xml:"offset"`
-	Element struct {
+	AxisOrder string `xml:"axis_index_order"`
+	Offset    int64  `xml:"offset"`
+	Element   struct {
 		Type string `xml:"data_type"`
 	} `xml:"Element_Array"`
 	Axes []axisXML `xml:"Axis_Array"`
@@ -179,7 +181,7 @@ func readLabel(r io.Reader) (label, error) {
 	if !seenModel || !seenImage {
 		return label{}, errors.New("missing camera or XYZ image")
 	}
-	if im.Offset < 0 || im.Element.Type != "IEEE754MSBSingle" || len(im.Axes) != 3 || im.Axes[0].Name != "Band" || im.Axes[0].Elements != 3 || im.Axes[1].Name != "Line" || im.Axes[2].Name != "Sample" {
+	if im.Offset < 0 || im.Element.Type != "IEEE754MSBSingle" || im.AxisOrder != "Last Index Fastest" || len(im.Axes) != 3 || im.Axes[0].Name != "Band" || im.Axes[0].Elements != 3 || im.Axes[0].Sequence != 1 || im.Axes[1].Name != "Line" || im.Axes[1].Sequence != 2 || im.Axes[2].Name != "Sample" || im.Axes[2].Sequence != 3 {
 		return label{}, fmt.Errorf("unsupported XYZ layout: %+v", im)
 	}
 	vectors := [6][3]*float64{{model.C.X, model.C.Y, model.C.Z}, {model.A.X, model.A.Y, model.A.Z}, {model.H.X, model.H.Y, model.H.Z}, {model.V.X, model.V.Y, model.V.Z}, {model.O.X, model.O.Y, model.O.Z}, {model.R.C0, model.R.C1, model.R.C2}}

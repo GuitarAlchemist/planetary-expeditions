@@ -22,7 +22,7 @@ missing observations and reported separately. The stride and coverage
 are part of the receipt; one good point does not imply full support.
 
 Only one native CAHVOR model and one three-band IEEE754MSBSingle array in
-Band/Line/Sample order are supported. Deliberately not a general PDS
+Band/Line/Sample order with sequence numbers 1/2/3 and Last Index Fastest are supported. Deliberately not a general PDS
 decoder. No dependencies, GPU, network, source images, or derived data in CI.
 The independent synthetic tests include known off-axis points, nonlinear
 distortion, principal point and radial-parameter mutants, bad labels,
