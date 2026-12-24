@@ -32,6 +32,7 @@ try {
     Invoke-DotNet run --project experiments/shader-check --no-build -c $Configuration -- $shaders
     Invoke-DotNet run --project experiments/scene-reload --no-build -c $Configuration
     Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration
+    Invoke-DotNet run --project $appProject --no-build -c $Configuration -- --observed-zone-selftest
     Invoke-DotNet run --project experiments/explore-check --no-build -c $Configuration
     Invoke-DotNet run --project experiments/demo-dsl --no-build -c $Configuration
     Invoke-DotNet run --project experiments/msaa-check --no-build -c $Configuration
