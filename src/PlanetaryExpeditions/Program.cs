@@ -34,6 +34,8 @@ internal static partial class Program
             ObservedStereoZone.CheckSynthetic();
             return 0;
         }
+        if (args.Length == 3 && args[0] == "--observed-site-check")
+            return ObservedCommonSite.Check(args[1], args[2]);
         if (!TryParse(args, out var options))
         {
             Console.Error.WriteLine(Usage);

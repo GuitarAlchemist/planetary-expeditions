@@ -37,12 +37,15 @@ internal sealed class ObservedStereoZone
     private readonly Vector3[] _points;
     private readonly bool[] _valid;
     private readonly Vector3 _axis, _up, _center;
+    private readonly SitePlacement? _placement;
+    internal SitePlacement Placement => _placement ?? throw new InvalidDataException("Synthetic fixture has no native site placement.");
     private readonly float _fov, _radius;
     private readonly bool _provenance, _smooth, _pigment;
 
-    private ObservedStereoZone(Contract contract, Vector3[] points, bool[] valid, Vector3 axis, Vector3 up, float focal, bool provenance, bool smooth = false, bool pigment = false)
+    private ObservedStereoZone(Contract contract, Vector3[] points, bool[] valid, Vector3 axis, Vector3 up, float focal, bool provenance, bool smooth = false, bool pigment = false, SitePlacement? placement = null)
     {
         (_contract, _points, _valid, _axis, _up, _provenance, _smooth, _pigment) = (contract, points, valid, axis, up, provenance, smooth, pigment);
+        _placement = placement;
         _fov = 2 * MathF.Atan(Height / (2 * focal));
         var lo = new Vector3(float.PositiveInfinity); var hi = new Vector3(float.NegativeInfinity);
         for (var i = 0; i < points.Length; i++)
@@ -160,6 +163,8 @@ internal sealed class ObservedStereoZone
         if (Text(label, "start_date_time") != contract.Utc || Text(rad, "start_date_time") != contract.Utc ||
             !Text(label, "logical_identifier").EndsWith(contract.Source, StringComparison.Ordinal))
             throw new InvalidDataException("Observed stereo acquisition identity differs.");
+        var placement = SitePlacement.Read(label);
+        if (placement != SitePlacement.Read(rad)) throw new InvalidDataException("Observed stereo XYR and RAD rover-to-site transforms differ.");
         var camera = ReadCamera(label);
         if (camera != ReadCamera(rad)) throw new InvalidDataException("Observed stereo XYR and RAD camera models differ.");
 
@@ -191,7 +196,7 @@ internal sealed class ObservedStereoZone
             points[i] = Rotate(p - camera.C);
             valid[i] = true;
         }
-        return new(contract, points, valid, axis, up, focal, provenance, smooth, pigment);
+        return new(contract, points, valid, axis, up, focal, provenance, smooth, pigment, placement.WithCamera(camera.C));
     }
 
     private static Camera ReadCamera(XDocument document)
