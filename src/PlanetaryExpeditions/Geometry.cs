@@ -51,7 +51,7 @@ internal sealed record Stage(
     Func<LandingMarker, StageMesh> BuildMesh,
     Func<float, float, float?>? Ground = null,
     float FieldOfView = MathF.PI / 4,
-    float Gravity = 0);
+    float Gravity = 0, Vector3? FixedViewUp = null);
 
 
 /// <summary>Coordinates and shapes the stages share.</summary>

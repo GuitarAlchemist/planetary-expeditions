@@ -25,14 +25,40 @@ internal static partial class Program
     private const string CoarseDistantVariable = "PLANETARY_COARSE_CTX";
     private static int SelectDistantStride() =>
         Environment.GetEnvironmentVariable(CoarseDistantVariable) == "1" ? CoarseDistantStride : DistantStride;
-    private const string Usage = "Usage: PlanetaryExpeditions [scene.json] [--terrain tile.json [--neighbor tile.json]] [--no-shadows] [--distant ctx.json] [--view camera.json] [--seconds N] [--capture-dir DIR] [--trace frames.csv] [--hidden]";
+    private const string Usage = "Usage: PlanetaryExpeditions [scene.json] [--terrain tile.json [--neighbor tile.json]] [--observed-zone FOLDER [--observed-zone-provenance | --observed-zone-check]] [--no-shadows] [--distant ctx.json] [--view camera.json] [--seconds N] [--capture-dir DIR] [--trace frames.csv] [--hidden]";
 
     private static int Main(string[] args)
     {
+        if (args is ["--observed-zone-selftest"])
+        {
+            ObservedStereoZone.CheckSynthetic();
+            return 0;
+        }
         if (!TryParse(args, out var options))
         {
             Console.Error.WriteLine(Usage);
             return 2;
+        }
+
+        if (options.ObservedZonePath is not null)
+        {
+            var conflict = ObservedStereoZone.Conflict(options.Hidden || options.ObservedZoneCheck,
+                options.CaptureDirectory is not null || options.ObservedZoneCheck,
+                Environment.GetEnvironmentVariables().Keys.Cast<string>());
+            if (conflict is not null)
+            {
+                Console.Error.WriteLine($"Cannot start: observed stereo {conflict}");
+                return 2;
+            }
+            if (options.ObservedZoneCheck)
+            {
+                try { ObservedStereoZone.Load(options.ObservedZonePath, false).Check(); return 0; }
+                catch (Exception e) when (IsUnusableTile(e) || e is InvalidOperationException or FormatException or System.Xml.XmlException)
+                {
+                    Console.Error.WriteLine($"Cannot start: observed stereo: {e.Message}");
+                    return 2;
+                }
+            }
         }
 
         DroneRecipe? recipe = null;
@@ -95,7 +121,9 @@ internal static partial class Program
         var stage = TestScene.Stage;
         try
         {
-            if (options.TerrainPath is not null)
+            if (options.ObservedZonePath is { } observedPath)
+                stage = ObservedStereoZone.Load(observedPath, options.ObservedZoneProvenance).Stage;
+            else if (options.TerrainPath is not null)
             {
                 tile = TerrainTile.Load(options.TerrainPath);
                 stage = tile.GroundLevelStage();
@@ -107,7 +135,7 @@ internal static partial class Program
             return 2;
         }
 
-        var windowSize = InitialSize;
+        var windowSize = options.ObservedZonePath is not null ? new int2(ObservedStereoZone.Width, ObservedStereoZone.Height) : InitialSize;
         try
         {
             if (options.ViewPath is not null)
@@ -909,7 +937,7 @@ internal static partial class Program
     {
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(stage.FieldOfView, size.Width / (float)size.Height, 0.1f, stage.ViewDistance);
         projection.M22 = -projection.M22; // Vulkan's clip space has y pointing down
-        return Matrix4x4.CreateLookTo(camera.Eye,lookDirection ?? camera.Direction,Vector3.UnitY) * projection;
+        return Matrix4x4.CreateLookTo(camera.Eye,lookDirection ?? camera.Direction,stage.FixedViewUp ?? Vector3.UnitY) * projection;
     }
 
     /// <summary>
@@ -919,7 +947,7 @@ internal static partial class Program
     {
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(stage.FieldOfView, size.Width / (float)size.Height, 0.1f, 25_000f);
         projection.M22 = -projection.M22;
-        return Matrix4x4.CreateLookTo(camera.Eye,lookDirection ?? camera.Direction,Vector3.UnitY) * projection;
+        return Matrix4x4.CreateLookTo(camera.Eye,lookDirection ?? camera.Direction,stage.FixedViewUp ?? Vector3.UnitY) * projection;
     }
 
     /// <summary>
@@ -997,6 +1025,15 @@ internal static partial class Program
                 case "--view" when i + 1 < args.Length:
                     options = options with { ViewPath = Path.GetFullPath(args[++i]) };
                     break;
+                case "--observed-zone" when options.ObservedZonePath is null && i + 1 < args.Length && !args[i + 1].StartsWith('-'):
+                    options = options with { ObservedZonePath = Path.GetFullPath(args[++i]) };
+                    break;
+                case "--observed-zone-provenance":
+                    options = options with { ObservedZoneProvenance = true };
+                    break;
+                case "--observed-zone-check":
+                    options = options with { ObservedZoneCheck = true };
+                    break;
                 case "--no-shadows":
                     options = options with { Shadows = false };
                     break;
@@ -1014,11 +1051,15 @@ internal static partial class Program
             }
         }
 
+        if (options.ObservedZonePath is null && (options.ObservedZoneProvenance || options.ObservedZoneCheck)) return false;
+        if (options.ObservedZonePath is not null && (options.TerrainPath is not null || options.NeighborPath is not null ||
+            options.DistantPath is not null || options.ViewPath is not null ||
+            options.ObservedZoneCheck && (options.CaptureDirectory is not null || options.ObservedZoneProvenance))) return false;
         return options.NeighborPath is null || options.TerrainPath is not null;
     }
 
     private sealed record Options(
-        string ScenePath, string? TerrainPath, string? NeighborPath, bool Shadows, double Seconds, string? CaptureDirectory, string? TracePath, bool Hidden, string? DistantPath = null, string? ViewPath = null);
+        string ScenePath, string? TerrainPath, string? NeighborPath, bool Shadows, double Seconds, string? CaptureDirectory, string? TracePath, bool Hidden, string? DistantPath = null, string? ViewPath = null, string? ObservedZonePath = null, bool ObservedZoneProvenance = false, bool ObservedZoneCheck = false);
 
     /// <summary>Both tiles joined and the new one's mesh, or the problem that keeps it out.</summary>
     private sealed record Neighbor(TerrainTile? Joined, VulkanRenderer.GpuMesh? Mesh, string? Problem);
