@@ -1,10 +1,6 @@
 # Exact contact visibility contract, Lean exploration
 
-**Status: NO LEAN PROOF.** Native `lean`, `lake` and `elan` were absent
-from PATH and the inspected user toolchain locations on 2026-12-24.
-The read-only WSL distro listing itself returned `Wsl/E_ACCESSDENIED`.
-No attempt was made to start, elevate, alter or install anything in the
-WSL environment used by the ongoing Rattle build.
+**Status: NO LEAN PROOF.** The Lean proof obligations below are not yet kernel-checked.
 
 This is a small executable mathematical specification to prepare the Lean
 proof. It is independent of the Vulkan shader source and does not claim
