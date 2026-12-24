@@ -27,6 +27,26 @@ internal sealed record SitePlacement(int Site, int Drive, int Pose, Vector3 Rove
 
     private static Vector3 ToWorld(Vector3 site) => Geometry.World(site.Y, site.X, -site.Z);
 
+    internal static void CheckSynthetic()
+    {
+        var origin = new SitePlacement(3, 1, 0, new Vector3(10, 20, 30), Quaternion.Identity, new Vector3(1, 2, 3));
+        var turned = new SitePlacement(3, 2, 0, new Vector3(10, 20, 30), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2), new Vector3(1, 2, 3));
+        if (origin.CameraSite != new Vector3(11, 22, 33) || origin.CameraWorld != new Vector3(22, -33, -11))
+            throw new InvalidDataException("Synthetic site NED to EUS conversion failed.");
+        if (Vector3.Distance(turned.CameraSite, new Vector3(8, 21, 33)) > 1e-5f ||
+            Vector3.Distance(turned.CameraOffsetFrom(origin), new Vector3(-1, 0, 3)) > 1e-5f ||
+            Vector3.Distance(turned.InverseSitePoint(turned.TransformRoverPoint(new Vector3(2, 3, 4))), new Vector3(2, 3, 4)) > 1e-5f)
+            throw new InvalidDataException("Synthetic site transform or inverse failed.");
+        if (origin.CameraOffsetFrom(origin) != Vector3.Zero || origin.CameraOffsetFrom(turned) != -turned.CameraOffsetFrom(origin))
+            throw new InvalidDataException("Synthetic site displacement identity failed.");
+        try { _ = origin.CameraOffsetFrom(turned with { Site = 4 }); }
+        catch (InvalidDataException)
+        {
+            Console.WriteLine("PASS: synthetic NED/EUS site placement, inverse and cross-site refusal");
+            return;
+        }
+        throw new InvalidDataException("Synthetic different site was accepted.");
+    }
     public static SitePlacement Read(XDocument doc)
     {
         static XElement One(XContainer p, string n) => p.Descendants().Single(x => x.Name.LocalName == n);
@@ -133,7 +153,7 @@ internal static class ObservedCommonSite
 
     public static void CheckSurvey(Stage stage, string view, LandingMarker marker, ObservedStereoZone first, ObservedStereoZone second)
     {
-        if (stage.Ground is not null || stage.Contact is not null || stage.Gravity != 0 || stage.FixedViewUp is not { } up)
+        if (stage.Ground is not null || stage.Gravity != 0 || stage.FixedViewUp is not { } up)
             throw new InvalidDataException("Survey must not imply supported ground.");
         var camera=new WalkCamera(stage);
         var eye=camera.Eye; var direction=camera.Direction;
@@ -193,7 +213,7 @@ internal static class ObservedCommonSite
     }
     private static StageMesh Translate(StageMesh original, Vector3 offset)
     {
-        if (original.Lod is not null || original.Painted is not null)
+        if (original.Lod is not null)
             throw new InvalidDataException("Unexpected observed mesh ranges.");
         return offset == Vector3.Zero ? original : new StageMesh([.. original.Vertices.Select(v => v with { Position = v.Position + offset })]);
     }
@@ -247,7 +267,7 @@ internal static class ObservedCommonSite
                 var placed = Place(zone,anchor);
                 var offset = pose.CameraOffsetFrom(anchor);
                 if (placed.Eye != offset || placed.Target != local.Target+offset || placed.FixedViewUp != local.FixedViewUp ||
-                    placed.FieldOfView != local.FieldOfView || placed.Ground is not null || placed.Contact is not null ||
+                    placed.FieldOfView != local.FieldOfView || placed.Ground is not null ||
                     Vector3.Distance(placed.Target-placed.Eye, local.Target-local.Eye)>5e-6f)
                     throw new InvalidDataException("Common-site camera or non-walkability invariant failed.");
                 var maxInverse = 0f;

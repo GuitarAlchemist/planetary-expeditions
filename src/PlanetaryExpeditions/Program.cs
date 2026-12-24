@@ -32,6 +32,7 @@ internal static partial class Program
         if (args is ["--observed-zone-selftest"])
         {
             ObservedStereoZone.CheckSynthetic();
+            SitePlacement.CheckSynthetic();
             return 0;
         }
         if (args.Length == 3 && args[0] == "--observed-site-check")

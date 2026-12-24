@@ -8,10 +8,10 @@ verified for identity, **never sampled or used as a texture**. No data products 
 
 This mode does not alter the playable world. It subtracts the source optical centre from the native
 XYZ positions, then rotates them into SITE_FRAME (metres). The camera is a centred rectified pinhole
-at 1648 ├ù 1200; field of view, optical axis and roll derive from the source CAHVOR model. Compare
+at 1648 × 1200; field of view, optical axis and roll derive from the source CAHVOR model. Compare
 against the same rectification of the source photograph, not raw unrectified pixels. Supply a
-scene JSON with the source Sun azimuth/elevation in SITE_FRAME (Sol 15: 201.281┬░/75.9686┬░;
-Sol 16: 186.605┬░/76.9911┬░). Photometric calibration and radiance rectification are separate analysis,
+scene JSON with the source Sun azimuth/elevation in SITE_FRAME (Sol 15: 201.281°/75.9686°;
+Sol 16: 186.605°/76.9911°). Photometric calibration and radiance rectification are separate analysis,
 not supplied or claimed by this runtime.
 
 Build in Release, then run the application:
@@ -26,8 +26,8 @@ and is part of CI. Rendering requires hidden mode and a capture directory. Clear
 PLANETARY_* overrides in the launching shell only, except optional PLANETARY_GPU_TIMES; never
 mix another terrain, neighbor, distant terrain or view override with these sources.
 
-The mesh connects only adjacent observed pixels in a native 2├ù2 grid. A triangle may not exceed
-3.3 mm on its longest edge or be more than 80┬░ edge-on. Missing pixels remain holes; nothing
+The mesh connects only adjacent observed pixels in a native 2×2 grid. A triangle may not exceed
+3.3 mm on its longest edge or be more than 80° edge-on. Missing pixels remain holes; nothing
 is extrapolated or registered to geographic terrain. Triangles approximate surfaces **between**
 samples, not new observations. Color is illustrative, not measured albedo; provenance paints
 the same geometry green. This is a geometry and camera diagnostic, not a photorealism verdict.
@@ -49,9 +49,9 @@ may enable pigment only. Neither is compatible with the provenance mode or exter
 and visual overrides. No change to source support, triangles, positions, camera, or default mesh.
 
 - `--observed-zone-smooth` (Sol16 only): one normal-only smoothing pass over a maximum
-  two-pixel neighborhood and 1.5 mm world-space radius; preserve a 45┬░ crease bound.
+  two-pixel neighborhood and 1.5 mm world-space radius; preserve a 45° crease bound.
 - `--observed-zone-pigment` (Sol15 or Sol16): two illustrative pigments blended by
-  height relative to the source-specific geometry-only fitted plane (8ΓÇô25 mm transition).
+  height relative to the source-specific geometry-only fitted plane (8–25 mm transition).
   Never copy a source photo pixel into the scene. Sol15 uses only its own coefficients.
 
 Reproduce the NumPy-only offline derivation using the matching **original** PDS signed
@@ -60,7 +60,7 @@ big-endian spectral RAD image (not the browse image):
     python experiments/observed-stereo-zone/derive-pigment.py --sol 15 --source <pinned-source-dir> --rad <original-private-RAD.IMG> --out <new-private-receipt.json>
 
 Repeat with --sol 16 and its corresponding source. The script checks every input SHA256.
-Geometry determines the plane; 160├ù160 native-pixel checkerboard blocks reserve held-out
+Geometry determines the plane; 160×160 native-pixel checkerboard blocks reserve held-out
 radiance measurements. The fit uses full measured geometry, but no held-out radiance
 coefficients. Calibration/holdout apparent raised-to-soil channel ratios:
 
