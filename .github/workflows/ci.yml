@@ -148,3 +148,20 @@ jobs:
       - name: Check synthetic holdout, overlap, metric grid and exclusive output
         working-directory: experiments/marked-points
         run: go test -count=1 -v ./...
+
+  lean-contact-contract:
+    name: Exact contact visibility contract (synthetic)
+    if: ${{ toJSON(github.event.repository.private) == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: experiments/lean-contact-contract/go.mod
+          cache: false
+      - name: Check exact rational visibility and mutation controls
+        working-directory: experiments/lean-contact-contract
+        run: go test -count=1 -v ./...
