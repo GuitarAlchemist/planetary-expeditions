@@ -1,0 +1,11 @@
+{
+  "schema": "planetary-lego-graph/1",
+  "root": "plan",
+  "nodes": [
+    {"id":"seeds","block":"geometry-seed-bank@1","source":"seed-bank"},
+    {"id":"geometry","block":"seed-bank-audit@1","inputs":["seeds"]},
+    {"id":"contrast","block":"photo-contrast-recipe@1","source":"photo-contrast"},
+    {"id":"appearance","block":"photo-contrast-audit@1","inputs":["contrast"]},
+    {"id":"plan","block":"illustrative-plan@1","inputs":["geometry","appearance"]}
+  ]
+}

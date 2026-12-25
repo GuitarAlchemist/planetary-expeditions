@@ -7,3 +7,16 @@
 /experiments/gravel-prototype/obj/
 /experiments/real-text-check/bin/
 /experiments/real-text-check/obj/
+
+# Editable Blender outputs may embed absolute author-machine paths.
+/experiments/fictional-robots/*.blend
+/experiments/fictional-robots/*.blend1
+/experiments/monocycle/*.blend
+/experiments/monocycle/*.blend1
+# Local archive/evidence manifests and generated receipts, not source fixtures.
+/experiments/photo-decomposition/mission-sol91-sol434-batch.json
+/experiments/render-qa/demo-examples/live-*.json
+/experiments/ridge-stop/receipt.json
+/experiments/ridge-stop/context-receipt.json
+/experiments/terrain-zones/landing-receipt.json
+/experiments/terrain-zones/neretva-receipt.json

@@ -1,0 +1,26 @@
+#![total]
+
+// Normalized evidence interface. Only independently validated PASS is true.
+// Missing, unknown and failed evidence all normalize to false.
+// The caller must establish these facts; this theorem is about their admission,
+// not the authenticity of receipts or the internals of the real fitting algorithm.
+pub fn may_promote(source_pass:bool,decomposition_pass:bool,transfer_pass:bool,
+    render_pass:bool,performance_pass:bool,rights_pass:bool,review_pass:bool,
+    render_candidate:bool,disjoint_split:bool,recipe_frozen:bool,unseen_holdout:bool) -> bool
+    ensures {
+        ((result ≡ true) →
+            (source_pass ≡ true) × (decomposition_pass ≡ true) × (transfer_pass ≡ true) ×
+            (render_pass ≡ true) × (performance_pass ≡ true) × (rights_pass ≡ true) ×
+            (review_pass ≡ true) × (render_candidate ≡ true) × (disjoint_split ≡ true) ×
+            (recipe_frozen ≡ true) × (unseen_holdout ≡ true))
+        ×
+        (((source_pass ≡ true) × (decomposition_pass ≡ true) × (transfer_pass ≡ true) ×
+            (render_pass ≡ true) × (performance_pass ≡ true) × (rights_pass ≡ true) ×
+            (review_pass ≡ true) × (render_candidate ≡ true) × (disjoint_split ≡ true) ×
+            (recipe_frozen ≡ true) × (unseen_holdout ≡ true)) → (result ≡ true))
+    }
+{
+    source_pass && decomposition_pass && transfer_pass &&
+        render_pass && performance_pass && rights_pass && review_pass &&
+        render_candidate && disjoint_split && recipe_frozen && unseen_holdout
+}

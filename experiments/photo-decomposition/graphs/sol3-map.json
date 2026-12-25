@@ -1,0 +1,9 @@
+{
+  "schema": "planetary-lego-graph/1",
+  "root": "evidence",
+  "nodes": [
+    { "id": "geometry", "block": "geometry@1", "source": "geometry" },
+    { "id": "candidate-map", "block": "geometry-family-map@1", "source": "candidate-map" },
+    { "id": "evidence", "block": "map-observation@1", "inputs": ["geometry", "candidate-map"] }
+  ]
+}

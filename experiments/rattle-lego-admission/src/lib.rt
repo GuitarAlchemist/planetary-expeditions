@@ -1,0 +1,21 @@
+#![total]
+
+// Same normalized flags as admitWorldPair in the F# graph. Parsing,
+// the meaning of the units, and digest authenticity are separate concerns.
+pub fn admit_pair(left_valid:bool,right_valid:bool,same_body:bool,
+    same_frame:bool,same_units:bool,same_source:bool,same_observation:bool) -> bool
+    ensures {
+        ((result ≡ true) →
+            (left_valid ≡ true) × (right_valid ≡ true) ×
+            (same_body ≡ true) × (same_frame ≡ true) ×
+            (same_units ≡ true) × (same_source ≡ true) × (same_observation ≡ true))
+        ×
+        (((left_valid ≡ true) × (right_valid ≡ true) ×
+            (same_body ≡ true) × (same_frame ≡ true) ×
+            (same_units ≡ true) × (same_source ≡ true) × (same_observation ≡ true))
+            → (result ≡ true))
+    }
+{
+    left_valid && right_valid && same_body && same_frame &&
+        same_units && same_source && same_observation
+}

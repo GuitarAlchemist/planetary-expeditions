@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>11.0</LangVersion>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../lego-graph-spec.fs" Link="LegoGraphSpec.fs" />
+    <Compile Include="../lego-graph-json.fs" Link="LegoGraphJson.fs" />
+    <Compile Include="Provider.fs" />
+    <PackageReference Include="FSharp.TypeProviders.SDK" Version="8.11.0" />
+  </ItemGroup>
+</Project>
+

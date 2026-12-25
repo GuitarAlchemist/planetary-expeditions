@@ -67,12 +67,17 @@ func run() error {
 	lp := flag.String("ledger", "ledger.json", "root-owned attempt snapshot")
 	at := flag.String("at", "", "explicit planning time RFC3339")
 	end := flag.String("deadline", "", "session deadline RFC3339")
+	tp := flag.String("trial", "", "progression trial envelope; with -observation, judge it instead of planning")
+	op := flag.String("observation", "", "replay receipts and acceptance evidence for -trial")
 	dp := flag.String("demo", "", "judge a pinned regional demo manifest")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		return errors.New("unexpected arguments")
 	}
 	if *dp != "" {
+		if *tp != "" || *op != "" {
+			return errors.New("demo and progression modes are exclusive")
+		}
 		b, e := boundedDemoFile(*dp, 1<<20)
 		if e != nil {
 			return e
@@ -88,6 +93,23 @@ func run() error {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(report)
+	}
+	if *tp != "" || *op != "" {
+		var t Trial
+		var o Observation
+		if e := read(*tp, &t); e != nil {
+			return e
+		}
+		if e := read(*op, &o); e != nil {
+			return e
+		}
+		v, e := evaluate(t, *root, o)
+		if e != nil {
+			return e
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(v)
 	}
 	now, e := time.Parse(time.RFC3339, *at)
 	if e != nil {

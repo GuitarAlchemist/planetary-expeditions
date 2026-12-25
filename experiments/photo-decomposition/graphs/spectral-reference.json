@@ -1,0 +1,8 @@
+{
+  "schema": "planetary-lego-graph/1",
+  "root": "evidence",
+  "nodes": [
+    { "id": "library", "block": "spectral-reference-library@1", "source": "library" },
+    { "id": "evidence", "block": "spectral-reference-audit@1", "inputs": ["library"] }
+  ]
+}

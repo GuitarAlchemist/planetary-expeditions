@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="LegoGraph.TypeProvider.fsproj" />
+  <Project Path="consumer/LegoDemo.fsproj" />
+</Solution>
