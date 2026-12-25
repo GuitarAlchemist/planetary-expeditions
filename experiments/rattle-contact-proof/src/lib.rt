@@ -1,0 +1,10 @@
+#![total]
+
+// Exact rational-grid contact visibility: the inputs are numerators over
+// the same denominator (125000000000 in the existing Go witness).
+// A candidate shadow must never increase raster visibility.
+pub fn contact_min(raster: u64, fade: u64) -> u64
+    ensures { (result ≤ raster) × (result ≤ fade) }
+{
+    if raster < fade { raster } else { fade }
+}

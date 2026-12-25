@@ -1,0 +1,22 @@
+{
+  "schema": "planetary.photo-decomposition.v1",
+  "photo": "NASA PIA23727, Sol 4, already display-processed JPEG",
+  "photo_sha256": "d8a31a47e47fd2bd2957135889b27a65ac603445ad0586906285a42af37881b4",
+  "width": 2083,
+  "height": 1250,
+  "roi_provenance": "Planetary-Nasa-Color-20261221/echantillons-couleur.csv, manual square masks used before this decomposition (not ground truth)",
+  "regions": [
+    {"id":"soil-1","region":"soil","x":402,"y":1009,"radius":11},
+    {"id":"soil-2","region":"soil","x":1000,"y":1010,"radius":11},
+    {"id":"soil-3","region":"soil","x":1500,"y":1008,"radius":11},
+    {"id":"soil-4","region":"soil","x":588,"y":1061,"radius":11},
+    {"id":"soil-5","region":"soil","x":1065,"y":1068,"radius":10},
+    {"id":"soil-6","region":"soil","x":147,"y":969,"radius":10},
+    {"id":"rock-1","region":"rock","x":510,"y":780,"radius":6},
+    {"id":"rock-2","region":"rock","x":520,"y":766,"radius":5},
+    {"id":"rock-3","region":"rock","x":340,"y":671,"radius":5},
+    {"id":"rock-4","region":"rock","x":665,"y":793,"radius":5},
+    {"id":"rock-5","region":"rock","x":1349,"y":808,"radius":5},
+    {"id":"rock-6","region":"rock","x":1849,"y":847,"radius":5}
+  ]
+}

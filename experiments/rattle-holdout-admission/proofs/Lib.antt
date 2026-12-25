@@ -1,0 +1,6 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.holdoutadmission.crate.needs as needs
+
+pub may_promote {𝓁} : needs.may_promote-needs {𝓁}
+may_promote = grind_qf

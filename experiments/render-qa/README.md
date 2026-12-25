@@ -16,15 +16,33 @@ Close that same entry (`closed` or `parked`, neither implies PASS) and record ac
 
 `PROPOSED` is not acceptance. `CAPACITY`, `BLOCKED`, `DEADLINE`, `NOT_MEASURED` and `NO_WORK` are distinct; skipped reasons identify missing evidence, consumed attempts, and unresolved ownership. Invalid or missing input exits nonzero; completed decisions print JSON. No optimization score or automated merge. The root alone records hold/reject/integrate against the actual receipts.
 
+## Progression trial (judge only)
+
+`progress.go` judges one candidate scene against the last accepted one. It reads pinned bytes and receipts; it does not parse a recipe, fly, render, reload a scene or write a file.
+
+```powershell
+go run . -trial trial.json -observation observation.json -evidence-root '<worktree containing the pinned files>'
+```
+
+- **Trial (v1)** is declared before the run: the existing recipe file (pinned by bytes, e.g. `experiments/demo-dsl/jezero.yaml`), the fixed camera, the NASA reference, its mask and calibration, the baseline and candidate `SceneReloader` revisions with their content hashes, the replay bounds (executor, tick rate, maximum ticks, capture count and size, 2 to 4 repeats) and one error metric with its comparator digest and minimum gain.
+- **Observation** is what came back: the replay receipts for each scene, and one measurement or none. It names the digest of the trial it belongs to.
+- **Verdict** is `ROLLBACK`, `NOT_MEASURED` or `ELIGIBLE`. `Retain` is the baseline in all three; `ELIGIBLE` only names the candidate for the root to decide on.
+
+A problem with the candidate, or evidence that contradicts the receipts, is `ROLLBACK`: unverified candidate bytes, a different recipe, camera or scene, frames of another size or count, an unlanded or over-long replay, repeats that differ, a measurement of other frames or against another reference, no measured gain. Whatever only prevents measuring is `NOT_MEASURED`: a missing or modified source, a baseline that was not replayed cleanly, no measurement, an advisory one, or one made by the trial's author. A malformed envelope exits nonzero.
+
+The only executor is `drone-recipe` (`DroneRecipe.Replay`, 120 ticks per second). A rover or camera move joins the list once it has a bounded replay of its own. Nothing produces a receipt from the game yet, the measurer's independence is a declared identity, and one metric carries no guard metrics.
+
 Actual dry-run after Deimos catch/fix on 2026-12-23: root-owned artifact ledger closes the historical `deimos-seam` attempt with unknown model usage; its unchanged SHA is skipped as `UNCHANGED_EVIDENCE`. The next proposal is `rock-texture`, with a bounded deadline and the pinned observation. This did not launch Claude; the current cycle was deliberately not expanded. The historical defect example must be rechecked against the next baseline before opening a new attempt. The prior handoffs were not retroactively subject to this new budget policy.
 
 ## Regional demo witness (daylight beauty only)
 
-The same executable accepts `-demo <manifest>` instead of planning. It only reads local, hash-pinned artifacts under `-evidence-root`.
+The same executable accepts `-demo <manifest>` instead of planning or
+progression. It only reads local, hash-pinned artifacts under `-evidence-root`.
 No rendering, scheduling, publication, or changes to the app. Example:
 
 ```powershell
-go run . -demo manifest.json -evidence-root evidence-directory
+go run . -demo '<local-demo-manifest.json>' `
+  -evidence-root '<local-evidence-root>'
 ```
 
 The manifest declares fixed pixel dimensions, ordered departure/midroute/
@@ -69,9 +87,17 @@ missing evidence never silently become a success.
   difference. Real physical fidelity and unknown topology remain outside this
   metric. Missing qualification is NOT_MEASURED; no photorealism score.
 
-Use a locally generated manifest and evidence root; no private capture, manifest,
-log or renderer receipt is bundled here. The synthetic tests construct and mutate
-complete fixtures without a GPU or data download.
+Three archived local capture manifests are provided (only digests/path/URL,
+not NASA or render assets). The old regional mid-route is FAIL (nearly all
+soil); cinematic-v2 has 4/4 framing PASS but runtime NOT_MEASURED without
+presented-frame receipts. Actual new scout evidence: 7,431 presented frames,
+max step 0.5000000000000568 m, 2,725.767 m planned and presented endpoint/arrival
+PASS. Five captured milestones, 4/4 distinct adjacent pairs, three framing
+PASS. The chase and wide mid-route show too little sky (0 qualifying columns;
+wide scene luma SD 0.00899). Therefore global FAIL, not a motion failure.
+The real NASA Sol434 Navcam source is pinned but comparison NOT_MEASURED.
+All figures describe these captures, not generalized realism. A successful
+qualified demo report would remain only evidence for root review.
 
 Synthetic tests exercise duplicate scene under changed HUD, blank/all-ground
 image, invalid dimensions/count, altered endpoint/teleport/sequence/hold,

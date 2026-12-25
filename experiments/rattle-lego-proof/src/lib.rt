@@ -1,0 +1,25 @@
+#![total]
+
+// One channel of the existing Go binomial blur pass. The five tap weights
+// sum to 16; rounding is unsigned integer division after adding 8.
+pub fn blur_sample(a:u8,b:u8,c:u8,d:u8,e:u8) -> u8
+    ensures { result ≡ (a + 4 * b + 6 * c + 4 * d + e + 8) / 16 }
+{
+    let sum = a as u16 + 4 * b as u16 + 6 * c as u16 + 4 * d as u16 + e as u16 + 8;
+    (sum / 16) as u8
+}
+
+// Exact per-channel telescoping: src -> a -> b -> c are RGB8 samples
+// before/after the three existing rounded blur passes. Encode each signed
+// coefficient as the same opaque RGB16 code used by codedPNG, then decode.
+pub fn split_recombine(src:u8,a:u8,b:u8,c:u8) -> u8
+    ensures { result ≡ src }
+{
+    let base = (c as i32 + 32768) as u16;
+    let coarse = (b as i32 - c as i32 + 32768) as u16;
+    let middle = (a as i32 - b as i32 + 32768) as u16;
+    let fine = (src as i32 - a as i32 + 32768) as u16;
+    let restored = (base as i32 - 32768) + (coarse as i32 - 32768)
+        + (middle as i32 - 32768) + (fine as i32 - 32768);
+    restored as u8
+}

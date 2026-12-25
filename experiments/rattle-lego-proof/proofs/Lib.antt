@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.lego.crate.needs as needs
+
+pub blur_sample {𝓁} : needs.blur_sample-needs {𝓁}
+blur_sample = grind_qf
+
+pub split_recombine {𝓁} : needs.split_recombine-needs {𝓁}
+split_recombine = grind_qf

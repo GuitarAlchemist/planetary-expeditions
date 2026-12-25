@@ -1,0 +1,6 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.admission.crate.needs as needs
+
+pub admit_pair {𝓁} : needs.admit_pair-needs {𝓁}
+admit_pair = grind_qf

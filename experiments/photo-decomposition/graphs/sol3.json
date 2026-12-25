@@ -1,0 +1,9 @@
+{
+  "schema": "planetary-lego-graph/1",
+  "root": "recipe",
+  "nodes": [
+    { "id": "geometry", "block": "geometry@1", "source": "geometry" },
+    { "id": "scale", "block": "scale-profile@1", "source": "scale" },
+    { "id": "recipe", "block": "terrain-recipe@1", "inputs": ["geometry", "scale"] }
+  ]
+}

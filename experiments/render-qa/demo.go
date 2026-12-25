@@ -25,8 +25,6 @@ const demoMaxPixels = 8_388_608
 const maxPresented = 20000
 const marsRadius = 3396190.0
 
-func pinned(e Evidence) bool { return safePath(e.Ref) && digest.MatchString(e.SHA256) }
-
 type DemoCapture struct {
 	Role  string
 	Image Evidence

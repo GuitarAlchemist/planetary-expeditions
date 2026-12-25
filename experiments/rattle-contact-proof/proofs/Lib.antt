@@ -1,0 +1,7 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.shadow.crate.needs as needs
+from std.Logic use inl, inr
+
+pub contact_min {𝓁} : needs.contact_min-needs {𝓁}
+contact_min = record { returns = λ known. elim known.if-raster-fade.branch [ inl way ↦ grind_qf | inr way ↦ grind_qf ] }
