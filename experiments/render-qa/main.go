@@ -67,9 +67,27 @@ func run() error {
 	lp := flag.String("ledger", "ledger.json", "root-owned attempt snapshot")
 	at := flag.String("at", "", "explicit planning time RFC3339")
 	end := flag.String("deadline", "", "session deadline RFC3339")
+	dp := flag.String("demo", "", "judge a pinned regional demo manifest")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		return errors.New("unexpected arguments")
+	}
+	if *dp != "" {
+		b, e := boundedDemoFile(*dp, 1<<20)
+		if e != nil {
+			return e
+		}
+		var p DemoPlan
+		if e = strictDemo(b, &p); e != nil {
+			return e
+		}
+		report, e := evaluateDemo(p, *root)
+		if e != nil {
+			return e
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(report)
 	}
 	now, e := time.Parse(time.RFC3339, *at)
 	if e != nil {
