@@ -19,6 +19,7 @@ internal static class CpuChecks
         Support();
         PassWhenOff();
         PassWhenOn();
+        HdrChecks();
         Pipelines();
         App();
         Edges();
@@ -100,6 +101,43 @@ internal static class CpuChecks
         Check((waits.SrcAccessMask & writes) == writes && (waits.DstAccessMask & writes) == writes, "on: a frame waits for the last one's colour and depth writes");
     }
 
+    private static void HdrChecks()
+    {
+        Check(!HdrComposite.Parse(null,Two)&&!HdrComposite.Parse("off",Two)&&HdrComposite.Parse("1",One),"HDR opt-in only; OFF retains MSAA options");
+        Check(Refused(()=>HdrComposite.Parse("1",Two)) is not null&&Refused(()=>HdrComposite.Parse("true",One)) is not null,"HDR refuses MSAA2 and arbitrary flag before GPU");
+        Check(Refused(()=>{HdrComposite.CheckExtent(3841,2160);return false;}) is not null,"HDR allocation extent bounded");
+        HdrComposite.CheckExtent(3840,2160);
+        var attachment=HdrComposite.Attachments(Depth);
+        Check(attachment.Length==2&&attachment[0].Format==VkFormat.R16G16B16A16SFloat&&attachment[0].Samples==One&&
+            attachment[0].StoreOp==VkAttachmentStoreOp.Store&&attachment[0].FinalLayout==VkImageLayout.ShaderReadOnlyOptimal&&
+            attachment[1].Format==Depth&&attachment[1].Samples==One&&HdrComposite.ColorUsage.HasFlag(VkImageUsageFlags.SampledBit)&&HdrComposite.RequiredFeatures.HasFlag(VkFormatFeatureFlags.ColorAttachmentBlendBit),"HDR real 16F texture stored for composite; one sample and private depth");
+        var deps=HdrComposite.Dependencies();
+        Check(deps.Length==2&&deps[1].SrcAccessMask.HasFlag(VkAccessFlags.ColorAttachmentWriteBit)&&deps[1].DstAccessMask.HasFlag(VkAccessFlags.ShaderReadBit)&&
+            deps[1].DstStageMask.HasFlag(VkPipelineStageFlags.FragmentShaderBit),"HDR publish color writes before fragment sampling");
+        var a=new Vertex(System.Numerics.Vector3.Zero,System.Numerics.Vector3.UnitY,System.Numerics.Vector3.One);
+        var b=a with{Position=System.Numerics.Vector3.UnitX};var c=a with{Position=System.Numerics.Vector3.UnitZ};
+        var labels=new[]{a with{Normal=System.Numerics.Vector3.Zero},b with{Normal=System.Numerics.Vector3.Zero},c with{Normal=System.Numerics.Vector3.Zero}};
+        var stage=StageMesh.WithFiner([a,b,c,..labels],[a,b,c],[new LodStone(System.Numerics.Vector3.Zero,1,new(0,3),[new(0,3)])]);
+        var result=HdrComposite.SeparateLabels(stage);
+        Check(result.World.Vertices.Length==stage.Vertices.Length&&result.World.Lod==stage.Lod&&result.Labels.SequenceEqual(labels)&&
+            result.World.Vertices.Take(3).SequenceEqual(stage.Vertices.Take(3))&&result.World.Vertices.Skip(6).SequenceEqual(stage.Vertices.Skip(6))&&
+            result.World.Vertices.Skip(3).Take(3).All(v=>v.Position==System.Numerics.Vector3.Zero&&v.Normal!=System.Numerics.Vector3.Zero),
+            "HDR labels moved unchanged to native LDR overlay, world and LOD ranges unchanged");
+        var painted=new StageMesh([a,b,c,..labels],painted:3);
+        Check(HdrComposite.SeparateLabels(painted).World.Painted==3,"HDR label split preserves material-painted range");
+        var worldOnly=new StageMesh([a,b,c]);
+        Check(ReferenceEquals(HdrComposite.SeparateLabels(worldOnly).World,worldOnly),"HDR no label split allocation for geometry-only mesh");
+        // Existing renderer source seam (actual command-order contract, not
+        // a claim that the driver has executed it): both modes share DrawFrame.
+        var renderer=File.ReadAllText(Path.Combine(Root,"src","PlanetaryExpeditions","VulkanRenderer.cs"));
+        var hdr=File.ReadAllText(Path.Combine(Root,"src","PlanetaryExpeditions","Rendering","VulkanRenderer.HdrComposite.cs"));
+        Check(renderer.IndexOf("DrawDustDevil(cb,push);",StringComparison.Ordinal)<renderer.IndexOf("BeginHdrDisplay(cb,slot,imageIndex,push);",StringComparison.Ordinal)&&
+            renderer.IndexOf("BeginHdrDisplay(cb,slot,imageIndex,push);",StringComparison.Ordinal)<renderer.IndexOf("if(LocationMapOpen) DrawMarsHud(cb)",StringComparison.Ordinal)&&
+            renderer.Contains("Framebuffer = hdrEnabled?hdrTargets[slot].Framebuffer:framebuffers[imageIndex]")&&
+            hdr.Contains("cb.BindDescriptorSets(VkPipelineBindPoint.Graphics,hdrCompositeLayout,0,[hdrTargets[slot].Descriptor],[])")&&
+            hdr.IndexOf("cb.EndRenderPass();",StringComparison.Ordinal)<hdr.IndexOf("cb.BeginRenderPass(",StringComparison.Ordinal)&&
+            hdr.Contains("cb.BindPipeline(VkPipelineBindPoint.Graphics,hdrHudPipeline)"),"HDR world ends before sampling its own fence-slot image, then native HUD");
+    }
     private static void Pipelines()
     {
         Check(SceneMultisampling.PipelineSamples(drawsColor: true, Two) == Two && SceneMultisampling.PipelineSamples(drawsColor: true, One) == One, "a colour pipeline has its pass's samples");

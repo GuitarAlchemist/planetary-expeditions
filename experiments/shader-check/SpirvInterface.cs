@@ -93,6 +93,17 @@ internal sealed class SpirvInterface(byte[] binary)
         }
     }
 
+    public void HdrComposite(bool vertex)
+    {
+        VectorPort("uv",vertex?Storage.Output:Storage.Input,0,2);
+        if(vertex)return;
+        VectorPort("outColor",Storage.Output,0,4);
+        var (sampler,type)=Variable("sceneHdr",Storage.UniformConstant);
+        Need(DecorationValue(sampler,Decoration.DescriptorSet)==0&&DecorationValue(sampler,Decoration.Binding)==0,"HDR sampler binding");
+        var image=Type(Op.TypeImage,Type(Op.TypeSampledImage,type)[1]);
+        Need(Float32(image[1])&&image[2]==Image2D&&image[3]==0&&image[4]==0&&image[5]==0&&image[6]==1,"HDR sampler reads ordinary 2D float color");
+        Need(ops.Count(x=>x.Code==Op.Variable&&x.Args[2]==(uint)Storage.UniformConstant)==1,"one HDR sampled scene");
+    }
     public void MonocycleForwardHudFragment()
     {
         VectorPort("inPos",Storage.Input,VertexLayout.PositionLocation,3);

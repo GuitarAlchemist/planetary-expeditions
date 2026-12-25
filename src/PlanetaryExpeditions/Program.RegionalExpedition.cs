@@ -13,7 +13,7 @@ internal static partial class Program
     private static int RunRegionalExpeditionCommand(string[] args)
     {
         if(args.Length<2){Console.Error.WriteLine(Usage);return 2;}
-        bool checkOnly=args[0]=="--regional-expedition-check";string? capture=null,backdrop=null,soil=null,scout=null;int hold=0;
+        bool checkOnly=args[0]=="--regional-expedition-check";string? capture=null,backdrop=null,soil=null,scout=null;int hold=0;bool hdr=false;
         for(int i=2;i<args.Length;i+=2)
         {
             if(i+1==args.Length||args[i+1].StartsWith("--",StringComparison.Ordinal)){Console.Error.WriteLine(Usage);return 2;}
@@ -21,15 +21,16 @@ internal static partial class Program
             else if(args[i]=="--regional-backdrop"&&backdrop is null)backdrop=args[i+1];
             else if(args[i]=="--regional-soil"&&soil is null)soil=args[i+1];
             else if(args[i]=="--regional-scout"&&scout is null)scout=args[i+1];
+            else if(args[i]=="--regional-hdr"&&!hdr&&args[i+1]=="1")hdr=true;
             else if(args[i]=="--regional-hold-seconds"&&!checkOnly&&hold==0&&int.TryParse(args[i+1],CultureInfo.InvariantCulture,out int seconds)&&seconds is >=1 and <=120)hold=seconds;
             else{Console.Error.WriteLine(Usage);return 2;}
         }
-        return RunRegionalExpedition(args[1],checkOnly,capture,backdrop,soil,hold,scout);
+        return RunRegionalExpedition(args[1],checkOnly,capture,backdrop,soil,hold,scout,hdr);
     }
     /// <summary>A separate manual startup, never an action inside a running Jezero
     /// scene. No mailbox, cast, robots, telescope, distant visual-only collision,
     /// inherited PLANETARY configuration or automatic restart.</summary>
-    private static int RunRegionalExpedition(string bundle,bool checkOnly,string? captureDirectory=null,string? backdropPath=null,string? soilPath=null,int holdSeconds=0,string? scoutPath=null)
+    private static int RunRegionalExpedition(string bundle,bool checkOnly,string? captureDirectory=null,string? backdropPath=null,string? soilPath=null,int holdSeconds=0,string? scoutPath=null,bool hdr=false)
     {
         RegionalExpeditionStage regional;Vertex[]? backdrop=null;string backdropDescription="OFF";RegionalScoutCamera? scoutCamera=null;Vertex[][]? scoutParts=null;
         try
@@ -55,12 +56,14 @@ internal static partial class Program
             if(scoutParts is not null)Environment.SetEnvironmentVariable("PLANETARY_FLIGHT_INSTANCED","1");
             Environment.SetEnvironmentVariable("PLANETARY_GRAIN_EXPERIMENT","1");
             Environment.SetEnvironmentVariable(PilotShaderSources.RegionalLithologyVariable,"1");
+            if(hdr)Environment.SetEnvironmentVariable(HdrComposite.Variable,"1");
         }
         using var font=RealText.Open(RealText.DefaultFont,french:false);
         var missionMap=regional.BuildMissionMap(backdrop);
         // Compile the exact selected atmosphere/grain and optional soil variants in CPU preflight.
         try
         {
+            if(hdr){CheckHdrShaders();Console.WriteLine("REGIONAL HDR CPU: composite shaders compiled; GPU not measured.");}
             var airSpv=PilotShaderSources.Terrain(ShaderSources.Folder,dust:false,grain:true,atmosphere:true);
             var soilSpv=soilPath is null?Array.Empty<byte>():PilotShaderSources.Terrain(ShaderSources.Folder,dust:false,grain:true,soil:true,atmosphere:true);
             var hud=RegionalMissionHud.Build(new(1280,720,regional.StartClearance==2,(int)Math.Ceiling(regional.Distance),false,(int)Math.Ceiling(regional.Distance),missionMap));
@@ -133,7 +136,7 @@ internal static partial class Program
             if(!reported)Console.WriteLine(string.Create(CultureInfo.InvariantCulture,$"REGIONAL stopped by operator | {replay.Travelled:F3}m | no auto restart"));
             return 0;
         }
-        catch(InvalidDataException e){Console.Error.WriteLine($"Regional expedition stopped: {e.Message}");return 2;}
+        catch(Exception e) when(e is InvalidDataException or HdrCompositeUnsupportedException){Console.Error.WriteLine($"Regional expedition stopped: {e.Message}");return 2;}
         finally{Glfw.Terminate();}
     }
     private static void ValidateRegionalSoil(string folder)

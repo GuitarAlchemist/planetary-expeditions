@@ -25,7 +25,7 @@ internal static partial class Program
     private const string CoarseDistantVariable = "PLANETARY_COARSE_CTX";
     private static int SelectDistantStride() =>
         Environment.GetEnvironmentVariable(CoarseDistantVariable) == "1" ? CoarseDistantStride : DistantStride;
-    private const string Usage = "Usage: PlanetaryExpeditions --regional-expedition <bundle> [--capture-dir NEW_DIR] [--regional-backdrop CTX_VISUAL.json] [--regional-soil PINNED_ASSETS] [--regional-scout PINNED_ASSETS] | --regional-expedition-check <bundle> [--regional-backdrop CTX_VISUAL.json] [--regional-soil PINNED_ASSETS] [--regional-scout PINNED_ASSETS] | PlanetaryExpeditions [scene.json] [--terrain tile.json [--neighbor tile.json] | --ridge native-patch.json [--ridge-context native-context.json] [--ridge-rocks SEED] [--ridge-check]] [--sector tile-folder points-folder [--sector-provenance] [--sector-route] [--sector-beauty [--sector-margin]]] [--coupon folder [--coupon-lod 1|2|4] [--coupon-view rover|close|side] [--coupon-stereo folder] [--coupon-arc | --coupon-walk] [--coupon-provenance | --coupon-mask | --coupon-material]] [--observed-zone FOLDER [--observed-zone-provenance | --observed-zone-check]] [--no-shadows] [--distant ctx.json] [--view camera.json] [--seconds N] [--capture-dir DIR] [--trace frames.csv] [--hidden]";
+    private const string Usage = "Usage: PlanetaryExpeditions --regional-expedition <bundle> [--capture-dir NEW_DIR] [--regional-backdrop CTX_VISUAL.json] [--regional-soil PINNED_ASSETS] [--regional-scout PINNED_ASSETS] [--regional-hdr 1] | --regional-expedition-check <bundle> [--regional-backdrop CTX_VISUAL.json] [--regional-soil PINNED_ASSETS] [--regional-scout PINNED_ASSETS] [--regional-hdr 1] | PlanetaryExpeditions [scene.json] [--terrain tile.json [--neighbor tile.json] | --ridge native-patch.json [--ridge-context native-context.json] [--ridge-rocks SEED] [--ridge-check]] [--sector tile-folder points-folder [--sector-provenance] [--sector-route] [--sector-beauty [--sector-margin]]] [--coupon folder [--coupon-lod 1|2|4] [--coupon-view rover|close|side] [--coupon-stereo folder] [--coupon-arc | --coupon-walk] [--coupon-provenance | --coupon-mask | --coupon-material]] [--observed-zone FOLDER [--observed-zone-provenance | --observed-zone-check]] [--no-shadows] [--distant ctx.json] [--view camera.json] [--seconds N] [--capture-dir DIR] [--trace frames.csv] [--hidden]";
 
     private static int Main(string[] args)
     {
@@ -212,6 +212,12 @@ internal static partial class Program
         {
             samples = SceneMultisampling.Parse(Environment.GetEnvironmentVariable(SceneMultisampling.Variable));
             _=VulkanApiPolicy.Select(null,Environment.GetEnvironmentVariable(VulkanApiPolicy.Variable));
+            bool hdr=HdrComposite.Parse(Environment.GetEnvironmentVariable(HdrComposite.Variable),samples);
+            if(hdr&&(options.NativeCouponPath is not null||options.CouponPath is not null||options.SectorPath is not null||
+                Environment.GetEnvironmentVariable("PLANETARY_ROCK_LOOK") is "ids" or "mask"||
+                Environment.GetEnvironmentVariables().Keys.Cast<string>().Any(k=>k.StartsWith("PLANETARY_",StringComparison.OrdinalIgnoreCase)&&
+                    k.Contains("_PROBE",StringComparison.OrdinalIgnoreCase)&&Environment.GetEnvironmentVariable(k) is {Length:>0} value&&value!="0")))
+                throw new InvalidDataException("HDR composite is an illustrative scene look, not a diagnostic/provenance capture.");
             if (Environment.GetEnvironmentVariable("PLANETARY_ROCK_LOOK") == "ids" &&
                 (!options.Hidden || options.CaptureDirectory is null || options.TerrainPath is null || samples != SceneMultisampling.Off ||
                  Environment.GetEnvironmentVariable("PLANETARY_ROCK_PATCH") != "sol4" ||
@@ -231,11 +237,14 @@ internal static partial class Program
         }
 
         // Shaders and the vertex layout they read are checked first, before anything slow and before any window.
+        var cacheTimings = PipelineCacheFile.Enabled(Environment.GetEnvironmentVariable(PipelineCacheFile.Variable));
+        var cacheStageClock = cacheTimings ? System.Diagnostics.Stopwatch.StartNew() : null;
         TerrainShaders shaders;
         try
         {
             VertexLayout.Check();
             shaders = ShaderSources.LoadTerrain(ShaderSources.Folder);
+            if(Environment.GetEnvironmentVariable(HdrComposite.Variable)=="1")CheckHdrShaders();
         }
         catch (Exception e) when (e is InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
         {
@@ -243,6 +252,11 @@ internal static partial class Program
             return 2;
         }
 
+        if (cacheStageClock is not null)
+        {
+            Console.WriteLine($"PIPELINE CACHE shaders_ms={cacheStageClock.Elapsed.TotalMilliseconds:F2}");
+            cacheStageClock.Restart();
+        }
         // The window opens only on a valid scene: there is no last valid one to fall back to yet.
         var reloader = new SceneReloader(options.ScenePath);
         if (reloader.CheckForChangesAsync().GetAwaiter().GetResult() is Rejected(var reason))
@@ -393,7 +407,13 @@ internal static partial class Program
             window.SetSizeLimits(SmallestSize, new int2(NoLimit, NoLimit));
 
 
+            if (cacheStageClock is not null)
+            {
+                Console.WriteLine($"PIPELINE CACHE scene_and_window_ms={cacheStageClock.Elapsed.TotalMilliseconds:F2}");
+                cacheStageClock.Restart();
+            }
             using var renderer = new VulkanRenderer(window, shaders, samples, weather) { Shadows = options.Shadows };
+            if (cacheStageClock is not null) Console.WriteLine($"PIPELINE CACHE renderer_ctor_ms={cacheStageClock.Elapsed.TotalMilliseconds:F2}");
             if (solarDisc) renderer.SetSolarDisc();
             using var trace = options.TracePath is null ? null : new StreamWriter(options.TracePath) { AutoFlush = true };
             Console.WriteLine($"WATCHING {options.ScenePath}");
@@ -421,6 +441,8 @@ internal static partial class Program
             Console.Error.WriteLine($"Telescope replay failed: {e.Message}");
             return 2;
         }
+        catch(HdrCompositeUnsupportedException e)
+        {Console.Error.WriteLine($"Cannot start HDR composite: {e.Message}");return 2;}
         catch (MultisamplingUnsupportedException e)
         {
             Console.Error.WriteLine($"Cannot start: {e.Message}");
@@ -1908,6 +1930,11 @@ internal static partial class Program
         return stage with { ShadowCenter = Vector3.Lerp(middle, wide.Center, away), ShadowRadius = float.Lerp(1.5f, wide.Radius, away) };
     }
 
+    private static void CheckHdrShaders()
+    {
+        _=ShaderSources.Compile(Path.Combine(ShaderSources.Folder,"hdr-composite.vert"),Brutal.ShaderCApi.ShaderKind.VertexShader);
+        _=ShaderSources.Compile(Path.Combine(ShaderSources.Folder,"hdr-composite.frag"),Brutal.ShaderCApi.ShaderKind.FragmentShader);
+    }
     private static Matrix4x4 ViewProjection(Stage stage, WalkCamera camera, (int Width, int Height) size, Vector3? lookDirection=null)
     {
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(stage.FieldOfView, size.Width / (float)size.Height, 0.1f, stage.ViewDistance);

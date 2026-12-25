@@ -122,6 +122,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     public VulkanRenderer(GlfwWindow window, TerrainShaders shaders, VkSampleCountFlags samples = SceneMultisampling.Off, WeatherMotion? weatherMotion = null)
     {
         sceneSamples = samples;
+        hdrEnabled=HdrComposite.Parse(Environment.GetEnvironmentVariable(HdrComposite.Variable),samples);
         var glfwExtensions = Glfw.GetRequiredInstanceExtensions(out var extensionCount);
         var extensions = new HashSet<string>();
         for (var i = 0; i < extensionCount; i++)
@@ -162,6 +163,13 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             throw new MultisamplingUnsupportedException(refusal);
         }
 
+        if(hdrEnabled&&((FormatSamples(physical,HdrComposite.Format,HdrComposite.ColorUsage)&SceneMultisampling.Off)==0||
+            !physical.GetFormatProperties(HdrComposite.Format).OptimalTilingFeatures.HasFlag(HdrComposite.RequiredFeatures)))
+        {
+            instance.DestroySurfaceKHR(surface,null);
+            instance.Dispose();
+            throw new HdrCompositeUnsupportedException("RGBA16F sampled color attachment with blending unsupported on selected GPU.");
+        }
         if (Multisampled) Console.WriteLine($"MSAA on: {(int)samples} samples in the window's pass, averaged into its image; one in the shadow map.");
 
         var features = new VkPhysicalDeviceFeatures { FillModeNonSolid = physical.GetFeatures().FillModeNonSolid };
@@ -174,6 +182,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             QueueCreateInfos = new ReadOnlySpan<VkDeviceQueueCreateInfo>(&queueInfo, 1),
         });
         queue = device.GetQueue(family, 0);
+        InitializePipelineCache();
 
         // Captures write BGRA bytes as they are, so the window must offer that format.
         var formats = new VkSurfaceFormatKHR[physical.GetSurfaceFormatsKHR_Count(surface)];
@@ -183,7 +192,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             throw new NotSupportedException("The window offers no sRGB BGRA format");
         }
 
-        renderPass = CreateRenderPass(device, samples);
+        renderPass = hdrEnabled?CreateHdrScenePass(device):CreateRenderPass(device, samples);
+        InitializeHdrComposite();
         CreateSwapchain(physical.GetSurfaceCapabilitiesKHR(surface));
 
         // The shadow map: what the sun sees, as depths. Beyond its edge everything is lit.
@@ -257,6 +267,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         else if (CloudSky is not null) Console.WriteLine("MARS CLOUDS off: they need PLANETARY_ATMOSPHERE=1.");
         wirePipeline = features.FillModeNonSolid ? Pipeline(device, layout, renderPass, vertexModule, fragmentModule, VkPolygonMode.Line) : null;
         shadowPipeline = Pipeline(device, layout, shadowPass, shadowModule, fragment: null);
+        InitializeHdrHud(shaders);
         InitializeTvBackplates();
 
         for (var i = 0; i < FramesInFlight; i++)
@@ -300,6 +311,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
         if (stale || caps.CurrentExtent.Width != extent.Width || caps.CurrentExtent.Height != extent.Height)
         {
+            ValidateHdrExtent(caps.CurrentExtent); // refuse a resize before destroying the last valid swapchain
             device.WaitIdle();
             DestroySwapchain();
             CreateSwapchain(caps);
@@ -316,6 +328,13 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         device.WaitIdle();
         Destroy(mesh);
         mesh = null;
+        if(hdrEnabled)
+        {
+            Destroy(hdrStageLabels);hdrStageLabels=null;
+            var separated=HdrComposite.SeparateLabels(stageMesh);
+            stageMesh=separated.World;
+            if(separated.Labels.Length>0)hdrStageLabels=Upload(separated.Labels);
+        }
         mesh = Upload(stageMesh);
     }
 
@@ -497,7 +516,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         cb.BeginRenderPass(new VkRenderPassBeginInfo
         {
             RenderPass = renderPass,
-            Framebuffer = framebuffers[imageIndex],
+            Framebuffer = hdrEnabled?hdrTargets[slot].Framebuffer:framebuffers[imageIndex],
             RenderArea = new VkRect2D { Extent = extent },
             ClearValueCount = 2,
             ClearValues = clears,
@@ -552,7 +571,9 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
                 new ReadOnlySpan<byte>(&push,sizeof(TerrainPush)));
         }
         DrawDustDevil(cb,push);
+        BeginHdrDisplay(cb,slot,imageIndex,push);
         if(LocationMapOpen) DrawMarsHud(cb); // opaque map in front of world labels
+        if(hdrEnabled&&hdrStageLabels is {} labels)Draw(cb,labels);
         if ((exploreHud ?? (moonDestination is null && tvHudVertices.Length==0 ? robotHud ?? overlay : null)) is { } visibleOverlay)
         {
             cb.BindVertexBuffer(0, visibleOverlay.Buffer);
@@ -606,6 +627,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         };
         stale = IsOutOfDate(() => queue.PresentKHR(presentInfo));
         frame++;
+        if (!stale) ReportPipelineCacheFirstFrame();
 
         if (capturePath is not null)
         {
@@ -683,6 +705,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             device.DestroyPipeline(wires, null);
         }
 
+        if(hdrEnabled){DestroySwapchain();DestroyHdrComposite();}
         device.DestroyPipelineLayout(layout, null);
         device.DestroyShaderModule(vertexModule, null);
         device.DestroyShaderModule(fragmentModule, null);
@@ -695,8 +718,9 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         device.DestroyImage(shadowImage, null);
         device.FreeMemory(shadowMemory, null);
         device.DestroyRenderPass(shadowPass, null);
-        DestroySwapchain();
+        if(!hdrEnabled)DestroySwapchain();
         device.DestroyRenderPass(renderPass, null);
+        DisposePipelineCache();
         device.Dispose();
         instance.DestroySurfaceKHR(surface, null);
         instance.Dispose();
@@ -705,6 +729,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     /// <summary>The window's images with what each needs, the depth buffer and the capture buffer.</summary>
     private void CreateSwapchain(VkSurfaceCapabilitiesKHR caps)
     {
+        ValidateHdrExtent(caps.CurrentExtent);
         extent = caps.CurrentExtent;
         var imageCount = Math.Max(caps.MinImageCount, 3);
         if (caps.MaxImageCount != 0)
@@ -747,7 +772,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             attached[2] = views[i]; // read only when multisampled
             framebuffers[i] = device.CreateFramebuffer(new VkFramebufferCreateInfo
             {
-                RenderPass = renderPass,
+                RenderPass = DisplayPass,
                 AttachmentCount = Multisampled ? 3 : 2,
                 Attachments = attached,
                 Width = extent.Width,
@@ -757,6 +782,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             renderDone[i] = device.CreateSemaphore(new VkSemaphoreCreateInfo(), null);
         }
 
+        CreateHdrTargets();
         var readbackSize = new ByteSize((nuint)(extent.Width * extent.Height * 4));
         readback = device.CreateBuffer(new VkBufferCreateInfo { Size = readbackSize, Usage = VkBufferUsageFlags.TransferDstBit, SharingMode = VkSharingMode.Exclusive }, null);
         readbackMemory = device.AllocateMemory(physical, readback, VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit, null);
@@ -773,6 +799,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             device.DestroyImageView(views[i], null);
         }
 
+        DestroyHdrTargets();
         device.UnmapMemory(readbackMemory);
         device.DestroyBuffer(readback, null);
         device.FreeMemory(readbackMemory, null);
@@ -952,9 +979,9 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     /// A mesh pipeline uses its pass's sample count. Without a fragment shader it writes biased shadow depths at 1x.
     /// addLight adds light; veil also dims what is behind by its alpha. Neither writes depth.
     /// </summary>
-    private VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill, bool addLight=false, bool veil=false, bool instancePose=false, bool fictionalSurface=false)
+    private VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill, bool addLight=false, bool veil=false, bool instancePose=false, bool fictionalSurface=false,bool vertexless=false)
     {
-        if(instancePose&&fictionalSurface)throw new ArgumentException("Exclusive vertex binding variants.");
+        if(instancePose&&fictionalSurface||vertexless&&(instancePose||fictionalSurface))throw new ArgumentException("Exclusive vertex binding variants.");
         var entry = "main"u8;
         fixed (byte* entryName = entry)
         {
@@ -983,10 +1010,10 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             }
             var vertexInput = new VkPipelineVertexInputStateCreateInfo
             {
-                VertexBindingDescriptionCount = instancePose||fictionalSurface ? 2 : 1,
-                VertexBindingDescriptions = bindings,
-                VertexAttributeDescriptionCount = fictionalSurface?4:instancePose ? (FlightPresentation.LeanEnabled?5:4) : 3,
-                VertexAttributeDescriptions = attributes,
+                VertexBindingDescriptionCount = vertexless?0:instancePose||fictionalSurface ? 2 : 1,
+                VertexBindingDescriptions = vertexless?null:bindings,
+                VertexAttributeDescriptionCount = vertexless?0:fictionalSurface?4:instancePose ? (FlightPresentation.LeanEnabled?5:4) : 3,
+                VertexAttributeDescriptions = vertexless?null:attributes,
             };
             var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
             var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
@@ -1015,9 +1042,10 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             var dynamicStates = stackalloc VkDynamicState[] { VkDynamicState.Viewport, VkDynamicState.Scissor };
             var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = 2, DynamicStates = dynamicStates };
 
+            var cacheStart = cacheStartupClock is null ? 0L : System.Diagnostics.Stopwatch.GetTimestamp();
             VkPipeline pipeline;
             device.CreateGraphicsPipelines(
-                default,
+                pipelineCache,
                 [
                     new VkGraphicsPipelineCreateInfo
                     {
@@ -1038,6 +1066,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
                 ],
                 default,
                 new ReadOnlySpan<VkPipeline>(&pipeline, 1));
+            PipelineCompiled(cacheStart);
             return pipeline;
         }
     }
