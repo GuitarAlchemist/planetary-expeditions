@@ -17,3 +17,71 @@ Close that same entry (`closed` or `parked`, neither implies PASS) and record ac
 `PROPOSED` is not acceptance. `CAPACITY`, `BLOCKED`, `DEADLINE`, `NOT_MEASURED` and `NO_WORK` are distinct; skipped reasons identify missing evidence, consumed attempts, and unresolved ownership. Invalid or missing input exits nonzero; completed decisions print JSON. No optimization score or automated merge. The root alone records hold/reject/integrate against the actual receipts.
 
 Actual dry-run after Deimos catch/fix on 2026-12-23: root-owned artifact ledger closes the historical `deimos-seam` attempt with unknown model usage; its unchanged SHA is skipped as `UNCHANGED_EVIDENCE`. The next proposal is `rock-texture`, with a bounded deadline and the pinned observation. This did not launch Claude; the current cycle was deliberately not expanded. The historical defect example must be rechecked against the next baseline before opening a new attempt. The prior handoffs were not retroactively subject to this new budget policy.
+
+## Regional demo witness (daylight beauty only)
+
+The same executable accepts `-demo <manifest>` instead of planning. It only reads local, hash-pinned artifacts under `-evidence-root`.
+No rendering, scheduling, publication, or changes to the app. Example:
+
+```powershell
+go run . -demo manifest.json -evidence-root evidence-directory
+```
+
+The manifest declares fixed pixel dimensions, ordered departure/midroute/
+arrival captures (optional `exterior-chase` at 15%, optional `arrival-reveal`
+after arrival), CPU route, transition, NASA waypoint catalog, stdout, and an
+optional real presented-frame JSONL with renderer/bundle/transition binding.
+`RuntimeBinding` is the renderer's pinned route-receipt JSON, `RenderBundle`
+is its pinned regional mesh bundle JSON, `RendererSHA256` is the declared DLL
+hash, `Build` is the source commit. The header binds the exact transition and
+bundle but is not an attestation from an independent observer. Capture PNG
+SHA-256 is checked against the real bytes and against the presented sample's
+basename and digest. Bounded file/raster/point/line counts; bad hashes or
+missing evidence never silently become a success.
+
+- **Framing:** daylight horizon-like proxy only, not semantic segmentation.
+  Fixed exclusions remove upper-left title (50% x 17%) and upper-right mini-map
+  (25% x 28%) from the exact decoded scene-pixel hash and downsampled RGB
+  difference. At least 60% of sampled central/left columns must contain a
+  bright-to-dark transition between 26–82% image height, with minimum luma
+  separation and nonempty scene SD. A deliberate all-ground wide shot FAILs
+  this particular beauty contract; a separate declared top-down mode might
+  eventually have its own framing requirement, not a weakened threshold.
+- **Variation:** exact duplicate landscape pixels (even if metadata or HUD
+  changes) and near-identical adjacent milestone mean RGB difference <0.012
+  normalized fail. Bottom-30% terrain luma SD and pair RGB difference are
+  descriptive, not geology/texture realism, and can reflect viewpoint/light.
+- **Plan versus execution:** independent coordinate transform from the pinned
+  NASA waypoint catalog against the CPU route endpoints; bounded horizontal
+  route steps and recomputed length. A route or `ARRIVED` log alone is not
+  executed continuity. JSONL requires every sequential presented frame from
+  zero, finite pose vectors, monotonic route distance, no >0.500001 m step,
+  route-eye EN within 0.05 m of interpolated plan (actual view may be chase or
+  wide), matching capture hashes and geographic final endpoint. Intro and
+  arrival holds have separate phases and may not translate. A chase frame
+  requires the 15% chase capture. A receipt is proof of the renderer's declared
+  presentation, not proof of receiver pixels or external camera telemetry.
+- **NASA:** a reference can be hash-pinned without measuring similarity.
+  Pose RMS/P95 and at least 20 correspondences, independently sourced binary
+  mask (5–95% pixels, excludes HUD), matched solar directions within 1 degree
+  and exposure are separate, frame-bound declared measurer evidence.
+  Only under those gates do we emit OBSERVED masked normalized display RGB
+  difference. Real physical fidelity and unknown topology remain outside this
+  metric. Missing qualification is NOT_MEASURED; no photorealism score.
+
+Use a locally generated manifest and evidence root; no private capture, manifest,
+log or renderer receipt is bundled here. The synthetic tests construct and mutate
+complete fixtures without a GPU or data download.
+
+Synthetic tests exercise duplicate scene under changed HUD, blank/all-ground
+image, invalid dimensions/count, altered endpoint/teleport/sequence/hold,
+wrong milestone hash, false NASA binding/pose/light/mask, and a valid bounded
+receipt. The current program prints separate axis statuses, not a global
+weighted score or an automatic acceptance.
+
+Next scientific coverage axis: for a mission-wide NASA archive inventory,
+record each source ID and digest, camera/sol/time and available stereo,
+pose/metric support, independent mask and illumination; explicit skipped and
+unknown coverage count. A 2D LEGO decomposition is diagnostic until those
+geometric and material gates are measured. Never claim the archive is
+physically reconstructed from RGB coverage alone.
