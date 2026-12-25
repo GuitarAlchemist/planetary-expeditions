@@ -16,6 +16,7 @@
 
   <!-- The app's own rules and capture writer, which need no window. -->
   <ItemGroup>
+    <Compile Include="../../src/PlanetaryExpeditions/Rendering/VulkanApiPolicy.cs" Link="App/VulkanApiPolicy.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Rendering/SceneMultisampling.cs" Link="App/SceneMultisampling.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Rendering/RasterVisualQuality.cs" Link="App/RasterVisualQuality.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Png.cs" Link="App/Png.cs" />
