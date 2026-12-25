@@ -18,8 +18,14 @@
   <ItemGroup>
     <Compile Include="../../src/PlanetaryExpeditions/Rendering/VulkanApiPolicy.cs" Link="App/VulkanApiPolicy.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Rendering/SceneMultisampling.cs" Link="App/SceneMultisampling.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Rendering/HdrComposite.cs" Link="App/HdrComposite.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Geometry.cs" Link="App/Geometry.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Terrain/StageMesh.cs" Link="App/StageMesh.cs" />
+    <Compile Include="../scene-reload/SceneReload.cs" Link="App/SceneReload.cs" />
+    <Compile Include="../scene-reload/ReloadOutcome.cs" Link="App/ReloadOutcome.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Rendering/RasterVisualQuality.cs" Link="App/RasterVisualQuality.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Png.cs" Link="App/Png.cs" />
   </ItemGroup>
 
+  <Import Project="../../src/PlanetaryExpeditions/shaders/TerrainShaderContract.targets" />
 </Project>

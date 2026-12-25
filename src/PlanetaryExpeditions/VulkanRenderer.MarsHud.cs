@@ -42,7 +42,7 @@ internal sealed unsafe partial class VulkanRenderer
             try
             {
                 var fragment=Shader(device,ShaderSources.Compile(PilotShaderSources.PathOf(ShaderSources.Folder,"monocycle-forward-hud.frag"),ShaderKind.FragmentShader));
-                try{forwardHudPipeline=Pipeline(device,layout,renderPass,vertex,fragment,veil:true);}
+                try{forwardHudPipeline=Pipeline(device,layout,DisplayPass,vertex,fragment,veil:true);}
                 finally{device.DestroyShaderModule(fragment,null);}
             }
             finally{device.DestroyShaderModule(vertex,null);}
@@ -190,14 +190,14 @@ internal sealed unsafe partial class VulkanRenderer
             cb.BindPipeline(VkPipelineBindPoint.Graphics,veil);
             cb.Draw(forwardHudVertices.Length,1,marsHudOpaqueCount+backplateCount,0);
         }
-        cb.BindPipeline(VkPipelineBindPoint.Graphics,Wireframe ? wirePipeline!.Value : moonDestination is not null ? airlessPipeline : pipeline);
+        cb.BindPipeline(VkPipelineBindPoint.Graphics,DisplayHudPipeline);
     }
 
     private void InitializeTvBackplates()
     {
         if(!TvHud.Enabled(Environment.GetEnvironmentVariable(TvHud.Variable)))return;
         var fragment=Shader(device,ShaderSources.Compile(Path.Combine(ShaderSources.Folder,"hud-backplate.frag"),ShaderKind.FragmentShader));
-        try {tvBackplatePipeline=Pipeline(device,layout,renderPass,vertexModule,fragment,veil:true);}
+        try {tvBackplatePipeline=Pipeline(device,layout,DisplayPass,vertexModule,fragment,veil:true);}
         finally {device.DestroyShaderModule(fragment,null);}
     }
 

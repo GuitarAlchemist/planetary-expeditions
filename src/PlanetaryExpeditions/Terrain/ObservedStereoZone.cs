@@ -96,7 +96,9 @@ internal sealed class ObservedStereoZone
             throw new InvalidDataException("Synthetic optical roll or fixed-camera invariant failed.");
         if (Conflict(true, true, ["PLANETARY_GPU_TIMES"]) is not null ||
             Conflict(false, true, []) is null || Conflict(true, false, []) is null ||
-            Conflict(true, true, ["planetary_moon_fixture"]) is null)
+            Conflict(true, true, ["planetary_moon_fixture"]) is null ||
+            Conflict(true, true, ["PLANETARY_HDR_COMPOSITE"]) is null ||
+            Conflict(true, true, ["PLANETARY_PIPELINE_CACHE"]) is null)
             throw new InvalidDataException("Synthetic isolated-mode guard failed.");
         Console.WriteLine("PASS: observed stereo synthetic mesh, missing corner, depth break, provenance, camera roll and mode guard");
     }

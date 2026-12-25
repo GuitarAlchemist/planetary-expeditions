@@ -44,6 +44,7 @@ try {
     Invoke-DotNet run --project experiments/explore-check --no-build -c $Configuration
     Invoke-DotNet run --project experiments/demo-dsl --no-build -c $Configuration
     Invoke-DotNet run --project experiments/msaa-check --no-build -c $Configuration
+    Invoke-DotNet run --project experiments/pipeline-cache --no-build -c $Configuration
     Invoke-DotNet run --project experiments/temporal-contract --no-build -c $Configuration
     # Synthetic learned material: CPU validation and SPIR-V compilation only.
     Invoke-DotNet run --project experiments/temporal-contract --no-build -c $Configuration -- --neural-coupon

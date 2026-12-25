@@ -16,6 +16,7 @@
   </Folder>
   <Folder Name="/Render Harness/">
     <Project Path="experiments/temporal-contract/TemporalContract.csproj" />
+    <Project Path="experiments/pipeline-cache/PipelineCacheCheck.csproj" />
     <File Path="experiments/temporal-contract/NEAR-INPUT-RECEIPT.md" />
     <File Path="experiments/temporal-contract/near-input.frag" />
     <File Path="experiments/neural-material/README.md" />
