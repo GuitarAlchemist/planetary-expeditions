@@ -211,6 +211,7 @@ internal static partial class Program
         try
         {
             samples = SceneMultisampling.Parse(Environment.GetEnvironmentVariable(SceneMultisampling.Variable));
+            _=VulkanApiPolicy.Select(null,Environment.GetEnvironmentVariable(VulkanApiPolicy.Variable));
             if (Environment.GetEnvironmentVariable("PLANETARY_ROCK_LOOK") == "ids" &&
                 (!options.Hidden || options.CaptureDirectory is null || options.TerrainPath is null || samples != SceneMultisampling.Off ||
                  Environment.GetEnvironmentVariable("PLANETARY_ROCK_PATCH") != "sol4" ||

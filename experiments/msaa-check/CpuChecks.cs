@@ -14,6 +14,7 @@ internal static class CpuChecks
 
     public static int Run()
     {
+        VulkanVersion();
         Options();
         Support();
         PassWhenOff();
@@ -24,6 +25,22 @@ internal static class CpuChecks
         Times();
         VisualModes();
         return 0;
+    }
+
+    private static void VulkanVersion()
+    {
+        const int loader14=VulkanApiPolicy.Version14|341,device14=VulkanApiPolicy.Version14|351;
+        const int loader13=VulkanApiPolicy.Version13|280;
+        var latest=VulkanApiPolicy.Select(loader14,null);
+        Check(latest.Requested==VulkanApiPolicy.Version14&&latest.LoaderText=="1.4.341"&&VulkanApiPolicy.Effective(latest,device14).ToString()=="1.4.0","Vulkan 1.4 loader and RTX device patches report separately from requested core level");
+        Check(VulkanApiPolicy.Select(loader13,"1.4").Requested==VulkanApiPolicy.Version13,"Vulkan 1.3 loader falls back without requesting unsupported 1.4");
+        Check(VulkanApiPolicy.Select(loader14,"1.3").Requested==VulkanApiPolicy.Version13,"Vulkan 1.3 explicit replay baseline");
+        Check(VulkanApiPolicy.Select(null,null).Requested==VulkanApiPolicy.Version13&&VulkanApiPolicy.Select(null,null).Loader is null,"unknown loader query preserves old request without claiming 1.4");
+        Check(VulkanApiPolicy.Effective(latest,loader13).ToString()=="1.3.0","1.4 instance does not claim 1.4 on 1.3 physical device");
+        Check(VulkanApiPolicy.Select((1<<22)|(5<<12),"auto").Requested==VulkanApiPolicy.Version14,"future loader is capped to audited 1.4 request");
+        Check(Refused(()=>VulkanApiPolicy.Select(loader14,"latest"))?.Contains(VulkanApiPolicy.Variable)==true,"unknown Vulkan preference refused by name");
+        bool older=false;try{VulkanApiPolicy.Select((1<<22)|(2<<12),null);}catch(NotSupportedException){older=true;}
+        Check(older,"reported pre-1.3 loader refused, not silently overstated");
     }
 
     private static void Options()

@@ -20,7 +20,6 @@ namespace PlanetaryExpeditions;
 internal sealed unsafe partial class VulkanRenderer : IDisposable
 {
     private const int FramesInFlight = 2;
-    private const int ApiVersion13 = (1 << 22) | (3 << 12);
     private const VkFormat ColorFormat = VkFormat.B8G8R8A8SRGB;
     private const VkFormat DepthFormat = VkFormat.D32SFloat;
     private readonly int shadowSize = Environment.GetEnvironmentVariable("PLANETARY_FINE_SHADOW_MAP") == "1" ? 4096 : 2048;
@@ -130,9 +129,19 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             extensions.Add(Marshal.PtrToStringUTF8((nint)glfwExtensions[i])!);
         }
 
+        int? loaderVersion=null;
+        try
+        {
+            int rawLoader=0;
+            Vulkan.EnumerateInstanceVersion(&rawLoader);
+            if(rawLoader!=0)loaderVersion=rawLoader;
+        }
+        catch(Exception e) when(e is EntryPointNotFoundException or VkResultError) { /* unavailable loader query: preserve previous request */ }
+        var api=VulkanApiPolicy.Select(loaderVersion,Environment.GetEnvironmentVariable(VulkanApiPolicy.Variable));
+        Console.WriteLine($"VULKAN API loader {api.LoaderText}; requested {api.RequestedText} ({api.Reason})");
         instance = Vulkan.CreateInstance(new Instance.CreateInfo
         {
-            AppInfo = new VkApplicationInfo { ApiVersion = ApiVersion13 },
+            AppInfo = new VkApplicationInfo { ApiVersion = api.Requested },
             EnabledExtensions = extensions,
             EnabledLayers = [],
         });
@@ -143,7 +152,9 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
         surface = new VkSurfaceKHR((nint)rawSurface);
         (physical, var family) = PickGpu(instance, surface);
-        Console.WriteLine($"GPU type {physical.GetProperties().DeviceType}");
+        var gpuProperties=physical.GetProperties();
+        Console.WriteLine($"GPU type {gpuProperties.DeviceType}; Vulkan physical device {VulkanApiPolicy.Version.Decode(gpuProperties.ApiVersion)}; effective core API {VulkanApiPolicy.Effective(api,gpuProperties.ApiVersion)}");
+        Console.WriteLine("VULKAN features unchanged: swapchain + supported FillModeNonSolid; no new 1.4 feature chain or DLAA/DLSS enabled.");
         if (MultisamplingRefusal(physical, samples) is { } refusal)
         {
             instance.DestroySurfaceKHR(surface, null);
