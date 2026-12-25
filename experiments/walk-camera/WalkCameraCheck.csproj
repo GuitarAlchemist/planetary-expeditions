@@ -4,14 +4,54 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Ahwoo.Brutal.FreeType" Version="[2026.10.1]" />
+  </ItemGroup>
+
   <!-- The app's own camera and terrain code, which need no window. -->
   <ItemGroup>
+    <Compile Include="..\..\src\PlanetaryExpeditions\Astronomy\MoonSky.cs" Link="App\MoonSky.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Astronomy\MeasuredMoonShapes.cs" Link="App\MeasuredMoonShapes.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\CameraRailCurve.cs" Link="App\CameraRailCurve.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\LiveCameraCinema.cs" Link="App\LiveCameraCinema.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\VirtualRobotControl.cs" Link="App\VirtualRobotControl.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\VirtualWorldControl.cs" Link="App\VirtualWorldControl.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\SceneCommandMailbox.cs" Link="App\SceneCommandMailbox.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\WalkCamera.cs" Link="App\WalkCamera.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\FictionalRobots.cs" Link="App\FictionalRobots.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\FictionalRobotCapture.cs" Link="App\FictionalRobotCapture.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RobotPilot.cs" Link="App\RobotPilot.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\FlightPresentation.cs" Link="App\FlightPresentation.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RobotPilot.Drone.cs" Link="App\RobotPilot.Drone.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RobotPilot.Rover.cs" Link="App\RobotPilot.Rover.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RoverDrive.cs" Link="App\RoverDrive.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\FlightCameraEase.cs" Link="App\FlightCameraEase.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\DroneFlight.cs" Link="App\DroneFlight.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\ExploreWheel.cs" Link="App\ExploreWheel.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\ExploreThumbnail.cs" Link="App\ExploreThumbnail.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Telescope\VirtualTelescopeControl.cs" Link="App\VirtualTelescopeControl.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Telescope\TelescopePilot.cs" Link="App\TelescopePilot.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Telescope\TelescopeEyepiece.cs" Link="App\TelescopeEyepiece.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Telescope\TelescopeReplay.cs" Link="App\TelescopeReplay.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Telescope\TelescopeRangefinder.cs" Link="App\TelescopeRangefinder.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Telescope\ScopeRangeReadout.cs" Link="App\ScopeRangeReadout.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Telescope\ScopeBearingReadout.cs" Link="App\ScopeBearingReadout.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Text\FreeTypeFont.cs" Link="App\FreeTypeFont.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Text\RealText.cs" Link="App\RealText.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RoverWheelMaterials.cs" Link="App\RoverWheelMaterials.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RoverBodyMaterials.cs" Link="App\RoverBodyMaterials.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RoverMetalMaterials.cs" Link="App\RoverMetalMaterials.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\MarsLocation.cs" Link="App\MarsLocation.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonDestinationPilot.cs" Link="App\MoonDestinationPilot.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MarsGlobeTexture.cs" Link="App\MarsGlobeTexture.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\SpaceSky.cs" Link="App\SpaceSky.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonShape.cs" Link="App\MoonShape.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonSurfaceStyle.cs" Link="App\MoonSurfaceStyle.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonGround.cs" Link="App\MoonGround.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonGround.Fine.cs" Link="App\MoonGround.Fine.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonGround.Shading.cs" Link="App\MoonGround.Shading.cs" />
@@ -19,7 +59,29 @@
     <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonBlocks.cs" Link="App\MoonBlocks.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\PendingLoad.cs" Link="App\PendingLoad.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Geometry.cs" Link="App\Geometry.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Exploration/Monocycle/MonocyclePrototype.cs" Link="App/MonocyclePrototype.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Exploration/Monocycle/MonocycleRoute.cs" Link="App/MonocycleRoute.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Exploration/Monocycle/MonocyclePilot.cs" Link="App/MonocyclePilot.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Exploration/Monocycle/MonocycleHud.cs" Link="App/MonocycleHud.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Exploration/Monocycle/MonocycleInterior.cs" Link="App/MonocycleInterior.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Exploration/Monocycle/MonocycleInstruments.cs" Link="App/MonocycleInstruments.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Exploration/Monocycle/MonocycleForwardHud.cs" Link="App/MonocycleForwardHud.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Exploration/Monocycle/MonocycleFilm.cs" Link="App/MonocycleFilm.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Exploration/Monocycle/MonocycleHillFilm.cs" Link="App/MonocycleHillFilm.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\RegionalMap.cs" Link="App\RegionalMap.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\RegionalExpeditionStage.cs" Link="RegionalExpeditionStage.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\TerrainTile.cs" Link="App\TerrainTile.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/GeologyPockets.cs" Link="App/GeologyPockets.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/GeologyPocketMaterial.cs" Link="App/GeologyPocketMaterial.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Sol3Coupon.cs" Link="App\Sol3Coupon.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Sol3Coupon.Stereo.cs" Link="App\Sol3Coupon.Stereo.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Sol3Coupon.Walk.cs" Link="App\Sol3Coupon.Walk.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Sol3Coupon.Sector.cs" Link="App\Sol3Coupon.Sector.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\MeasuredSector.cs" Link="App\MeasuredSector.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\BeautyTransition.cs" Link="App\BeautyTransition.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\BeautyMargin.cs" Link="App\BeautyMargin.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\SectorRoute.cs" Link="App\SectorRoute.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Sol3ShapeMask.cs" Link="App\Sol3ShapeMask.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Atmosphere\DustDevil.cs" Link="App\DustDevil.cs" />
     <Compile Include="..\scene-reload\SceneReload.cs" Link="App\SceneReload.cs" />
     <Compile Include="..\scene-reload\ReloadOutcome.cs" Link="App\ReloadOutcome.cs" />
@@ -29,9 +91,14 @@
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\PebbleLod.cs" Link="App\PebbleLod.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\PebbleLayout.cs" Link="App\PebbleLayout.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\ClusteredRocks.cs" Link="App\ClusteredRocks.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\CloseRockDetail.cs" Link="App\CloseRockDetail.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\RockPieceIdMask.cs" Link="App\RockPieceIdMask.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\RockCapTriangulation.cs" Link="App\RockCapTriangulation.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\FractalSlabOutline.cs" Link="App\FractalSlabOutline.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\HierarchicalGravel.cs" Link="App\HierarchicalGravel.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Diagnostics\RockRayExport.cs" Link="App\RockRayExport.cs" />
   </ItemGroup>
 
+  <ItemGroup><EmbeddedResource Include="../fictional-robots/robot-parts.bin" LogicalName="FictionalRobotParts" /><EmbeddedResource Include="../fictional-robots/german-shepherd-parts.bin" LogicalName="GermanShepherdParts" /><Compile Include="../../src/PlanetaryExpeditions/Exploration/FictionalRobotMaterials.cs" Link="App/FictionalRobotMaterials.cs" /><EmbeddedResource Include="../fictional-robots/material-palette.json" LogicalName="FictionalMaterialPalette" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="../fictional-robots/sleek-snake-parts.bin" LogicalName="SleekSnakeParts" /></ItemGroup>
 </Project>

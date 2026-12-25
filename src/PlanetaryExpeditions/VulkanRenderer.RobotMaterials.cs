@@ -14,13 +14,15 @@ internal sealed unsafe partial class VulkanRenderer
     private readonly MaterialTexture[] materialTextures = new MaterialTexture[4];
     private GpuMesh? materialHelicopter;
     private VkPipeline materialPipeline;
+    private VkPipeline? flightMaterialPipeline;
+    private GpuMesh[]? flightMaterialParts;
     private VkPipelineLayout materialPipelineLayout;
     private DescriptorPoolEx? materialPool;
     private DescriptorSetLayoutEx? materialSetLayout;
     private VkSampler materialSampler;
     private VkDescriptorSet materialSet;
 
-    public void SetIngenuityMaterials(string assets, Vertex[] texturedGeometry, bool probe, bool detailedEnvironment=false, bool sceneEnvironment=false)
+    public void SetIngenuityMaterials(string assets, Vertex[] texturedGeometry, bool probe, bool detailedEnvironment=false, bool sceneEnvironment=false,Vertex[][]? flightGeometry=null)
     {
         var json=File.ReadAllText(Path.Combine(assets,"ingenuity-materials.json"));
         var definition=JsonSerializer.Deserialize<MaterialLayout>(json,new JsonSerializerOptions(JsonSerializerDefaults.Web))
@@ -69,7 +71,30 @@ internal sealed unsafe partial class VulkanRenderer
         try
         {
             var fragment=Shader(device,PilotShaderSources.IngenuityFragment(ShaderSources.Folder,probe?definition.Layers-1:null,detailedEnvironment,sceneEnvironment));
-            try { materialPipeline=Pipeline(device,materialPipelineLayout,renderPass,vertex,fragment); }
+            try
+            {
+                materialPipeline=Pipeline(device,materialPipelineLayout,renderPass,vertex,fragment);
+                if(flightGeometry is not null)
+                {
+                    if(flightGeometry.Length!=3 || flightGeometry.Any(part=>part.Length==0) ||
+                        flightGeometry.Sum(part=>part.Length)!=texturedGeometry.Length)
+                        throw new InvalidDataException("Invalid local material flight parts.");
+                    var uploaded=new List<GpuMesh>();
+                    try { foreach(var part in flightGeometry) uploaded.Add(Upload(part)); }
+                    catch { foreach(var part in uploaded) Destroy(part); throw; }
+                    flightMaterialParts=uploaded.ToArray();
+                    if (RotorExposure.Enabled)
+                        for (int i=0;i<2;i++)
+                        {
+                            var hub=RotorExposure.HubOnly(flightGeometry[i+1]);
+                            if(hub.Length>0) materialExposureHubs[i]=Upload(hub);
+                        }
+                    var moving=Shader(device,PilotShaderSources.FlightVertex(ShaderSources.Folder,"flight-material.vert",FlightPresentation.LeanEnabled));
+                    try { flightMaterialPipeline=Pipeline(device,materialPipelineLayout,renderPass,moving,fragment,instancePose:true); }
+                    finally {device.DestroyShaderModule(moving,null);}
+                    Console.WriteLine("INGENUITY FLIGHT PBR: source textures and 3 local parts; same flight pose as shadows.");
+                }
+            }
             finally {device.DestroyShaderModule(fragment,null);}
         }
         finally {device.DestroyShaderModule(vertex,null);}
@@ -77,20 +102,23 @@ internal sealed unsafe partial class VulkanRenderer
     }
 
     private MaterialTexture LoadMaterialTexture(string path, MaterialLayout definition, VkFormat format, int bytesPerPixel=4, bool allMips=true)
+        => LoadMaterialTexture(File.ReadAllBytes(path),definition.Size,definition.Size,definition.Layers,format,bytesPerPixel,allMips,Path.GetFileName(path));
+
+    // A single rectangular texture uploader also serves the equirectangular sky maps.
+    private MaterialTexture LoadMaterialTexture(byte[] data, int width, int height, int layers, VkFormat format, int bytesPerPixel=4, bool allMips=true, string name="sky")
     {
-        var data=File.ReadAllBytes(path);
-        int levelCount=allMips ? System.Numerics.BitOperations.Log2((uint)definition.Size)+1 : 1;
+        int levelCount=allMips ? System.Numerics.BitOperations.Log2((uint)Math.Max(width,height))+1 : 1;
         var regions=new VkBufferImageCopy[levelCount];
         int offset=0;
         for(int i=0;i<levelCount;i++)
         {
-            int edge=definition.Size>>i;
+            int w=Math.Max(1,width>>i), h=Math.Max(1,height>>i);
             regions[i]=new VkBufferImageCopy { BufferOffset=new ByteSize((nuint)offset),
-                ImageSubresource=new VkImageSubresourceLayers {AspectMask=VkImageAspectFlags.ColorBit,MipLevel=i,LayerCount=definition.Layers},
-                ImageExtent=new VkExtent3D {Width=edge,Height=edge,Depth=1} };
-            offset=checked(offset+edge*edge*bytesPerPixel*definition.Layers);
+                ImageSubresource=new VkImageSubresourceLayers {AspectMask=VkImageAspectFlags.ColorBit,MipLevel=i,LayerCount=layers},
+                ImageExtent=new VkExtent3D {Width=w,Height=h,Depth=1} };
+            offset=checked(offset+w*h*bytesPerPixel*layers);
         }
-        if(data.Length!=offset) throw new InvalidDataException($"Wrong texture payload length: {Path.GetFileName(path)}");
+        if(data.Length!=offset) throw new InvalidDataException($"Wrong texture payload length: {name}");
         var size=new ByteSize((nuint)data.Length);
         var staging=device.CreateBuffer(new VkBufferCreateInfo {Size=size,Usage=VkBufferUsageFlags.TransferSrcBit,
             SharingMode=VkSharingMode.Exclusive},null);
@@ -103,12 +131,12 @@ internal sealed unsafe partial class VulkanRenderer
             finally { device.UnmapMemory(memory); }
 
             var image=device.CreateImage(new VkImageCreateInfo {ImageType=VkImageType._2D,Format=format,
-                Extent=new VkExtent3D {Width=definition.Size,Height=definition.Size,Depth=1},MipLevels=levelCount,ArrayLayers=definition.Layers,
+                Extent=new VkExtent3D {Width=width,Height=height,Depth=1},MipLevels=levelCount,ArrayLayers=layers,
                 Samples=VkSampleCountFlags._1Bit,Tiling=VkImageTiling.Optimal,Usage=VkImageUsageFlags.TransferDstBit|VkImageUsageFlags.SampledBit,
                 SharingMode=VkSharingMode.Exclusive,InitialLayout=VkImageLayout.Undefined},null);
             var imageMemory=device.AllocateMemory(physical,image,VkMemoryPropertyFlags.DeviceLocalBit,null);
             device.BindImageMemory(image,imageMemory,ByteSize.Zero);
-            var subresources=new VkImageSubresourceRange {AspectMask=VkImageAspectFlags.ColorBit, LevelCount=levelCount, LayerCount=definition.Layers};
+            var subresources=new VkImageSubresourceRange {AspectMask=VkImageAspectFlags.ColorBit, LevelCount=levelCount, LayerCount=layers};
             var view=device.CreateImageView(new VkImageViewCreateInfo {Image=image,ViewType=VkImageViewType._2DArray,Format=format,
                 SubresourceRange=subresources},null);
             var upload=device.AllocateCommandBuffer(new VkCommandBufferAllocateInfo { CommandPool=pools[0],Level=VkCommandBufferLevel.Primary });
@@ -149,6 +177,8 @@ internal sealed unsafe partial class VulkanRenderer
     {
         if (materialHelicopter is null) return;
         Destroy(materialHelicopter);
+        if(flightMaterialParts is { } parts) foreach(var part in parts) Destroy(part);
+        if(flightMaterialPipeline is { } flying) device.DestroyPipeline(flying,null);
         device.DestroyPipeline(materialPipeline,null);
         device.DestroyPipelineLayout(materialPipelineLayout,null);
         materialPool?.Dispose();

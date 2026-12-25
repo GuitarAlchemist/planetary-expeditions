@@ -9,6 +9,7 @@ internal static class DustDevilGroundCheck
     {
         check("no dust devil unless asked", DustDevil.Read(null, "4") is null && DustDevil.Read("", null) is null && DustDevil.Read("0", "not a number") is null, "unset, empty and 0");
         check("the dust devil's settings are read", DustDevil.Read("1", "4.25") == new DustDevil.Request(false, 4.25f) && DustDevil.Read("probe", null) == new DustDevil.Request(true, 10.5f), "1 at 4.25 s, probe at the middle");
+        check("gust and diagnostic explicitly opt in to the local skirt", DustDevil.Read("gust", "8") == new DustDevil.Request(false,8,true) && DustDevil.Read("gust-probe", "8") == new DustDevil.Request(true,8,true), "legacy modes unchanged");
         foreach (var (mode, seconds) in new[] { ("yes", "4"), ("1", ""), ("1", "soon"), ("1", "4,5"), ("1", "NaN"), ("1", "Infinity"), ("1", "-0.1"), ("probe", "21.01") })
         {
             Refused($"setting {mode} at '{seconds}'", DustDevil.Variable, () => DustDevil.Read(mode, seconds));
@@ -46,6 +47,54 @@ internal static class DustDevilGroundCheck
         static Vector2 At(float second) => new(DustDevil.PlaceAt(second).East, DustDevil.PlaceAt(second).North);
     }
 
+    internal static void RunMoonCompatibility(Action<string,bool,string> check,string fixture,string shapes,string terrain)
+    {
+        bool Rejected(DustDevil.Request request){try{DustDevil.RequireCompatibleSky(request,true);return false;}catch(InvalidDataException){return true;}}
+        check("legacy moon-fixture refusal remains exact",Rejected(new(false,4))&&Rejected(new(true,4))&&!Rejected(new(false,4,true))&&!Rejected(new(true,4,true)),"only explicit gust variants can seek runtime proof");
+        static Vertex Ray(Vector3 position)=>new(position,Vector3.Zero,Vector3.One);
+        static Matrix4x4 View(Vector3 eye,Vector3 direction)
+        {
+            var p=Matrix4x4.CreatePerspectiveFieldOfView(float.DegreesToRadians(38),16/9f,.1f,1200);p.M22=-p.M22;
+            return Matrix4x4.CreateLookTo(eye,Vector3.Normalize(direction),Vector3.UnitY)*p;
+        }
+        var foot=new Vector3(0,0,-100);
+        var occupied=Vector3.Normalize(foot+Vector3.UnitY*19);
+        var overlap=DustMoonExclusion.FromGeometry([Ray(occupied),Ray(occupied+.001f*Vector3.UnitX),Ray(occupied+.001f*Vector3.UnitY)])!.Value;
+        var high=Vector3.Normalize(new Vector3(0,1,-.2f));
+        var separate=DustMoonExclusion.FromGeometry([Ray(high),Ray(high+.01f*Vector3.UnitX),Ray(high+.01f*Vector3.UnitZ)])!.Value;
+        var v=View(Vector3.Zero,-Vector3.UnitZ);
+        check("overlapping moon rays prevent a dust draw",!overlap.Clear(v,foot)&&separate.Clear(v,foot),"actual angular cones: overlap refused, distinct admitted");
+        check("moon protection ignores which way the camera looks",separate.Clear(View(Vector3.Zero,Vector3.UnitX),foot)&&!overlap.Clear(View(Vector3.Zero,Vector3.UnitX),foot),"same positions, turned 90 degrees");
+        check("near camera and invalid bounds fail closed",!separate.Clear(View(foot+Vector3.UnitY*19,Vector3.UnitX),foot)&&!separate.Clear(default,foot)&&DustMoonExclusion.FromGeometry([Ray(Vector3.UnitX),Ray(-Vector3.UnitX)]) is null&&DustMoonExclusion.FromGeometry([Ray(new(float.NaN,0,1))]) is null,"inside card bound, invalid frame, contradictory or invalid sky");
+
+        // Use actual GPU geometry inputs, including the measured shape variant used in the demonstration.
+        var sky=MoonSky.Load(fixture);
+        var ground=TerrainTile.Load(terrain).GroundLevelStage().Ground!;
+        var geometry=MeasuredMoonShapes.Build(shapes,sky);
+        var real=DustMoonExclusion.FromGeometry(geometry);
+        check("actual measured moon mesh yields a protective angular cone",real is {} cap&&geometry.All(ray=>Vector3.Dot(Vector3.Normalize(ray.Position),cap.Axis)>=MathF.Cos(cap.HalfAngle)-1e-6f),$"{geometry.Length} vertices, half angle {float.RadiansToDegrees(real?.HalfAngle??0):F3} degrees");
+        if(real is null)return;
+        int admitted=0,refused=0;double leastGap=double.PositiveInfinity;
+        foreach(var second in new[]{0f,4,10.5f,17,21})
+        {
+            var supported=DustDevil.OnGround(new(false,second,true),ground).Foot;
+            foreach(var observer in new[]{new Vector2(-129,20),new Vector2(-20,0),new Vector2(60,-40),new Vector2(140,-30)})
+            {
+                if(ground(observer.X,observer.Y) is not {} h)continue;
+                var eye=Geometry.World(observer.X,observer.Y,h+2);
+                var look=Vector3.Normalize(supported-eye);
+                if(!real.Value.Clear(View(eye,look),supported)){refused++;continue;}
+                admitted++;
+                // Independent angular interval: use explicit eye coordinate and all actual sky vertices, not the cap axis.
+                var toCenter=supported+19*Vector3.UnitY-eye;
+                var direction=Vector3.Normalize(toCenter);
+                var cone=Math.Asin(Math.Sqrt(9*9+21*21)/toCenter.Length());
+                var nearest=geometry.Min(vertex=>Math.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(vertex.Position),direction),-1d,1d)));
+                leastGap=Math.Min(leastGap,nearest-cone);
+            }
+        }
+        check("current demo fixture admits separated dust, abstains near overlap",admitted>0&&refused>0&&leastGap>.01,$"admitted {admitted}, skipped {refused}, individual-ray gap >= {leastGap*180/Math.PI:F3} deg (CPU angular bound, not GPU pixels)");
+    }
     /// <summary>On the real tile, from the camera of mars-atmosphere/views/away.json: on the ground, and in sight.</summary>
     public static void RunMeasured(Func<float, float, float?> ground, Action<string, bool, string> check)
     {

@@ -29,13 +29,16 @@ internal sealed partial class MoonGround
     private readonly List<int>[] _near = new List<int>[Bins * Bins];
     private readonly float?[] _up = new float?[Side * Side];
     private readonly uint _seed;
+    private readonly bool _surfaceStyle;
 
     /// <param name="regolith">Opt-in craters and grain, on top of the bumps. Without it the ground is exactly what it was before they existed.</param>
-    public MoonGround(MoonShape shape, uint seed, MoonRegolith? regolith = null, bool smoothMeasuredNormals = false)
+    public MoonGround(MoonShape shape, uint seed, MoonRegolith? regolith = null, bool smoothMeasuredNormals = false, MoonSurveyShading surveyShading = MoonSurveyShading.None, bool surfaceStyle=false)
     {
         _triangles = shape.Triangles;
         _seed = seed;
+        _surfaceStyle = surfaceStyle;
         _regolith = regolith;
+        _surveyShading=surveyShading;
         var metres = shape.RadiusKm * 1000;
         _corners = [.. shape.Corners.Select(v => (v.Y * metres, v.Z * metres, v.X * metres))];
         for (var i = 0; i < _near.Length; i++) _near[i] = [];
@@ -53,7 +56,7 @@ internal sealed partial class MoonGround
         var origin = Top(0, 0)?.Up ?? throw new InvalidDataException("the moon has no measured ground at the chosen place");
         for (var i = 0; i < _corners.Length; i++) _corners[i].U -= origin;
         AnchorRadius = origin;
-        if (smoothMeasuredNormals)
+        if (smoothMeasuredNormals || surveyShading!=MoonSurveyShading.None)
         {
             _vertexNormals = BuildVertexNormals();
             _coarseCorrection = SlopeCorrections(Side, Half, 1);
@@ -154,7 +157,7 @@ internal sealed partial class MoonGround
             {
                 for (var i = 2; i < corners.Count; i++) { Add(corners[0]); Add(corners[i - 1]); Add(corners[i]); }
             }
-            void Add((double E, double N, double U) p) => mesh.Add(new(Geometry.World((float)p.E, (float)p.N, (float)p.U), SurfaceNormal(t, p.E, p.N, p.U, normal), Regolith));
+            void Add((double E, double N, double U) p) => mesh.Add(new(Geometry.World((float)p.E, (float)p.N, (float)p.U), SurfaceNormal(t, p.E, p.N, p.U, normal), _surfaceStyle ? MoonSurfaceStyle.Ground(_seed==402,_seed,(float)p.E,(float)p.N,normal,false) : Regolith));
         }
     }
 
@@ -192,8 +195,13 @@ internal sealed partial class MoonGround
         }
         var (east, north) = (q - Half, r - Half);
         var correction = _coarseCorrection?[(r * Side) + q] ?? default;
-        return new(Geometry.World(east, north, up), Vector3.Normalize(Geometry.World(-Slope(1, 0) - correction.X, -Slope(0, 1) - correction.Y, 1)), Regolith * Shade(east, north));
+        var normal=Vector3.Normalize(Geometry.World(-Slope(1, 0) - correction.X, -Slope(0, 1) - correction.Y, 1));
+        return new(Geometry.World(east, north, up), normal, GroundColor(east,north,normal));
     }
+
+    private Vector3 GroundColor(float east,float north,Vector3 normal) => _surfaceStyle
+        ? Vector3.Lerp(MoonSurfaceStyle.Ground(_seed==402,_seed,east,north,normal,false),MoonSurfaceStyle.Ground(_seed==402,_seed,east,north,normal,true),Fade(east,north))
+        : Regolith * Shade(east,north);
 
     /// <summary>The soft mottling, synthetic too.</summary>
     private float Shade(float east, float north) =>

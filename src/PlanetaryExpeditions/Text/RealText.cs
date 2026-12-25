@@ -43,11 +43,13 @@ internal sealed class RealText : IDisposable
         ["COLOR SKY SUN ASSUMED"] = "COULEUR, CIEL, SOLEIL SUPPOSÉS",
         ["DISTANT TERRAIN USGS"] = "TERRAIN LOINTAIN USGS",
         ["CAMERA NOT REGISTERED"] = "CAMÉRA NON RECALÉE",
+        ["VIEW"] = "VUE",
         ["SELECT"] = "CHOISIR",
         ["WALK"] = "MARCHER",
         ["ORBIT"] = "ORBITE",
         ["SCOPE"] = "TÉLESCOPE",
         ["DEIMOS"] = "DÉIMOS",
+        ["Deimos"] = "Déimos",
         ["SWEEP"] = "BALAYAGE",
     };
 
@@ -122,6 +124,7 @@ internal sealed class RealText : IDisposable
         }
     }
 
+    internal bool IsFrench => french;
     public string Translate(string english) => french && French.TryGetValue(english, out var translated) ? translated : english;
 
     /// <summary>Places a text as it is, without translating it. Combined accents become single characters first.</summary>
@@ -139,15 +142,15 @@ internal sealed class RealText : IDisposable
     public void AddLabel(List<Vertex> mesh, string english, int row) =>
         Add(mesh, Layout(Translate(english), LabelSize), LabelMargin, LabelMargin + (row * LabelRowPitch) + LabelCapHeight, LabelColor, behind: null);
 
-    /// <summary>The layout of a word on the Explore wheel, whose boxes are 80 or 88 pixels wide.</summary>
-    public TextLayout WheelWord(string english) => Layout(Translate(english), WheelSize);
+    /// <summary>The layout of a word on the Explore wheel, sized by the radial layout.</summary>
+    public TextLayout WheelWord(string english, int size = WheelSize) => Layout(Translate(english), size);
 
-    /// <summary>A word centred in a box of the wheel. Behind is that box's colour.</summary>
-    public void AddWheelWord(List<Vertex> mesh, string english, Vector2 center, Vector3 color, Vector3 behind)
+    /// <summary>A word centred on the wheel. Behind is the sector or centre colour.</summary>
+    public void AddWheelWord(List<Vertex> mesh, string english, Vector2 center, Vector3 color, Vector3 behind, int size = WheelSize)
     {
-        var word = WheelWord(english);
+        var word = WheelWord(english, size);
         int capHeight;
-        lock (gate) { ObjectDisposedException.ThrowIf(disposed, this); capHeight = glyphs.Get((new Rune('H'), WheelSize), Rasterize).Top; }
+        lock (gate) { ObjectDisposedException.ThrowIf(disposed, this); capHeight = glyphs.Get((new Rune('H'), size), Rasterize).Top; }
         Add(mesh, word, (int)MathF.Round(center.X - (word.Width / 2f)), (int)MathF.Round(center.Y + (capHeight / 2f)), color, behind);
     }
 
@@ -196,10 +199,19 @@ internal sealed class RealText : IDisposable
         return new TextLayout([.. placed], (pen + 63) >> 6, missing.Count);
     }
 
-    /// <summary>Turns each row's stretches of equal coverage into quads one pixel high.</summary>
-    private static void Add(List<Vertex> mesh, TextLayout layout, int left, int baseline, Vector3 color, Vector3? behind)
+    // Native framebuffer glyph coverage for the dedicated premultiplied HUD pass.
+    // Position.Z carries opacity only for this pass; the shared terrain vertex shader ignores label depth.
+    internal void AddHudWord(List<Vertex> mesh,string english,Vector2 centre,Vector3 color,int size)
     {
-        var levels = behind is null ? 1 : PanelLevels;
+        var word=WheelWord(english,size);
+        int capHeight;
+        lock(gate){ObjectDisposedException.ThrowIf(disposed,this);capHeight=glyphs.Get((new Rune('H'),size),Rasterize).Top;}
+        Add(mesh,word,(int)MathF.Round(centre.X-word.Width/2f),(int)MathF.Round(centre.Y+capHeight/2f),color,null,true);
+    }
+    /// <summary>Turns each row's stretches of equal coverage into quads one pixel high.</summary>
+    private static void Add(List<Vertex> mesh, TextLayout layout, int left, int baseline, Vector3 color, Vector3? behind,bool coverageAlpha=false)
+    {
+        var levels = coverageAlpha ? 16 : behind is null ? 1 : PanelLevels;
         foreach (var (glyph, at) in layout.Glyphs)
         {
             for (var row = 0; row < glyph.Rows; row++)
@@ -224,7 +236,7 @@ internal sealed class RealText : IDisposable
 
                     var ink = behind is { } back ? Vector3.Lerp(back, color, level / (float)levels) : color;
                     var x = left + at + glyph.Left;
-                    Vertex Corner(int dx, int dy) => new(new Vector3(x + dx, y + dy, 0), Vector3.Zero, ink);
+                    Vertex Corner(int dx, int dy) => new(new Vector3(x + dx, y + dy, coverageAlpha ? level/(float)levels : 0), Vector3.Zero, ink);
                     Geometry.AddQuad(mesh, Corner(start, 0), Corner(column, 0), Corner(column, 1), Corner(start, 1));
                 }
             }

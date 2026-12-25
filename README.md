@@ -12,7 +12,7 @@ You need Windows, the .NET 11 SDK and a GPU with Vulkan 1.3.
 dotnet run --project src/PlanetaryExpeditions -- scenes/synthetic/hot-reload.json
 ```
 
-A resizable window shows a made-up ground patch, labelled as such, with a rock and a post casting shadows. Edit `Sun` or `Marker` in the file and save: the running scene follows, the camera stays put, and an invalid save keeps the last valid scene. Esc closes the window.
+A resizable window shows a made-up ground patch, labelled as such, with a rock and a post casting shadows. Edit `Sun` or `Marker` in the file and save: the running scene follows, the camera stays put, and an invalid save keeps the last valid scene. Esc, then Enter, closes the window.
 
 These checks run the built app and measure the frames it captures. The last one checks the walking camera and the tile join without a window. The Jezero checks need [both tiles](#import-the-landing-terrain), and `Test-Join.ps1` and `Test-TerrainShadow.ps1` also need Go.
 
@@ -60,7 +60,7 @@ The orange post stands at the landing reference. You can walk around it, 2 m abo
 | R | Return to the first view |
 | F3 | Show the triangles' edges only: ground has lines, a gap has none |
 | F4 | Turn shadows off or on |
-| Esc | Close the window |
+| Esc | Ask to quit, in the window's title: Enter within 5 seconds closes the window, any other key goes on |
 
 Letters go by their place on the keyboard: on AZERTY, use Z, Q, S, D. The pointer is never captured. You stop at the tile's edges and before missing data. Editing the sun or resizing the window leaves you where you are. The test scene keeps its fixed view.
 

@@ -71,6 +71,8 @@ internal static class ClusteredRocks
     private const string FractalSlabVariable = "PLANETARY_FRACTAL_SLABS";
     private const string FractalSeedVariable = "PLANETARY_FRACTAL_SEED";
     private const int DefaultFractalSeed = 704051;
+    internal static int FractalSeed=>int.TryParse(Environment.GetEnvironmentVariable(FractalSeedVariable),System.Globalization.CultureInfo.InvariantCulture,out int value)?value:DefaultFractalSeed;
+    internal static int GravelLayoutSeed=>int.TryParse(Environment.GetEnvironmentVariable("PLANETARY_GRAVEL_LAYOUT_SEED"),System.Globalization.CultureInfo.InvariantCulture,out int value)?value:321173;
     private static readonly bool FractalSlabs = Environment.GetEnvironmentVariable(FractalSlabVariable) == "1";
     private static readonly bool UseSlabProfiles = Environment.GetEnvironmentVariable(SlabProfileVariable) == "1";
     private enum SlabKind { Paver, Diagonal, BrokenFlake }
@@ -102,8 +104,22 @@ internal static class ClusteredRocks
 
     // sol4 turns on the existing weathering, slab profiles, fractal slabs and gravel hierarchy together,
     // and gives cobbles and chips a low, flat, leaning fracture face.
-    public static void AddTo(List<Vertex> mesh, Func<float,float,float?> ground, bool sol4 = false)
+    /// <summary>Stable IDs for the fixed large-rock layout, independent of vertex-buffer offsets.
+    /// Zero means unassigned; gravel and relief pebbles are not covered by this layout contract.</summary>
+    internal readonly record struct RockPieceRange(int Id, int FirstVertex, int VertexCount);
+
+    internal enum CapStyle { Legacy, MatchedFan, NonRadial }
+
+    public static void AddTo(List<Vertex> mesh, Func<float,float,float?> ground, bool sol4 = false,
+        List<RockPieceRange>? pieceRanges = null, bool fracturedFaces = false, CapStyle capStyle = CapStyle.Legacy, bool weatheredSides = false, bool naturalFlanks = false, bool cobbleFacets = false)
     {
+        if (cobbleFacets && !naturalFlanks) throw new ArgumentException("Cobble facets require natural flanks.");
+        if (naturalFlanks && (!sol4 || capStyle != CapStyle.Legacy || fracturedFaces || weatheredSides))
+            throw new ArgumentException("Natural flanks are a separate Sol4 geometry experiment.");
+        if (weatheredSides && capStyle != CapStyle.NonRadial)
+            throw new ArgumentException("Weathered sides require the non-radial Sol4 cap.");
+        if (capStyle != CapStyle.Legacy && (!sol4 || fracturedFaces))
+            throw new ArgumentException("Choose exactly one experimental Sol4 cap style.");
         var start = mesh.Count;
         var random = new Random(Seed);
         int count = 0;
@@ -113,8 +129,18 @@ internal static class ClusteredRocks
             var profile = ProfileFor(i, sol4);
             if(!(FractalSlabs || sol4))
             {
-                if (AddPiece(mesh, slab, profile.Left, new(-CrackGap/2,0), ground, random)) count++;
-                if (AddPiece(mesh, slab, profile.Right, new(CrackGap/2,0), ground, random)) count++;
+                var first = mesh.Count;
+                if (AddPiece(mesh, slab, profile.Left, new(-CrackGap/2,0), ground, random))
+                {
+                    count++;
+                    Record(2*i+1, first, mesh.Count-first);
+                }
+                first = mesh.Count;
+                if (AddPiece(mesh, slab, profile.Right, new(CrackGap/2,0), ground, random))
+                {
+                    count++;
+                    Record(2*i+2, first, mesh.Count-first);
+                }
                 continue;
             }
 
@@ -124,22 +150,25 @@ internal static class ClusteredRocks
             AddPiece(legacy, slab, profile.Left, new(-CrackGap/2,0), ground, random, sol4: sol4);
             AddPiece(legacy, slab, profile.Right, new(CrackGap/2,0), ground, random, sol4: sol4);
 
-            int seed = int.TryParse(Environment.GetEnvironmentVariable(FractalSeedVariable),
-                System.Globalization.CultureInfo.InvariantCulture, out int chosen) ? chosen : DefaultFractalSeed;
+            int seed = FractalSeed;
             var left = FractalSlabOutline.Build(profile.Left, FractalSlabOutline.PieceSeed(seed, i, 0));
             var right = FractalSlabOutline.Build(profile.Right, FractalSlabOutline.PieceSeed(seed, i, 1));
             var shape = new List<Vertex>();
             bool leftBuilt = AddPiece(shape, slab, left, new(-CrackGap/2,0), ground,
-                new Random(FractalSlabOutline.PieceSeed(seed, i, 2)), true, true, sol4);
+                new Random(FractalSlabOutline.PieceSeed(seed, i, 2)), true, true, sol4, fracturedFaces, capStyle, weatheredSides, naturalFlanks);
+            var leftCount = shape.Count;
             bool rightBuilt = AddPiece(shape, slab, right, new(CrackGap/2,0), ground,
-                new Random(FractalSlabOutline.PieceSeed(seed, i, 3)), true, true, sol4);
+                new Random(FractalSlabOutline.PieceSeed(seed, i, 3)), true, true, sol4, fracturedFaces, capStyle, weatheredSides, naturalFlanks);
             if(!leftBuilt || !rightBuilt)
                 throw new InvalidDataException("Fractal slab patch contains a point outside sampled ground.");
+            Record(2*i+1, mesh.Count, leftCount);
+            Record(2*i+2, mesh.Count+leftCount, shape.Count-leftCount);
             mesh.AddRange(shape);
             count += 2;
         }
-        foreach (var cobble in Cobbles)
+        for (var cobbleIndex = 0; cobbleIndex < Cobbles.Length; cobbleIndex++)
         {
+            var cobble = Cobbles[cobbleIndex];
             var ring = new Vector2[7];
             for (int i=0;i<ring.Length;i++)
             {
@@ -153,10 +182,17 @@ internal static class ClusteredRocks
                 ring[1]=Vector2.Lerp(ring[0],ring[2],.5f);
                 ring[4]=Vector2.Lerp(ring[3],ring[5],.5f);
             }
-            if(AddPiece(mesh,cobble,ring,Vector2.Zero,ground,random,sol4: sol4)) count++;
+            var first = mesh.Count;
+            if(AddPiece(mesh,cobble,ring,Vector2.Zero,ground,random,sol4: sol4, fracturedFaces: fracturedFaces, capStyle: capStyle, naturalFlanks: naturalFlanks, cobbleFacets: cobbleFacets))
+            {
+                count++;
+                Record(2*Slabs.Length+cobbleIndex+1, first, mesh.Count-first);
+            }
         }
         var gravelCount=Weathering||sol4?AddGravel(mesh,ground,sol4):0;
         Console.WriteLine($"ROCK PATCH {(sol4?"SOL4":"CLUSTERED")}: {count} larger pieces, {gravelCount} surface chips, {(mesh.Count-start)/3} triangles");
+
+        void Record(int id, int first, int length) => pieceRanges?.Add(new(id, first, length));
     }
 
     /// <summary>The optional near pebbles: sol4's surface chips at the places PebbleLayout gives.</summary>
@@ -320,8 +356,7 @@ internal static class ClusteredRocks
         }
         if(hierarchical)
         {
-            var worldSeed = int.TryParse(Environment.GetEnvironmentVariable("PLANETARY_GRAVEL_LAYOUT_SEED"),
-                System.Globalization.CultureInfo.InvariantCulture, out int seed) ? seed : 321173;
+            var worldSeed = GravelLayoutSeed;
             HierarchicalGravel.Place(mesh,legacyMesh,chips,[.. fixedObstacles, .. scattered],Origin,Forward,Across,ground,worldSeed);
         }
         return count;
@@ -345,7 +380,7 @@ internal static class ClusteredRocks
 
     private static bool AddPiece(List<Vertex> mesh, Piece piece, Vector2[] outline, Vector2 crackOffset,
                                  Func<float,float,float?> ground, Random random, bool outlineAlreadyDetailed = false, bool fracturedCap = false,
-                                 bool sol4 = false)
+                                 bool sol4 = false, bool fracturedFaces = false, CapStyle capStyle = CapStyle.Legacy, bool weatheredSides = false, bool naturalFlanks = false, bool cobbleFacets = false)
     {
         var weathered=Weathering || sol4;
         var angular=sol4 && !piece.Slab;
@@ -358,6 +393,7 @@ internal static class ClusteredRocks
         var bottom=new Vector3[outline.Length];
         var shoulder=new Vector3[outline.Length];
         var cap=new Vector3[outline.Length];
+        var foot = naturalFlanks ? new Vector3[outline.Length] : null;
         var localCenter=Vector2.Zero;
         foreach(var vertex in outline) localCenter+=vertex;
         localCenter/=outline.Length;
@@ -369,32 +405,150 @@ internal static class ClusteredRocks
         var taper=piece.Slab?.93f:angular?AngularTaper:.62f;
         for(int i=0;i<outline.Length;i++)
         {
-            var edge=ToEn(outline[i]); var rim=ToEn(Vector2.Lerp(outline[i],localCenter,.04f));
-            var crown=ToEn(Vector2.Lerp(localCenter,outline[i],taper));
+            // Erosion follows coherent bands around the slab, not independent random corners.
+            // The buried outline stays fixed; the shoulder and upper ring recede by bounded amounts.
+            var rimInset = .04f;
+            var crownTaper = taper;
+            var shoulderFraction = piece.Slab?.72f:angular?AngularShoulder:.50f;
+            if (weatheredSides && piece.Slab)
+            {
+                var p = outline[i]-localCenter;
+                var band = .5f+.5f*MathF.Sin(7.1f*p.X+5.3f*p.Y+leanAngle);
+                rimInset = .10f+.08f*band;
+                crownTaper = .70f+.12f*band;
+                shoulderFraction = .45f+.17f*band;
+            }
+            if (naturalFlanks)
+            {
+                // Independent bands and profile families; no additional shared random draws.
+                var p = outline[i]-localCenter;
+                var band = .5f+.5f*MathF.Sin(7.1f*p.X+5.3f*p.Y+leanAngle);
+                var family = .5f+.5f*MathF.Sin(leanAngle);
+                rimInset = piece.Slab ? .23f+.12f*band : .19f+.13f*band;
+                crownTaper = piece.Slab ? .48f+.13f*family+.06f*band : .35f+.17f*family+.07f*band;
+                shoulderFraction = piece.Slab ? .25f+.10f*band : .24f+.12f*band;
+                if (cobbleFacets)
+                {
+                    var theta = MathF.Atan2(p.Y,p.X)-leanAngle;
+                    var flank = .5f+.5f*MathF.Cos(theta);
+                    var notch = .5f+.5f*MathF.Sin(2f*theta+.7f);
+                    // Opposite flanks recede differently, with a coherent broad fracture plane.
+                    // Each crown remains inside its own shoulder on the same ray.
+                    rimInset = .12f + .18f*flank + .07f*notch;
+                    crownTaper = (1f-rimInset)*(.56f+.29f*(1f-flank));
+                    shoulderFraction = .18f+.28f*notch;
+                }
+            }
+            var edge=ToEn(outline[i]); var rim=ToEn(Vector2.Lerp(outline[i],localCenter,rimInset));
+            var crown=ToEn(Vector2.Lerp(localCenter,outline[i],crownTaper));
             if(ground(edge.X,edge.Y) is not {} low||ground(rim.X,rim.Y) is not {} mid||ground(crown.X,crown.Y) is not {} high) return false;
             var burial=weathered && piece.Height<=GravelMaximumHeight?piece.Height*1.1f:Burial;
             bottom[i]=Geometry.World(edge.X,edge.Y,low-burial);
-            shoulder[i]=Geometry.World(rim.X,rim.Y,mid+piece.Height*(piece.Slab?.72f:angular?AngularShoulder:.50f));
+            if (foot is not null)
+                foot[i] = Geometry.World(edge.X,edge.Y,low);
+            shoulder[i]=Geometry.World(rim.X,rim.Y,mid+piece.Height*shoulderFraction);
             var roughness=fracturedCap ? FractalSlabOutline.CapHeightFraction(outline[i]) : .81f+.19f*random.NextSingle();
             // Linear in the outline's own coordinates, so the whole top is one tilted face.
             if(angular) roughness=AngularTop+Vector2.Dot(outline[i]-localCenter,lean);
+            if (naturalFlanks)
+            {
+                var p = outline[i]-localCenter;
+                // Neither a level tabletop nor random spikes: a coherent tilted and fractured ridge.
+                roughness = .77f + .24f*Vector2.Dot(p,lean) +
+                    .09f*MathF.Sin(9f*p.X+4f*p.Y+leanAngle);
+                if (cobbleFacets)
+                {
+                    var axis = Vector2.Normalize(lean);
+                    var across = new Vector2(-axis.Y,axis.X);
+                    // A broad sloping shoulder and secondary fracture; no central pyramid apex.
+                    roughness = .85f + .36f*Vector2.Dot(p,axis) -
+                        .17f*MathF.Abs(Vector2.Dot(p,across));
+                }
+            }
             cap[i]=Geometry.World(crown.X,crown.Y,high+piece.Height*roughness);
         }
         var capCenter=Geometry.World(centerEn.X,centerEn.Y,centerHeight+piece.Height*(angular?AngularTop:.94f));
+        // The experimental cap has an interior ring with coherent recessed bands.
+        // Its outer perimeter, side faces, highest point and random colour draws stay unchanged.
+        // Only fixed Sol4 pieces opt in: never alter the chip or pebble streams.
+        Vector3[]? fractureRing = null;
+        if (sol4 && fracturedFaces)
+        {
+            fractureRing = new Vector3[cap.Length];
+            var axis = Vector2.Normalize(new Vector2(MathF.Cos(leanAngle), MathF.Sin(leanAngle)));
+            for (var i = 0; i < cap.Length; i++)
+            {
+                var position = Vector3.Lerp(capCenter, cap[i], .58f);
+                var along = Vector2.Dot(outline[i]-localCenter, axis);
+                var band = 1f-MathF.Abs(MathF.Sin(8.5f*along+leanAngle));
+                var recession = .22f*piece.Height*band*band;
+                position.Y -= recession;
+                fractureRing[i] = position;
+            }
+        }
         var volumeCenter=Geometry.World(centerEn.X,centerEn.Y,centerHeight);
         for(int i=0;i<outline.Length;i++)
         {
             int j=(i+1)%outline.Length;
             var shade=rockColor*(.91f+.17f*random.NextSingle());
             if(angular) shade=rockColor; // no per-wedge stripes across a flat face; lighting separates the facets
-            Face(bottom[i],bottom[j],shoulder[j],shade);
-            Face(bottom[i],shoulder[j],shoulder[i],shade);
+            if (foot is not null)
+            {
+                Face(bottom[i],bottom[j],foot[j],shade);
+                Face(bottom[i],foot[j],foot[i],shade);
+                Face(foot[i],foot[j],shoulder[j],shade);
+                Face(foot[i],shoulder[j],shoulder[i],shade);
+            }
+            else
+            {
+                Face(bottom[i],bottom[j],shoulder[j],shade);
+                Face(bottom[i],shoulder[j],shoulder[i],shade);
+            }
             Face(shoulder[i],shoulder[j],cap[j],shade);
             Face(shoulder[i],cap[j],cap[i],shade);
-            Face(cap[i],cap[j],capCenter,shade*1.10f);
+            if (capStyle != CapStyle.Legacy || cobbleFacets) continue;
+            if (fractureRing is { } ring)
+            {
+                Face(cap[i],cap[j],ring[j],shade*1.10f);
+                Face(cap[i],ring[j],ring[i],shade*1.10f);
+                Face(ring[i],ring[j],capCenter,shade*1.10f);
+            }
+            else Face(cap[i],cap[j],capCenter,shade*1.10f);
         }
+        if (cobbleFacets)
+        {
+            foreach (var triangle in RockCapTriangulation.Build(cap))
+                Face(cap[triangle.A],cap[triangle.B],cap[triangle.C],rockColor*1.10f);
+        }
+        else if (capStyle != CapStyle.Legacy) BuildMatchedCap();
         return true;
 
+        // Both comparison styles use the same cap material. Legacy draws and colours remain intact.
+        // Non-radial triangulation avoids forcing every crack through a shared centre vertex.
+        void BuildMatchedCap()
+        {
+            var color = rockColor*1.10f;
+            if (capStyle == CapStyle.MatchedFan)
+            {
+                for (var i=0; i<cap.Length; i++) Face(cap[i],cap[(i+1)%cap.Length],capCenter,color);
+                return;
+            }
+            foreach (var triangle in RockCapTriangulation.Build(cap))
+            {
+                var a=cap[triangle.A]; var b=cap[triangle.B]; var c=cap[triangle.C];
+                // Only sizeable triangles get shallow local recesses. Small boundary ears stay intact.
+                var area = Math.Abs(RockCapTriangulation.Cross(a,b,c))*.5;
+                if (area <= .015f*piece.Width*piece.Depth)
+                {
+                    Face(a,b,c,color);
+                    continue;
+                }
+                var dip = (a+b+c)/3;
+                var band = .5f+.5f*MathF.Sin(35f*dip.X+19f*dip.Z+leanAngle);
+                dip.Y -= .16f*piece.Height*(.35f+.65f*band);
+                Face(a,b,dip,color); Face(b,c,dip,color); Face(c,a,dip,color);
+            }
+        }
         Vector2 ToEn(Vector2 point) => center+Vector2.Transform(point*new Vector2(piece.Width,piece.Depth)+crackOffset,turn);
         void Face(Vector3 a, Vector3 b, Vector3 c, Vector3 color)
         {

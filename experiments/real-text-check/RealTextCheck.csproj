@@ -14,11 +14,26 @@
     <PackageReference Include="Ahwoo.Brutal.FreeType" Version="[2026.10.1]" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="../../experiments/cast-window/cast-tab.html;../../experiments/cast-window/cast-tab.js" LinkBase="cast" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- The app's own text and overlay code, which need no window. -->
   <ItemGroup>
     <Compile Include="..\..\src\PlanetaryExpeditions\Text\FreeTypeFont.cs" Link="App\FreeTypeFont.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Text\RealText.cs" Link="App\RealText.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\MarsLocation.cs" Link="App\MarsLocation.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\TvHud.cs" Link="App\TvHud.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\LocationPopover.cs" Link="App\LocationPopover.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\MarsReferenceMap.cs" Link="App\MarsReferenceMap.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\MarsTopography.cs" Link="App\MarsTopography.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\MarsGlobeOverlay.cs" Link="App\MarsGlobeOverlay.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\CastEntry.cs" Link="App\CastEntry.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\CompactSectorHud.cs" Link="App\CompactSectorHud.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\ExploreOverlay.cs" Link="App\ExploreOverlay.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\ExploreThumbnail.cs" Link="App\ExploreThumbnail.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\MoonDestination\MoonShape.cs" Link="App\MoonShape.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Png.cs" Link="App\Png.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\ExploreWheel.cs" Link="App\ExploreWheel.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Geometry.cs" Link="App\Geometry.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\StageMesh.cs" Link="App\StageMesh.cs" />

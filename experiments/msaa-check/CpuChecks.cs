@@ -22,6 +22,7 @@ internal static class CpuChecks
         App();
         Edges();
         Times();
+        VisualModes();
         return 0;
     }
 
@@ -86,12 +87,23 @@ internal static class CpuChecks
     {
         Check(SceneMultisampling.PipelineSamples(drawsColor: true, Two) == Two && SceneMultisampling.PipelineSamples(drawsColor: true, One) == One, "a colour pipeline has its pass's samples");
         Check(SceneMultisampling.PipelineSamples(drawsColor: false, Two) == One, "the shadow map keeps one sample");
-        // Ground, sky, clouds, moons, robots and wireframe must all go through the one method that asks the rule above.
-        var sources = Directory.GetFiles(Path.Combine(Root, "src", "PlanetaryExpeditions"), "*.cs", SearchOption.AllDirectories)
-            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)).Select(File.ReadAllText).ToArray();
+        // Ground, sky, clouds, moons, robots and wireframe use the same scene pipeline factory.
+        // The explicit --temporal-near-witness command owns its independent offscreen, 1x MRT.
+        var appRoot = Path.Combine(Root, "src", "PlanetaryExpeditions");
+        var witnessPath = Path.Combine(appRoot, "Rendering", "NearInputGpuWitness.cs");
+        var sourcePaths = Directory.GetFiles(appRoot, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)).ToArray();
+        var sources = sourcePaths.Where(f => f != witnessPath).Select(File.ReadAllText).ToArray();
         int Uses(string text) => sources.Sum(s => s.Split(text).Length - 1);
-        Check(Uses("CreateGraphicsPipelines(") == 1 && Uses("new VkPipelineMultisampleStateCreateInfo") == 1 && Uses("SceneMultisampling.PipelineSamples(") == 1, "one place makes every pipeline, and it asks this rule");
-        Check(Uses("layout, shadowPass,") == 1 && Uses("layout, shadowPass, shadowModule, fragment: null)") == 1 && Uses("fragment: null)") == 1, "only the shadow map's pipeline uses the shadow pass");
+        Check(Uses("CreateGraphicsPipelines(") == 1 && Uses("new VkPipelineMultisampleStateCreateInfo") == 1 && Uses("SceneMultisampling.PipelineSamples(") == 1, "one place makes every scene pipeline, and it asks this rule");
+        var witness = File.ReadAllText(witnessPath);
+        Check(witness.Split("CreateGraphicsPipelines(").Length == 2
+            && witness.Split("Samples=VkSampleCountFlags._1Bit").Length == 4
+            && witness.Contains("RasterizationSamples=VkSampleCountFlags._1Bit", StringComparison.Ordinal)
+            && Uses("NearInputGpuWitness.Run(") == 1
+            && File.ReadAllText(Path.Combine(appRoot, "Program.cs")).Contains("if (args.Length == 2 && args[0] == \"--temporal-near-witness\")", StringComparison.Ordinal),
+            "only the explicitly invoked offscreen diagnostic has its own 1x image, attachment and pipeline samples");
+        Check(Uses("layout, shadowPass,") == 2 && Uses("layout, shadowPass, shadowModule, fragment: null)") == 1 && Uses("layout, shadowPass, shadow.Value, fragment:null, instancePose:true)") == 1 && Uses("fragment: null)") == 1 && Uses("fragment:null, instancePose:true)") == 1, "only terrain and instanced flight depth pipelines use the single-sample shadow pass");
     }
 
     // The app itself, with a scene that does not exist: whatever happens, it stops before any window or GPU.
@@ -191,6 +203,63 @@ internal static class CpuChecks
         }
     }
 
+    private static void VisualModes()
+    {
+        var full = new RasterVisualQuality(cloudsLoaded:true,dustLoaded:true,startingShadows:true,multisampled:true);
+        var startup=full.Current;
+        Check(startup==new RasterVisualState(RasterMode.Configured,new(true,true,true)),
+            "visual mode starts with exactly loaded weather and configured shadows");
+        Check(full.Next(false)==new RasterVisualState(RasterMode.Lean,new(false,false,true)),
+            "lean hides optional weather before touching shadows");
+        Check(full.Next(false)==new RasterVisualState(RasterMode.Fast,new(false,false,false)),
+            "fast also suppresses cast shadows");
+        Check(full.Next(false)==startup && full.Multisampled,
+            "quality cycle restores the configured flags and cannot change MSAA");
+        Check(full.Describe(false).Contains("MSAA 2x (launch setting)") &&
+            full.Describe(false).Contains("Raster") && !full.Describe(false).Contains("RTX"),
+            "status reports actual fixed MSAA and does not claim ray tracing");
+        Check(full.Next(true).Mode==RasterMode.Fast,
+            "on an airless moon skip lean since clouds and dust never render there");
+        Check(full.Describe(true).Contains("clouds off | dust off | shadows off"),
+            "moon display reports no weather effects");
+        Check(full.Next(true)==startup && full.Next(false).Mode==RasterMode.Lean,
+            "returning to configured on the moon restores Jezero's configured weather");
+        Check(full.SetShadows(false).Mode==RasterMode.Custom && !full.Current.Effects.Shadows,
+            "F4 shadow override is labelled custom");
+        Check(full.SetShadows(true).Mode==RasterMode.Lean,
+            "undo F4 restores the selected preset");
+        var bare=new RasterVisualQuality(false,false,true,false);
+        Check(bare.Next(false).Mode==RasterMode.Fast && bare.Next(false).Mode==RasterMode.Configured,
+            "without loaded weather skip a cosmetic mode with no effect");
+        var minimum=new RasterVisualQuality(false,false,false,false);
+        var only=minimum.Current;
+        Check(minimum.Next(false)==only && minimum.Current.Mode==RasterMode.Configured &&
+            minimum.Describe(false).Contains("MSAA off"),
+            "without any loaded feature or initial shadows there is only one real preset");
+        var noStartShadows=new RasterVisualQuality(true,false,false,true);
+        Check(noStartShadows.Next(false).Mode==RasterMode.Lean &&
+            noStartShadows.Next(false)==new RasterVisualState(RasterMode.Configured,new(true,false,false)),
+            "cycling never enables initially disabled shadows or absent dust");
+        // Exhaust all 32 capability/place combinations, with six transitions each.
+        int cases=0;
+        bool valid=true;
+        foreach (var clouds in new[]{false,true})
+        foreach (var dust in new[]{false,true})
+        foreach (var shadows in new[]{false,true})
+        foreach (var aa in new[]{false,true})
+        foreach (var moon in new[]{false,true})
+        {
+            var q=new RasterVisualQuality(clouds,dust,shadows,aa);
+            for (int i=0;i<6;i++)
+            {
+                var next=q.Next(moon);
+                cases++;
+                valid &= (clouds || !next.Effects.Clouds) && (dust || !next.Effects.Dust)
+                    && (shadows || !next.Effects.Shadows) && q.Multisampled==aa;
+            }
+        }
+        Check(valid && cases==192,"192 transitions never enable an unconfigured feature or change MSAA");
+    }
     private static byte[] Bytes<T>(T[] values) where T : unmanaged => System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.AsSpan()).ToArray();
 
     private static string? Refused(Func<object> action)

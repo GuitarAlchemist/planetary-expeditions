@@ -35,6 +35,7 @@ internal static class DustDevilCheck
         var fault = Fault(card, dust);
         check("the dust devil matches the separate calculations", fault is null, fault ?? "card, opacity, profile, sides, edges and light");
         Amounts(dust, check);
+        Gust(folder, vertex, fragment, probe, check);
 
         var mutants = new[]
         {
@@ -76,6 +77,82 @@ internal static class DustDevilCheck
             });
     }
 
+    internal static void GustOnly(string folder, Action<string,bool,string> check)
+    {
+        Interpreter(check);
+        var (vertex,legacy)=Compile(folder);
+        Gust(folder,vertex,legacy,PilotShaderSources.DustDevilFragment(folder,true),check);
+    }
+
+    private static void Gust(string folder, byte[] vertex, byte[] legacy, byte[] probe, Action<string, bool, string> check)
+    {
+        var variant = PilotShaderSources.DustDevilFragment(folder,false,gust:true);
+        var diagnostic = PilotShaderSources.DustDevilFragment(folder,true,gust:true);
+        Contract(vertex,variant);
+        Contract(vertex,diagnostic);
+        var m = new SpirvMath(variant);
+        var old = new SpirvMath(legacy);
+        var probeMath = new SpirvMath(diagnostic);
+        check("gust uses existing veil contract, legacy variant separate", !variant.SequenceEqual(legacy), $"legacy {legacy.Length}B, gust {variant.Length}B");
+        if(Environment.GetEnvironmentVariable("PLANETARY_DUST_GUST_BASELINE_SHADER_ROOT") is { Length:>0 } baseline)
+        {
+            // The caller supplies the previously built, unchanged base shader folder.
+            var previousShader=PilotShaderSources.DustDevilFragment(baseline,false);
+            var previousProbe=PilotShaderSources.DustDevilFragment(baseline,true);
+            check("legacy dust and probe SPIR-V unchanged against base", previousShader.SequenceEqual(legacy)&&previousProbe.SequenceEqual(probe), "compile from distinct base and candidate shader trees");
+        }
+        int broadened=0, above=0;
+        double maximum=0, maxSkirt=0, maxMirrorError=0, maxOpticalError=0, maxVeilError=0;
+        bool finite=true, bounded=true, replay=true;
+        foreach(var second in new[]{1f,4,8,15,20})
+        foreach(var degrees in new[]{0,60,120,180,240,300})
+        foreach(var y in new[]{-2f,0,0.25f,1,2.7f,2.8f,6,40})
+        foreach(var x in new[]{-9f,-6,-3,0,3,6,9})
+        {
+            var moment=Moment(second,degrees);
+            float[] at=[x,y];
+            double skirt=m.Call("gustOpticalDepth",at,moment)[0];
+            double combined=m.Call("combinedOpticalDepth",at,moment)[0];
+            double before=old.Call("columnOpticalDepth",at,moment)[0];
+            double mirror=m.Call("gustOpticalDepth",[-x,y],[second,Seed,-moment[2],-moment[3]])[0];
+            double preCap=Math.Min(Thickest,before+skirt);
+            var veil=m.Call("dustVeil",[x,y,1],moment,[0,1,0]);
+            var expectedAlpha=1-Math.Exp(-combined);
+            var alpha=expectedAlpha<LeastOpacity?0:expectedAlpha;
+            var rgba=alpha==0?new[]{0d,0,0,0}:new[]{.44*alpha,.30*alpha,.18*alpha,alpha};
+            finite&=double.IsFinite(skirt)&&double.IsFinite(combined)&&veil.All(float.IsFinite);
+            bounded&=skirt>=0&&skirt<=.075001&&combined>=before-1e-6&&combined<=Thickest+1e-6;
+            maxSkirt=Math.Max(maxSkirt,skirt);maximum=Math.Max(maximum,combined);
+            maxMirrorError=Math.Max(maxMirrorError,Math.Abs(skirt-mirror));
+            maxOpticalError=Math.Max(maxOpticalError,Math.Abs(preCap-combined));
+            maxVeilError=Math.Max(maxVeilError,veil.Zip(rgba,(a,b)=>Math.Abs(a-b)).Max());
+            if(Math.Abs(x)>=3&&Math.Abs(x)<8.8&&y>=0&&y<2.8&&skirt>0.003&&before<0.002)broadened++;
+            if(y>=2.8||y<=-2||Math.Abs(x)>=8.8){if(skirt!=0)above++;}
+        }
+        var sampleMoment=Moment(8,30);
+        var sample=m.Call("dustVeil",[4,0.4f,1],sampleMoment,[0,1,0]);
+        replay=sample.SequenceEqual(m.Call("dustVeil",[4,0.4f,1],sampleMoment,[0,1,0]));
+        var differing=(from second in new[]{5,8,11,16} from x in new[]{1,2,3,4,5,6} select Math.Abs(m.Call("gustOpticalDepth",[x,0.5f],Moment(4,30))[0]-m.Call("gustOpticalDepth",[x,0.5f],Moment(second,30))[0])).Count(delta=>delta>0.001);
+        check("localized low dust is wider than the original column",broadened>10&&maxSkirt>.01&&above==0,$"{broadened} low edge witnesses, {above} outside support, skirt maximum {maxSkirt:F5}");
+        check("gust total optical depth bounded by the observed-event ceiling",finite&&bounded&&maxOpticalError<1e-6&&maximum>.06,$"max {maximum:F6}, independent sum/cap error {maxOpticalError:G3}");
+        check("gust in world not in screen coordinates",maxMirrorError<1e-5&&replay&&differing>=6,$"mirrored observer error {maxMirrorError:G3}, replay exact {replay}, {differing}/24 moving samples");
+        check("gust blends in linear premultiplied RGB, zero outside presence",maxVeilError<1e-5&&m.Call("dustVeil",[3,1,0],sampleMoment,[0,1,0]).All(v=>v==0),$"independent transmission/color error {maxVeilError:G3}");
+        var alphaMax=1-Math.Exp(-Thickest);
+        var mapped=probeMath.Call("probeVeil",[(float)alphaMax]);
+        check("gust probe preserves opacity diagnostic scale", mapped[0]==1 && mapped[2]==1 && mapped[3]==1 && Math.Abs(mapped[1]-1)<1e-5,"same cap and no changed diagnostic encoding");
+        WithBroken(folder,"dust-devil.glsl","skirtHeight = 2.8;","skirtHeight = 8.0;",copy=>
+        {
+            var wrong=new SpirvMath(PilotShaderSources.DustDevilFragment(copy,false,gust:true));
+            var lofted=wrong.Call("gustOpticalDepth",[0,4],Moment(4,0))[0];
+            check("gust height mutation refused",lofted>.001,"nonzero lifted dust above the certified 2.8 m visual cap");
+        });
+        WithBroken(folder,"dust-devil.glsl","min(thickestOpticalDepth, columnOpticalDepth(card, moment) + gustOpticalDepth(card, moment))","columnOpticalDepth(card, moment) + gustOpticalDepth(card, moment)",copy=>
+        {
+            var wrong=new SpirvMath(PilotShaderSources.DustDevilFragment(copy,false,gust:true));
+            var escaped=(from t in new[]{1,4,8,15,20} from x in new[]{-3f,0,3} from y in new[]{0f,.25f,1} from angle in new[]{0,60,120,180,240,300} select wrong.Call("combinedOpticalDepth",[x,y],Moment(t,angle))[0]).Max();
+            check("gust optical-depth cap mutation refused",escaped>.120001,$"uncapped maximum {escaped:F6}");
+        });
+    }
     // The two instructions the dust devil added to the interpreter, on values with a known answer.
     private static void Interpreter(Action<string, bool, string> check)
     {
@@ -89,11 +166,13 @@ internal static class DustDevilCheck
                 layout(location = 0) out vec4 o;
                 float wrapped(float x, float y) { return mod(x, y); }
                 float turned(float y, float x) { return atan(y, x); }
-                void main() { o = vec4(wrapped(v.x, v.y), turned(v.z, v.w), 0.0, 1.0); }
+                float cappedMagnitude(float x, float y) { return min(abs(x), y); }
+                void main() { o = vec4(wrapped(v.x, v.y), turned(v.z, v.w), cappedMagnitude(v.x,v.y), 1.0); }
                 """);
             var math = new SpirvMath(ShaderSources.Compile(path, ShaderKind.FragmentShader));
             float One(string name, float a, float b) => math.Call(name, [a], [b])[0];
             check("the interpreter's mod keeps the sign of the divisor", (One("wrapped", -1, 5), One("wrapped", 7, 5), One("wrapped", -10, 5)) == (4, 2, 0), "-1, 7 and -10 over 5");
+            check("the interpreter's signed magnitude and minimum", (One("cappedMagnitude",-7,4),One("cappedMagnitude",-3,4),One("cappedMagnitude",2,4))==(4,3,2), "negative, positive, and capped");
             check("the interpreter's atan knows the four quarters",
                 new[] { (1f, 1f, 45), (1f, -1f, 135), (-1f, -1f, -135), (-1f, 1f, -45) }.All(q => Math.Abs(One("turned", q.Item1, q.Item2) - double.DegreesToRadians(q.Item3)) < 1e-6), "45, 135, -135 and -45 degrees");
         }

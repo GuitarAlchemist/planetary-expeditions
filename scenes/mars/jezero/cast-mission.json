@@ -1,0 +1,213 @@
+{
+  "schema": 1,
+  "name": "Jezero, des dunes aux lunes",
+  "initial": {
+    "world": "Mars",
+    "sun_azimuth": 252,
+    "sun_elevation": 7,
+    "fractal_seed": 704051,
+    "gravel_layout_seed": 321173,
+    "eye_m": [
+      -129.27336,
+      6.6295214,
+      -20.685272
+    ],
+    "target_m": [
+      -131.20404,
+      6.5597224,
+      -21.202583
+    ]
+  },
+  "stages": [
+    {
+      "name": "Dunes et ciel bleu",
+      "hold_seconds": 5,
+      "checkpoint": true
+    },
+    {
+      "name": "Traversée des formations de Jezero",
+      "command": {
+        "Action": "cinema",
+        "Preset": "jezero-traverse-v1"
+      },
+      "wait": "cinema",
+      "timeout_seconds": 90,
+      "checkpoint": true
+    },
+    {
+      "name": "Perseverance en mouvement",
+      "command": {
+        "Action": "rover-enter"
+      }
+    },
+    {
+      "name": "Avancée du rover",
+      "command": {
+        "Action": "rover-drive",
+        "Forward": 1,
+        "Turn": 0,
+        "Ticks": 120
+      },
+      "wait": "motion",
+      "timeout_seconds": 15,
+      "checkpoint": true
+    },
+    {
+      "name": "Retour à pied",
+      "command": {
+        "Action": "rover-leave"
+      }
+    },
+    {
+      "name": "Décollage d’Ingenuity",
+      "command": {
+        "Action": "drone-launch"
+      }
+    },
+    {
+      "name": "Altitude de départ",
+      "checkpoint": true,
+      "hold_seconds": 3.5
+    },
+    {
+      "command": {
+        "View": "onboard",
+        "Action": "drone-view"
+      },
+      "name": "Caméra embarquée vers le relief"
+    },
+    {
+      "command": {
+        "HeadingDegrees": 60,
+        "DistanceM": 25,
+        "Action": "drone-traverse"
+      },
+      "name": "Traversée aérienne vers le Nord-Est"
+    },
+    {
+      "name": "Vue subjective pendant la traversée",
+      "checkpoint": true,
+      "hold_seconds": 4
+    },
+    {
+      "command": {
+        "View": "chase",
+        "Action": "drone-view"
+      },
+      "name": "Transition vers la poursuite"
+    },
+    {
+      "name": "Panorama aérien extérieur",
+      "checkpoint": true,
+      "hold_seconds": 1.5
+    },
+    {
+      "name": "Arrivée au point intermédiaire",
+      "command": {
+        "Action": "status"
+      },
+      "checkpoint": true,
+      "timeout_seconds": 20,
+      "wait": "traverse"
+    },
+    {
+      "name": "Atterrissage",
+      "command": {
+        "Action": "drone-land"
+      },
+      "wait": "parked",
+      "timeout_seconds": 30
+    },
+    {
+      "name": "Télescope vers l’horizon",
+      "command": {
+        "Action": "scope-open"
+      }
+    },
+    {
+      "name": "Optique, lumière rasante",
+      "command": {
+        "Action": "scope-aim",
+        "HeadingDegrees": 270,
+        "PitchDegrees": 3
+      }
+    },
+    {
+      "name": "Grandissement optique",
+      "command": {
+        "Action": "scope-power",
+        "Power": 12
+      },
+      "wait": "optics",
+      "timeout_seconds": 15,
+      "checkpoint": true
+    },
+    {
+      "name": "Retour à l’œil nu",
+      "command": {
+        "Action": "scope-close"
+      }
+    },
+    {
+      "name": "Phobos, un autre monde",
+      "command": {
+        "Action": "world",
+        "Target": "phobos"
+      },
+      "checkpoint": true
+    },
+    {
+      "name": "Panorama de Phobos",
+      "command": {
+        "Action": "cinema",
+        "Preset": "moon-panorama-v1"
+      },
+      "wait": "cinema",
+      "timeout_seconds": 45,
+      "checkpoint": true
+    },
+    {
+      "name": "Déimos",
+      "command": {
+        "Action": "world",
+        "Target": "deimos"
+      },
+      "checkpoint": true
+    },
+    {
+      "name": "Panorama de Déimos",
+      "command": {
+        "Action": "cinema",
+        "Preset": "moon-panorama-v1"
+      },
+      "wait": "cinema",
+      "timeout_seconds": 45,
+      "checkpoint": true
+    },
+    {
+      "name": "Retour à Jezero",
+      "command": {
+        "Action": "world",
+        "Target": "mars"
+      }
+    },
+    {
+      "name": "Une aube illustrée",
+      "sun": {
+        "azimuth": 85,
+        "elevation": 4
+      },
+      "timeout_seconds": 15,
+      "checkpoint": true
+    },
+    {
+      "name": "Retour à la lumière choisie (pose de fin de visite)",
+      "sun": {
+        "azimuth": 252,
+        "elevation": 7
+      },
+      "timeout_seconds": 15,
+      "checkpoint": true
+    }
+  ]
+}

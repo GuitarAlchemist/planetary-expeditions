@@ -136,6 +136,7 @@ internal sealed class SpirvMath
     {
         float One(int c) => function switch
         {
+            4 => MathF.Abs(x[0][c]),
             8 => MathF.Floor(x[0][c]),
             11 => float.DegreesToRadians(x[0][c]),
             12 => float.RadiansToDegrees(x[0][c]),
@@ -145,6 +146,7 @@ internal sealed class SpirvMath
             26 => MathF.Pow(x[0][c], x[1][c]),
             27 => MathF.Exp(x[0][c]),
             31 => MathF.Sqrt(x[0][c]),
+            37 => MathF.Min(x[0][c], x[1][c]),
             40 => MathF.Max(x[0][c], x[1][c]),
             43 => Math.Clamp(x[0][c], x[1][c], x[2][c]),
             46 => (x[0][c] * (1 - x[2][c])) + (x[1][c] * x[2][c]),

@@ -18,6 +18,11 @@ internal static partial class VertexLayout
     public const int Normal = 12;
     public const int Color = 24;
     public const int Size = 36;
+    // Optional flight-only per-instance binding; ordinary terrain keeps its original three attributes.
+    public const int FlightPoseLocation = 3;
+    public const int FlightLeanLocation = 4;
+    // Separate fictional-only per-vertex local coordinate binding (never used with flight).
+    public const int FictionalSurfaceLocation = 3;
 
     /// <summary>Throws if the struct no longer lies in memory as the Vulkan attributes say.</summary>
     public static void Check()
@@ -51,7 +56,21 @@ internal sealed record Stage(
     Func<LandingMarker, StageMesh> BuildMesh,
     Func<float, float, float?>? Ground = null,
     float FieldOfView = MathF.PI / 4,
-    float Gravity = 0, Vector3? FixedViewUp = null);
+    float Gravity = 0,
+    float EyeHeight = 2, // metres: WalkCamera.EyeHeight, which some checks build without
+    float WalkSpeed = 3, // metres per second
+    IWalkContact? Contact = null, Vector3? FixedViewUp = null);
+
+/// <summary>Ground that can refuse a step, and that sets the eye's height and the pace. Places are east and north.</summary>
+internal interface IWalkContact
+{
+    bool TryMove(Vector2 from, Vector2 to);
+
+    float Speed(Vector2 at);
+
+    /// <summary>The height the eye settles at, or null where there is nothing to stand on.</summary>
+    float? EyeAt(Vector2 at);
+}
 
 
 /// <summary>Coordinates and shapes the stages share.</summary>

@@ -7,6 +7,8 @@ internal sealed unsafe partial class VulkanRenderer
     private GpuMesh? exploreHud;
     private readonly Dictionary<int,GpuMesh> exploreChoices = [];
     private (int, int, string) exploreLayout;
+    private IReadOnlyDictionary<ExploreAction,ExploreThumbnail>? explorePortraits;
+    internal void SetExplorePortraits(IReadOnlyDictionary<ExploreAction,ExploreThumbnail> portraits)=>explorePortraits=portraits;
 
     internal void SetExploreWheel(ExploreWheel wheel)
     {
@@ -20,7 +22,7 @@ internal sealed unsafe partial class VulkanRenderer
         }
         if (!exploreChoices.TryGetValue(wheel.Selected, out exploreHud))
         {
-            exploreHud = Upload(ExploreOverlay.Build(layout.Width, layout.Height, wheel.Actions, wheel.Selected));
+            exploreHud = Upload(ExploreOverlay.Build(layout.Width, layout.Height, wheel.Actions, wheel.Selected, explorePortraits));
             exploreChoices.Add(wheel.Selected, exploreHud);
         }
     }

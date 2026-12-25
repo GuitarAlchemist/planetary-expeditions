@@ -62,10 +62,16 @@ internal sealed unsafe partial class VulkanRenderer
         cb.BindDescriptorSets(VkPipelineBindPoint.Graphics,terrainLayout,0,[shadowSet,terrainSet],[]);
         cb.PushConstants(terrainLayout,VkShaderStageFlags.VertexBit|VkShaderStageFlags.FragmentBit,offset:0,
             new ReadOnlySpan<byte>(&push,sizeof(TerrainPush)));
-        Draw(cb,terrain);
+        if(terrain.Painted is { } painted)
+        {
+            cb.BindVertexBuffer(0,terrain.Buffer);
+            cb.Draw(painted,1,0,0);
+        }
+        else Draw(cb,terrain);
         cb.BindPipeline(VkPipelineBindPoint.Graphics,pipeline);
         cb.BindDescriptorSets(VkPipelineBindPoint.Graphics,layout,0,[shadowSet],[]);
         cb.PushConstants(layout,VkShaderStageFlags.VertexBit|VkShaderStageFlags.FragmentBit,offset:0,new ReadOnlySpan<byte>(&push,sizeof(TerrainPush)));
+        if(terrain.Painted is { } first) cb.Draw(terrain.Count-first,1,first,0); // protected: no made-up gravel on it
         return true;
     }
 

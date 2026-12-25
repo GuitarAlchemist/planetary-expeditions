@@ -34,13 +34,14 @@ internal static class MoonDestinationPilot
 
     internal static MoonGround Ground(Destination moon, string shapes, MoonRegolith? regolith = null) =>
         new(MoonShape.Load(shapes, moon == Destination.Phobos ? 401 : 402), Seed(moon), regolith,
-            smoothMeasuredNormals: MoonGround.SelectSmoothNormals(moon == Destination.Deimos, Environment.GetEnvironmentVariable(MoonGround.SmoothNormalsVariable)));
+            smoothMeasuredNormals: MoonGround.SelectSmoothNormals(moon == Destination.Deimos, Environment.GetEnvironmentVariable(MoonGround.SmoothNormalsVariable)),
+            surveyShading: MoonGround.SelectSurveyShading(moon == Destination.Deimos, Environment.GetEnvironmentVariable(MoonGround.SurveyShadingVariable)), surfaceStyle:MoonSurfaceStyle.Enabled);
 
     private static uint Seed(Destination moon) => moon == Destination.Phobos ? 401u : 402u;
 
     /// <summary>The made-up craters and blocks, only when asked for with PLANETARY_MOON_REGOLITH=1.</summary>
     private static MoonRegolith? Regolith(Destination moon) => Environment.GetEnvironmentVariable("PLANETARY_MOON_REGOLITH") == "1"
-        ? new(moon == Destination.Phobos ? RegolithStyle.Phobos : RegolithStyle.Deimos, Seed(moon)) : null;
+        ? new(moon == Destination.Phobos ? RegolithStyle.Phobos : RegolithStyle.Deimos, Seed(moon), MoonSurfaceStyle.Enabled) : null;
 
     /// <summary>Fails if the measured shape is missing or not the expected one: there is no made-up ground to fall back to.</summary>
     internal static Stage Create(Destination moon)
@@ -54,12 +55,13 @@ internal static class MoonDestinationPilot
         var direction = new Vector3(0, sin, -cos);
         var (rise, level) = MathF.SinCos(12 * MathF.PI / 180); // looks lower than Mars, to open on the ground too
         var image=MarsGlobeTexture.FromEnvironment();
+        if(SpaceSky.MarsEnabled && image is null)throw new InvalidDataException("PLANETARY_MARS_DISC=1 requires the pinned PLANETARY_MARS_TEXTURE cache");
         return new Stage($"Planetary Expeditions - {moon} viewpoint (illustrative)",
             eye, eye + new Vector3(0, rise, -level), 60_000, Vector3.Zero, 150, _ => Build(moon, direction,image,ground,regolith),
             Ground: ground.Height, FieldOfView: MathF.PI / 3, Gravity: Gravity(moon));
     }
 
-    private static Vertex[] Build(Destination moon, Vector3 direction,MarsGlobeTexture? image,MoonGround ground,MoonRegolith? regolith)
+    private static StageMesh Build(Destination moon, Vector3 direction,MarsGlobeTexture? image,MoonGround ground,MoonRegolith? regolith)
     {
         var mesh = new List<Vertex>();
         ground.AddTo(mesh);
@@ -69,6 +71,8 @@ internal static class MoonDestinationPilot
             var blocks = regolith.AddBlocks(mesh, ground.Height);
             Console.WriteLine($"MOON REGOLITH {moon}: {regolith.Craters.Count} made-up craters in the ground, {blocks.Count} made-up blocks; {before / 3} + {(mesh.Count - before) / 3} triangles");
         }
+        var surfaceCount=mesh.Count;
+        if(SpaceSky.MarsEnabled)return new([..mesh],painted:surfaceCount); // The analytic disk has its own sky pass.
         var center = Eye + DisplayDistance * direction;
         var radius = DisplayDistance * MathF.Sin((float)(AngularDiameterDegrees(moon) * Math.PI / 360));
         int bands=image is null?40:140,sectors=image is null?80:280;
@@ -88,6 +92,6 @@ internal static class MoonDestinationPilot
             if(i>0){mesh.Add(a);mesh.Add(c);mesh.Add(b);}
             if(i<bands-1){mesh.Add(b);mesh.Add(c);mesh.Add(d);}
         }
-        return mesh.ToArray();
+        return new([..mesh],painted:surfaceCount); // Never apply the regolith material to the legacy Mars globe.
     }
 }

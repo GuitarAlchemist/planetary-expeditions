@@ -1,5 +1,11 @@
 layout(set=1,binding=0) uniform sampler2DArray groundAlbedo;
 layout(set=1,binding=1) uniform sampler2DArray groundSurface;
+#ifdef SCOPE_REGOLITH
+#include "scope-regolith.glsl"
+#endif
+#ifdef DIRECTIONAL_SOIL
+#include "soil-footprint-filter.glsl"
+#endif
 
 // Look development for the ground around the landing site. Everything here is procedural and invented: it is not a
 // NASA measurement of soil, stones or colour. It is anchored in world metres and changes shading only: the HiRISE
@@ -267,6 +273,7 @@ vec4 rockLook(inout vec3 worn, vec3 n, float footprint)
     color = mix(color, vec3(dot(color, luminance)), greyness);
     float hollow = clamp(0.5 - 0.5 * coarse.x - 0.8 * middle.x - 1.0 * fine.x, 0.0, 1.0); // 1 at the bottom
     color *= mix(0.56, 1.0, tone) * (1.0 + 0.12 * patches + 0.55 * fine.x);
+    color *= pc.RockToneGain; // the scene file's gain: before the dust, which is the ground's and keeps its tone
 
     // The ground's dust: a thin film all over, more in the hollows and on what faces up.
     float dusty = 0.10 + 0.24 * coat + 0.14 * hollow + 0.26 * smoothstep(0.60, 0.95, n.y) * smoothstep(-0.20, 0.25, patches);
@@ -278,6 +285,16 @@ vec4 rockLook(inout vec3 worn, vec3 n, float footprint)
 }
 #endif
 
+#ifdef GEOLOGY_POCKET_MATERIAL
+// CPU disjoint-mesh witness reserves the world annulus for new macro-stones.
+// Preserve the caller's optical or depth fade exactly outside it.
+float geologyPocketFade(float radius, float legacyFade)
+{
+    if (radius < GEOLOGY_INNER) return legacyFade;
+    if (radius > GEOLOGY_OUTER) return legacyFade;
+    return 0.0;
+}
+#endif
 vec3 localSurface(vec3 previous, vec3 n, vec3 toSun, float visibility, float sky)
 {
     const vec2 center = vec2(1.1, 3.7);
@@ -287,9 +304,24 @@ vec3 localSurface(vec3 previous, vec3 n, vec3 toSun, float visibility, float sky
     vec2 p = vPos.xz;
     vec2 uv = p / tileMeters;
     vec2 dx = dFdx(uv), dy = dFdy(uv);
+#ifdef SCOPE_REGOLITH
+    vec2 microDx=dFdx(p), microDy=dFdy(p);
+#endif
+#ifdef SCOPE_FOOTPRINT
+    vec3 surfaceDx = dFdx(vPos), surfaceDy = dFdy(vPos);
+    float surfaceFootprint = projectedFootprint(surfaceDx, surfaceDy);
+    float footprint = projectedFootprint(vec3(surfaceDx.xz,0.0), vec3(surfaceDy.xz,0.0));
+#else
     float footprint = max(length(dFdx(p)), length(dFdy(p)));
+#endif
 #ifdef ROCK_LOOK
+#ifdef SCOPE_FOOTPRINT
+    // The rock look stretches the y coordinate; anti-alias using the same metric.
+    const vec3 stretch = vec3(1.0, 1.6, 1.0);
+    float footprint3 = projectedFootprint(surfaceDx * stretch, surfaceDy * stretch);
+#else
     float footprint3 = max(length(dFdx(vPos)), length(dFdy(vPos)));
+#endif
 #endif
 #ifdef RELIEF_PEBBLES
     // A stone's own mesh: real facets, so no painted pebbles or ground relief on top of it.
@@ -312,7 +344,22 @@ vec3 localSurface(vec3 previous, vec3 n, vec3 toSun, float visibility, float sky
         vec3 stone = vColor * (0.05 + 0.10 * sky + bounce + direct * max(dot(worn, toSun), 0.0));
 #endif
         vec3 far = GROUND_COLOR * (0.15 + direct * toSun.y);
+#ifdef SCOPE_FOOTPRINT
+        // A physically distant but optically large rock is not an unresolved speck.
+        // Preserve the existing material and its individually filtered detail bands.
+        // 4..11m at 43 degrees/720px correspond to about 4.4..12mm per pixel.
+        float unresolved = smoothstep(0.0044, 0.012, surfaceFootprint);
+#ifdef GEOLOGY_POCKET_MATERIAL
+        unresolved = geologyPocketFade(length(p), unresolved);
+#endif
+        return mix(stone * mix(vec3(1.0), grain, 0.45), far, unresolved);
+#else
+#ifdef GEOLOGY_POCKET_MATERIAL
+        return mix(stone * mix(vec3(1.0), grain, 0.45), far, geologyPocketFade(length(p), smoothstep(4.0, 11.0, 1.0 / gl_FragCoord.w)));
+#else
         return mix(stone * mix(vec3(1.0), grain, 0.45), far, smoothstep(4.0, 11.0, 1.0 / gl_FragCoord.w));
+#endif
+#endif
     }
 #endif
     float weight = (1.0 - smoothstep(fadeStart, fadeEnd, length(p - center))) * smoothstep(0.20, 0.62, n.y);
@@ -325,9 +372,16 @@ vec3 localSurface(vec3 previous, vec3 n, vec3 toSun, float visibility, float sky
     float small = turnedBand(p, vec2(0.28, 0.96), vec2(3.1, -41.7), footprint, 0.47).x;
 
     // The baked tiles add fine tone only: dividing by their own average (the last mip) removes their orange cast.
+#ifdef DIRECTIONAL_SOIL
+    SoilFilter footprintFilter = soilFilter(dx, dy, float(textureSize(groundAlbedo, 0).x));
+    vec3 dust = sampleSoil(groundAlbedo, uv, 0, dx, dy, footprintFilter).rgb / textureLod(groundAlbedo, vec3(uv, 0), 9.0).rgb;
+    vec3 rock = sampleSoil(groundAlbedo, uv, 1, dx, dy, footprintFilter).rgb / textureLod(groundAlbedo, vec3(uv, 1), 9.0).rgb;
+    float rise = sampleSoil(groundSurface, uv, 1, dx, dy, footprintFilter).r - sampleSoil(groundSurface, uv, 0, dx, dy, footprintFilter).r;
+#else
     vec3 dust = textureGrad(groundAlbedo, vec3(uv, 0), dx, dy).rgb / textureLod(groundAlbedo, vec3(uv, 0), 9.0).rgb;
     vec3 rock = textureGrad(groundAlbedo, vec3(uv, 1), dx, dy).rgb / textureLod(groundAlbedo, vec3(uv, 1), 9.0).rgb;
     float rise = textureGrad(groundSurface, vec3(uv, 1), dx, dy).r - textureGrad(groundSurface, vec3(uv, 0), dx, dy).r;
+#endif
     float gravel = smoothstep(-0.12, 0.42, 0.45 * drift + 0.70 * wide + 0.45 * middle + 0.30 * small + 0.10 * rise);
 
     float grey = dot(vColor, vec3(0.2126, 0.7152, 0.0722));
@@ -356,6 +410,12 @@ vec3 localSurface(vec3 previous, vec3 n, vec3 toSun, float visibility, float sky
     vec3 stoneColor = mix(vec3(grey), vColor, 0.35 + 0.45 * stones.tone) * (0.62 + 0.55 * stones.tone);
     material = mix(material, stoneColor, stones.cover);
     slope = mix(slope, stones.slope + 0.8 * slope, stones.cover);
+#ifdef SCOPE_REGOLITH
+    // No effect on fully covered painted pebbles or the earlier real-rock branch.
+    vec3 grainDetail=scopeRegolith(p,microDx,microDy,gravel)*(1.0-stones.cover);
+    material *= 1.0 + grainDetail.x;
+    slope += grainDetail.yz;
+#endif
     float direct = visibility * mix(stones.lit, 1.0, stones.cover);
     float open = 1.0;
 #ifdef RELIEF_PEBBLES

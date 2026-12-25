@@ -19,9 +19,13 @@
   <ItemGroup>
     <Compile Include="..\..\src\PlanetaryExpeditions\ShaderSources.cs" Link="App\ShaderSources.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/PilotShaderSources.cs" Link="App/PilotShaderSources.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Exploration/Monocycle/MonocyclePrototype.cs" Link="App/MonocyclePrototype.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Ingenuity/RotorExposure.cs" Link="App/RotorExposure.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/PebbleLayout.cs" Link="App/PebbleLayout.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/GeologyPocketMaterial.cs" Link="App/GeologyPocketMaterial.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/GravelPrototype.cs" Link="App/GravelPrototype.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/RockLook.cs" Link="App/RockLook.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Atmosphere/WeatherMotion.cs" Link="App/WeatherMotion.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Atmosphere/DaySkyGradient.cs" Link="App/DaySkyGradient.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Astronomy/SolarDisc.cs" Link="App/SolarDisc.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\StageMesh.cs" Link="App\StageMesh.cs" />
@@ -39,4 +43,8 @@
           LinkBase="shaders" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="../../src/PlanetaryExpeditions/shaders/TerrainShaderContract.targets" />
+  <ItemGroup>
+    <None Include="..\..\src\PlanetaryExpeditions\shaders\moon-ground-detail.glsl" Link="shaders/moon-ground-detail.glsl" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup><Compile Include="../../src/PlanetaryExpeditions/Exploration/FictionalRobotMaterials.cs" Link="App/FictionalRobotMaterials.cs" /><Compile Include="../../src/PlanetaryExpeditions/Exploration/FictionalRobotMaterialShaders.cs" Link="App/FictionalRobotMaterialShaders.cs" /><EmbeddedResource Include="../fictional-robots/material-palette.json" LogicalName="FictionalMaterialPalette" /></ItemGroup>
 </Project>

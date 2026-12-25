@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace PlanetaryExpeditions;
 
@@ -23,6 +24,7 @@ internal sealed class DroneVideo
     private readonly string directory;
     private readonly long maxBytes;
     private readonly List<Frame> frames = [];
+    private readonly CinematicRails? rails;
     private Vector3? chaseEye;
     private bool onboard;
     private int manualTicks, lastTick = -1;
@@ -32,17 +34,20 @@ internal sealed class DroneVideo
     /// <summary>Draws the flight as it is now. False if no frame was drawn.</summary>
     internal delegate bool Render(string path, DroneFlight.View view, bool onboard);
 
-    private DroneVideo(int fps, string directory, long maxBytes)
+    private DroneVideo(int fps, string directory, long maxBytes, CinematicRails? rails)
     {
         this.fps=fps;
+        this.rails=rails;
         ticksPerFrame=DroneRecipe.TicksPerSecond/fps;
         this.directory=directory;
         this.maxBytes=maxBytes;
     }
 
     /// <summary>Null when the variable is unset. Everything is checked before the new folder is made.</summary>
-    public static DroneVideo? Open(string? requestedFps, DroneRecipe? recipe, string? captureDirectory, long maxBytes=MaxBytes)
+    public static DroneVideo? Open(string? requestedFps, DroneRecipe? recipe, string? captureDirectory, long maxBytes=MaxBytes, string? shots=null)
     {
+        if(!string.IsNullOrEmpty(shots) && (shots!=CinematicRails.Preset || string.IsNullOrEmpty(requestedFps)))
+            throw new InvalidDataException("Film shots require a valid video FPS and orbit-v1 preset.");
         if(string.IsNullOrEmpty(requestedFps)) return null;
         var fps=requestedFps switch
         {
@@ -58,7 +63,7 @@ internal sealed class DroneVideo
         if(Path.Exists(directory)) throw new InvalidDataException($"Drone video refuses to reuse {directory}.");
         Directory.CreateDirectory(directory);
         using (File.Open(Path.Combine(directory,"capture.lock"),FileMode.CreateNew,FileAccess.Write,FileShare.None)) { }
-        var video=new DroneVideo(fps,directory,maxBytes);
+        var video=new DroneVideo(fps,directory,maxBytes,shots==CinematicRails.Preset?new CinematicRails():null);
         video.Save("NOT_MEASURED","The replay has not finished.");
         return video;
     }
@@ -92,11 +97,14 @@ internal sealed class DroneVideo
     private void Shoot(DroneFlight flight, int tick, bool held, Render render)
     {
         // Explicit cuts: takeoff and early travel from outside, the rest of the travel onboard, landing from outside.
-        var nowOnboard=flight.Mode==DroneFlight.FlightMode.Manual && manualTicks>=ChaseTravelTicks;
+        var nowOnboard=rails is null && flight.Mode==DroneFlight.FlightMode.Manual && manualTicks>=ChaseTravelTicks;
         var cut=frames.Count>0 && nowOnboard!=onboard;
         if(cut) chaseEye=null;
         onboard=nowOnboard;
-        var view=flight.Camera(ticksPerFrame/(float)DroneRecipe.TicksPerSecond,onboard,ref chaseEye);
+        var view=rails?.At(tick,flight.Position)
+            ?? flight.Camera(ticksPerFrame/(float)DroneRecipe.TicksPerSecond,onboard,ref chaseEye);
+        if(rails is not null && !CinematicRails.Clear(view,flight.Ground))
+            Fail($"Film rail has no verified ground clearance at tick {tick}.");
 
         var id=frames.Count;
         var name=$"frame-{id:D5}.png";
@@ -111,9 +119,9 @@ internal sealed class DroneVideo
         if(image.Width!=width || image.Height!=height) Fail($"Frame {id} resolution changed.");
         bytes+=image.Bytes;
         if(bytes>maxBytes) Fail($"Frames exceed {maxBytes} bytes.");
-        frames.Add(new(id,tick,name,onboard?"onboard":"chase",cut,held,flight.Mode.ToString(),
+        frames.Add(new(id,tick,name,rails is not null?CinematicRails.Preset:onboard?"onboard":"chase",cut,held,flight.Mode.ToString(),
             flight.Position.X,flight.Position.Y,flight.Position.Z,flight.Yaw,
-            new(view.Eye.X,view.Eye.Y,view.Eye.Z,view.Target.X,view.Target.Y,view.Target.Z),image.Bytes,image.Sha256));
+            new(view.Eye.X,view.Eye.Y,view.Eye.Z,view.Target.X,view.Target.Y,view.Target.Z),image.Bytes,image.Sha256,view.FieldOfViewDegrees));
     }
 
     private readonly record struct ImageReceipt(int Width,int Height,long Bytes,string Sha256);
@@ -160,7 +168,7 @@ internal sealed class DroneVideo
 
     /// <param name="Tick">Simulated tick. For a held frame, the video's own count past touchdown: nothing is simulated.</param>
     internal sealed record Frame(int FrameId,int Tick,string File,string View,bool Cut,bool Held,string Mode,
-        float X,float Y,float Z,float Yaw,DroneRecipe.CameraPose Camera,long Bytes,string Sha256);
+        float X,float Y,float Z,float Yaw,DroneRecipe.CameraPose Camera,long Bytes,string Sha256,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] float? FovDegrees=null);
     internal sealed record Manifest(string Status,string? Reason,int Fps,int TicksPerFrame,int TicksPerSecond,int LastSimulatedTick,
         int FrameCount,long Bytes,int Width,int Height,List<Frame> Frames);
 }

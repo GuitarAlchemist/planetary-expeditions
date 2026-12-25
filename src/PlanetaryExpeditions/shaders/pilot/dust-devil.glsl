@@ -137,6 +137,38 @@ float columnOpticalDepth(vec2 card, vec4 moment)
          * columnPattern(x, card.y, moment.x, moment.y, moment.zw);
 }
 
+#ifdef DUST_DEVIL_GUST
+// Low dust lifted by the passing vortex. The assumed skirt trails opposite its 190-degree motion.
+// This is a local, ephemeral ALPHA veil, not a particle simulation or independently observed dust mask.
+const float skirtHeight = 2.8;
+const float skirtOpticalDepth = 0.075;
+
+float gustOpticalDepth(vec2 card, vec4 moment)
+{
+    if(card.y <= -skirt) return 0.0;
+    if(card.y >= skirtHeight) return 0.0;
+    if(abs(card.x) >= 8.8) return 0.0;
+    // Behind the moving vortex (east, south), projected into the viewer's world-facing card.
+    float tail = dot(vec2(0.173648, -0.984808), moment.zw);
+    vec2 world = card.x * moment.zw;
+    float pulse = 0.5 + 0.5 * sin(1.7 * moment.x + 0.42 * (world.x - world.y) + moment.y);
+    float center = tail * (2.0 + 0.8 * pulse);
+    float width = 3.4 + 0.9 * pulse;
+    float x = (card.x - center) / width;
+    float againstEdge = 1.0 - smoothstep(7.0, 8.8, abs(card.x));
+    float up = smoothstep(-skirt, 0.15, card.y) * (1.0 - smoothstep(0.25, skirtHeight, card.y));
+    float variation = ringNoise(vec2((world.x + world.y) * 0.7 - 1.2 * moment.x, card.y * 1.6), 32.0, int(moment.y) + 211);
+    return skirtOpticalDepth * (0.35 + 0.65 * pulse) * up * againstEdge * columnProfile(x)
+        * (0.4 + 0.6 * variation);
+}
+
+float combinedOpticalDepth(vec2 card, vec4 moment)
+{
+    // Even where the illustrative skirt and column overlap, leave the same >= 88.7% transmission.
+    return min(thickestOpticalDepth, columnOpticalDepth(card, moment) + gustOpticalDepth(card, moment));
+}
+#endif
+
 float opacity(float opticalDepth)
 {
     return 1.0 - exp(-opticalDepth);
@@ -154,7 +186,11 @@ vec3 dustLight(vec3 toSun)
 // card.z is the presence.
 vec4 dustVeil(vec3 card, vec4 moment, vec3 toSun)
 {
+#ifdef DUST_DEVIL_GUST
+    float hidden = opacity(card.z * combinedOpticalDepth(card.xy, moment));
+#else
     float hidden = opacity(card.z * columnOpticalDepth(card.xy, moment));
+#endif
     if (hidden < leastOpacity) return vec4(0.0);
     return vec4(dustLight(toSun) * hidden, hidden);
 }

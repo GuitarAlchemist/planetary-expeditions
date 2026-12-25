@@ -8,6 +8,7 @@ namespace PlanetaryExpeditions;
 internal sealed unsafe partial class VulkanRenderer
 {
     private GpuMesh? moonMesh;
+    private DustMoonExclusion? moonDustExclusion;
     private VkPipeline moonPipeline;
 
     public void SetMoonSky(MoonSky sky)
@@ -16,6 +17,7 @@ internal sealed unsafe partial class VulkanRenderer
         var measured=shapeRoot is not null;
         var geometry=measured?MeasuredMoonShapes.Build(shapeRoot!,sky):sky.Geometry();
         if(geometry.Length==0) return;
+        moonDustExclusion=DustMoonExclusion.FromGeometry(geometry);
         moonMesh=Upload(geometry);
         var vertex=Shader(device,ShaderSources.Compile(PilotShader(measured?"moon-shape.vert":"moon.vert"),ShaderKind.VertexShader));
         try

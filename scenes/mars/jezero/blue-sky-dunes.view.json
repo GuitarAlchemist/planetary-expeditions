@@ -1,0 +1,35 @@
+{
+  "activation": "User-approved live Cast viewpoint; illustrative, not a registered NASA photograph",
+  "candidate_camera_enu_m": [
+    -129.27336,
+    20.685272,
+    6.6295214
+  ],
+  "candidate_unit_axis_enu": [
+    -0.9653390547498725,
+    0.2586552467274286,
+    -0.03489946582680001
+  ],
+  "approximate_linear_fov_deg": [
+    58.543979551022964,
+    35
+  ],
+  "pixel_dimensions": [
+    3200,
+    1800
+  ],
+  "observed_eye_xyz_m": [
+    -129.27336,
+    6.6295214,
+    -20.685272
+  ],
+  "observed_target_xyz_m": [
+    -131.20404,
+    6.5597224,
+    -21.202583
+  ],
+  "route_sha256": "4683fb754e72319ea86acf2c4b35bc9a62d8a968e74b5ca72472e7246266d8df",
+  "sun_azimuth_deg": 252,
+  "sun_elevation_deg": 7,
+  "fov_note": "The launch camera uses the original foreground-rocks 35 degree vertical field; receipt reports pose, not optical calibration"
+}

@@ -94,6 +94,7 @@
                 case "Matrix4": csType = "Matrix4x4"; glslType = "mat4"; hlslType = "row_major float4x4"; size = 64; alignment = 16; break;
                 case "Float4": csType = "Vector4"; glslType = "vec4"; hlslType = "float4"; size = 16; alignment = 16; break;
                 case "Float2": csType = "Vector2"; glslType = "vec2"; hlslType = "float2"; size = 8; alignment = 8; break;
+                case "Float": csType = "float"; glslType = "float"; hlslType = "float"; size = 4; alignment = 4; break;
                 default:
                     Log.LogError($"TerrainShaderContract.props: unsupported push field kind '{kind}' on '{name}'.");
                     return false;

@@ -6,11 +6,13 @@ namespace PlanetaryExpeditions;
 /// <summary>NASA Viking/USGS global image, decoded to linear color for display, not geo-registered.</summary>
 internal sealed class MarsGlobeTexture
 {
-    private const int Width=1024, Height=512;
+    internal const int Width=1024, Height=512;
     private const string Digest="D3656989ABDA6827D3172EF5EAF3A6594898C0C1E3F18CF7A6C04444E5B2EA29";
 
     private readonly byte[] pixels;
     private MarsGlobeTexture(byte[] source)=>pixels=source;
+
+    internal byte[] DisplayMips()=>SpaceTexture.MipRgba(pixels,Width,Height);
 
     public static MarsGlobeTexture? FromEnvironment()
     {

@@ -24,9 +24,13 @@
   <ItemGroup>
     <Compile Include="..\..\experiments\scene-reload\SceneReload.cs" Link="SceneReload\SceneReload.cs" />
     <Compile Include="..\..\experiments\scene-reload\ReloadOutcome.cs" Link="SceneReload\ReloadOutcome.cs" />
+    <Compile Include="../../experiments/neural-material/NeuralMaterialCoupon.cs" Link="Diagnostics/NeuralMaterialCoupon.cs" />
+    <Compile Include="../../experiments/temporal-contract/TemporalFrame.cs" Link="Diagnostics/TemporalFrame.cs" />
+    <Compile Include="../../experiments/temporal-contract/NearInputWitness.cs" Link="Diagnostics/NearInputWitness.cs" />
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="../../experiments/cast-window/cast-tab.html;../../experiments/cast-window/cast-tab.js" LinkBase="cast" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../experiments/demo-dsl/jezero.yaml" Link="demos/jezero.yaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="shaders\*.vert;shaders\*.frag;shaders\*.glsl;shaders\pilot\*.vert;shaders\pilot\*.frag;shaders\pilot\*.glsl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\scenes\synthetic\*.json" LinkBase="scenes" CopyToOutputDirectory="PreserveNewest" />
@@ -34,5 +38,7 @@
     <None Include="..\..\LICENSES\**\*.txt" LinkBase="LICENSES" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup><EmbeddedResource Include="../../experiments/fictional-robots/robot-parts.bin" LogicalName="FictionalRobotParts" /><EmbeddedResource Include="../../experiments/fictional-robots/german-shepherd-parts.bin" LogicalName="GermanShepherdParts" /><EmbeddedResource Include="../../experiments/fictional-robots/material-palette.json" LogicalName="FictionalMaterialPalette" /></ItemGroup>
   <Import Project="shaders/TerrainShaderContract.targets" />
+  <ItemGroup><EmbeddedResource Include="../../experiments/fictional-robots/sleek-snake-parts.bin" LogicalName="SleekSnakeParts" /></ItemGroup>
 </Project>

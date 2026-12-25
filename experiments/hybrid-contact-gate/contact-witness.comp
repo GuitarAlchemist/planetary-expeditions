@@ -1,0 +1,28 @@
+#version 460
+#extension GL_EXT_ray_query : require
+// Standalone witness: one invocation per ray, results read back by the CPU. Not loaded by the application.
+layout(local_size_x = 1) in;
+
+struct Ray { vec4 originTmin; vec4 directionTmax; float raster; uint cullMask; uint pad0; uint pad1; };
+struct Result { uint hit; float t; float visibility; uint index; };
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT caster;
+layout(std430, set = 0, binding = 1) readonly buffer Rays { Ray rays[]; };
+layout(std430, set = 0, binding = 2) writeonly buffer Results { Result results[]; };
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    Ray r = rays[i];
+    // No TerminateOnFirstHit: the closest distance is part of the evidence.
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, caster, gl_RayFlagsOpaqueEXT, r.cullMask,
+                          r.originTmin.xyz, r.originTmin.w, r.directionTmax.xyz, r.directionTmax.w);
+    while (rayQueryProceedEXT(q)) {}
+    bool hit = rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionTriangleEXT;
+    results[i].hit = hit ? 1u : 0u;
+    results[i].t = hit ? rayQueryGetIntersectionTEXT(q, true) : -1.0;
+    // A miss is only "nothing within tmax", never "the Sun is visible": the raster value stands.
+    results[i].visibility = hit ? 0.0 : r.raster;
+    results[i].index = i;
+}

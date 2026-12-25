@@ -40,6 +40,7 @@ internal sealed class PebbleLod
     private readonly int _coarseCount;
     private readonly int[] _levels;
     private readonly float[] _sizes;
+    private readonly float[] _priority;
     private readonly int[] _order;
     private readonly int[] _wanted;
     private readonly int _fixed;
@@ -49,6 +50,7 @@ internal sealed class PebbleLod
         _stones = ranges.Stones;
         _levels = new int[_stones.Length];
         _sizes = new float[_stones.Length];
+        _priority = new float[_stones.Length];
         _order = [.. Enumerable.Range(0, _stones.Length)];
         _wanted = new int[_stones.Length];
         _fixed = ranges.FixedLevel;
@@ -74,18 +76,35 @@ internal sealed class PebbleLod
         // The eye is the one point that ends up at x = y = w = 0. Distances from it do not change when the view only turns.
         var eye = Vector4.Transform(new Vector4(0, 0, 1, 0), back);
         var pixels = new Vector3(viewProjection.M12, viewProjection.M22, viewProjection.M32).Length() * pixelsHigh / 2;
-        return Update(new Vector3(eye.X, eye.Y, eye.Z) / eye.W, pixels);
+        return Update(new Vector3(eye.X, eye.Y, eye.Z) / eye.W, pixels, viewProjection);
     }
 
     /// <param name="pixels">Pixels across one metre, seen from one metre away.</param>
-    public bool Update(Vector3 eye, float pixels)
+    public bool Update(Vector3 eye, float pixels) => Update(eye,pixels,null);
+
+    private bool Update(Vector3 eye,float pixels,Matrix4x4? projection)
     {
         for (var i = 0; i < _stones.Length; i++)
         {
             var distance = Vector3.Distance(eye, _stones[i].Place);
             var size = _stones[i].Width * pixels / MathF.Max(distance, 0.1f);
             // A refined stone counts as a little larger and nearer than it is, so it does not flicker at the limit.
-            _sizes[i] = distance * (_levels[i] > 0 ? Slack : 1) <= Farthest ? size : 0;
+            _sizes[i] = _stones[i].CloseProxy ? (distance<=40f?size:0) : (distance * (_levels[i] > 0 ? Slack : 1) <= Farthest ? size : 0);
+            _priority[i]=1f;
+            if (_stones[i].CloseProxy && projection is { } vp)
+            {
+                var clip=Vector4.Transform(new Vector4(_stones[i].Place,1),vp);
+                if (!(clip.W>0) || !float.IsFinite(clip.X+clip.Y+clip.W))
+                { _sizes[i]=0;continue; }
+                var x=clip.X/clip.W;var y=clip.Y/clip.W;
+                // A conservative proxy sphere; a narrow telescope must not spend its
+                // geometry budget on large blocks behind or outside the actual view.
+                var radius=1.5f*_stones[i].Width/clip.W;
+                var rx=radius*new Vector3(vp.M11,vp.M21,vp.M31).Length();
+                var ry=radius*new Vector3(vp.M12,vp.M22,vp.M32).Length();
+                if(MathF.Abs(x)>1+rx||MathF.Abs(y)>1+ry){_sizes[i]=0;continue;}
+                _priority[i]=1f/(1+.75f*(x*x+y*y));
+            }
         }
 
         // Largest first, and a refined stone before an equal one: the budget goes where it shows.
@@ -94,7 +113,10 @@ internal sealed class PebbleLod
         foreach (var i in _order)
         {
             var level = 0;
-            while (level < Levels && _sizes[i] >= Enter[level] * (_levels[i] > level ? Slack : 1)) level++;
+            if (_stones[i].CloseProxy)
+                level = _sizes[i] >= 100f * (_levels[i] > 0 ? Slack : 1) ? 1 : 0;
+            else
+                while (level < Levels && _sizes[i] >= Enter[level] * (_levels[i] > level ? Slack : 1)) level++;
             while (level > 0 && (stones == 0 || Extra(_stones[i], level) > left)) level--;
             if (level > 0) (left, stones) = (left - Extra(_stones[i], level), stones - 1);
             _wanted[i] = level;
@@ -109,7 +131,7 @@ internal sealed class PebbleLod
         if (changed) CollectRanges();
         return changed;
 
-        float Rank(int i) => _sizes[i] / (_levels[i] > 0 ? Slack : 1);
+        float Rank(int i) => _sizes[i] * _priority[i] / (_levels[i] > 0 ? Slack : 1);
     }
 
     public static int Extra(LodStone stone, int level) => level == 0 ? 0 : (stone.Finer[level - 1].Count - stone.Coarse.Count) / 3;

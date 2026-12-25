@@ -59,11 +59,34 @@ float sunlight()
     return lit / 9.0;
 }
 
+#ifdef SCOPE_FOOTPRINT
+// Largest singular value of the world-space Jacobian (metres per pixel).
+// Unlike camera depth, it follows the true angular projection and grazing incidence.
+float projectedFootprint(vec3 dx, vec3 dy)
+{
+    float a = dot(dx, dx), b = dot(dy, dy), c = dot(dx, dy);
+    return sqrt(max(0.0, 0.5 * (a + b + sqrt(max(0.0, (a-b)*(a-b) + 4.0*c*c)))));
+}
+#endif
+
 // @SOIL_DECLARATIONS@
 // @ATMOSPHERE_DECLARATIONS@
 // Keep labels unlit; shade near terrain from the Sun, then layer the soil detail.
 void main()
 {
+#ifdef ROCK_PIECE_ID_MASK
+    // Only the diagnostic mesh supplies negative sentinels. The ID is constant across each triangle.
+    // Encode a spaced integer code in the actual sRGB framebuffer, independent of light or material.
+    float id = round(vColor.y);
+    if (vColor.x < -1.0 && vColor.z < -1.0 && id >= 1.0 && id <= 36.0)
+    {
+        float encoded = id * 6.0 / 255.0;
+        float linear = encoded <= 0.04045 ? encoded / 12.92 : pow((encoded + 0.055) / 1.055, 2.4);
+        outColor = vec4(1.0, linear, 1.0, 1.0);
+    }
+    else outColor = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+#endif
     if (isLabelVertex(vNormal))
     {
         // @ATMOSPHERE_SKY@
@@ -102,16 +125,42 @@ void main()
         vec2 worldMeters = vPos.xz;
         vec2 footprintMeters = fwidth(worldMeters);
         float depthMeters = 1.0 / gl_FragCoord.w;
+#ifdef SCOPE_FOOTPRINT
+        // 43-degree vertical FOV at 720px maps the old 24..90m fade to
+        // approximately 26..99mm/pixel, but a telescope keeps the grain resolved.
+        float grainFootprint = projectedFootprint(vec3(dFdx(worldMeters), 0.0), vec3(dFdy(worldMeters), 0.0));
+        footprintMeters = vec2(grainFootprint);
+        if (grainFootprint < 0.099 && n.y > slopeFadeStart)
+#else
         if (depthMeters < grainEndsAtMeters && n.y > slopeFadeStart)
+#endif
         {
             float grain = fineAmplitude * grainBand(worldMeters, footprintMeters, fineCellMeters)
                         + broadAmplitude * grainBand(worldMeters, footprintMeters, broadCellMeters);
+#ifdef SCOPE_FOOTPRINT
+            float visible = (1.0 - smoothstep(0.026, 0.099, grainFootprint))
+#else
             float visible = (1.0 - smoothstep(fullGrainToMeters, grainEndsAtMeters, depthMeters))
+#endif
                           * smoothstep(slopeFadeStart, slopeFadeEnd, n.y);
             litTerrain *= 1.0 + visible * grain;
         }
     }
     // @SOIL_BLEND@
+    // Regional study: world-scale patches, not measured lithology. Distinct physical scales remain
+    // visible from the aerial route after the centimetric grain has legitimately filtered out.
+#ifdef REGIONAL_LITHOLOGY
+    vec2 regionalP=vPos.xz;
+    vec2 regionalPixel=max(fwidth(regionalP),vec2(0.0001));
+    float broad=grainBand(regionalP+vec2(37.1,-19.5),regionalPixel,270.0);
+    float field=grainBand(vec2(0.8*regionalP.x+0.6*regionalP.y,-0.6*regionalP.x+0.8*regionalP.y)+vec2(19.5,73.0),regionalPixel*1.42,83.0);
+    float patchTone=grainBand(regionalP+vec2(-112.0,53.0),regionalPixel,19.0);
+    float oxide=clamp(0.5+0.70*broad+0.62*field+0.38*patchTone,0.0,1.0);
+    float coverage=smoothstep(0.32,0.67,oxide);
+    // Gray weathered facets and ocher dust, with moderate contrast; no change to height or shadow.
+    vec3 regionalTint=mix(vec3(1.13,1.02,0.90),vec3(0.78,0.84,0.87),coverage);
+    litTerrain*=regionalTint;
+#endif
     const bool dustEnabled = JEZERO_DUST;
     if (dustEnabled)
     {

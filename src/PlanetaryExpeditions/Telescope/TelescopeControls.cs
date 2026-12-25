@@ -6,6 +6,7 @@ namespace PlanetaryExpeditions;
 internal sealed class TelescopeControls
 {
     private (double X,double Y)? _from;
+    internal bool IsInteracting=>_from is not null;
     public TelescopeControls(GlfwWindow window,TelescopePilot scope)
     {
         window.OnMouseButton += (w,button,action,_) =>
@@ -20,7 +21,6 @@ internal sealed class TelescopeControls
             scope.Aim((float)(p.X-before.X),(float)(before.Y-p.Y));
             _from=(p.X,p.Y);
         };
-        window.OnScroll += (_,offset) => scope.AdjustPower((float)offset.Y);
         window.OnKey += (_,key,_,action,_) =>
         {
             if (action==GlfwKeyAction.Release || !scope.Active) return;

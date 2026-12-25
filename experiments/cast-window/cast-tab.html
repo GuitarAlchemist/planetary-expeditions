@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src 'unsafe-inline'; media-src mediastream: blob:; base-uri 'none'; form-action 'none'">
+<title>Planetary Expeditions | Local TV</title>
+<style>
+body{margin:0;background:#141717;color:#eee9e1;font:1rem system-ui,sans-serif}
+main{max-width:86rem;margin:auto;padding:1.3rem}
+h1{font-size:1.45rem;margin:0}
+p{line-height:1.45}
+button{color:inherit;background:#25302d;border:1px solid #758e82;border-radius:.4em;padding:.65em;margin:.2em .4em .2em 0;font:inherit}
+button:disabled{opacity:.55}
+video{width:100%;max-height:77vh;display:block;background:#080909;object-fit:contain}
+[hidden]{display:none}
+</style>
+<script src="cast-tab.js" defer></script>
+</head>
+<body>
+<main>
+<h1 id="title">Planetary Expeditions | Local TV</h1>
+<p id="instructions">Choose <strong>Window</strong>, then <strong>Planetary Expeditions</strong>. Verify the preview before opening Chrome's Cast menu: Sources &gt; Cast tab, then select your TV. The PC and Chromecast must be on the same local network.</p>
+<button type="button" id="choose" disabled>Choose the window</button>
+<button type="button" id="stop" disabled>Stop preview</button>
+<p id="status" role="status" aria-live="polite">Initializing local preview.</p>
+<video id="preview" muted autoplay playsinline hidden aria-label="Preview of the selected window"></video>
+</main>
+</body>
+</html>
