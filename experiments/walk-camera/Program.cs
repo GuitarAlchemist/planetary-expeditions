@@ -12,6 +12,115 @@ using System.Text.Json.Nodes;
 using System.Text.Json;
 using PlanetaryExpeditions;
 
+if(args is ["--monocycle-hill-check",_,_,_]){MonocycleHillCheck.Run(Check,args[1],args[2],args[3]);return;}
+if(args is ["--monocycle-offroad-check",_,_,_,_]){MonocycleOffroadCheck.Run(Check,args[1],args[2],args[3],args[4]);return;}
+if(args is ["--monocycle-pilot-check",_,_,_]){MonocyclePilotCheck.Run(Check,args[1],args[2],args[3]);return;}
+if(args is ["--monocycle-check",_,_,_,_]){MonocycleCheck.Run(Check,args[1],args[2],args[3],args[4]);return;}
+if(args is ["--regional-expedition-check",_]){RegionalExpeditionCheck.Run(Check,args[1]);return;}
+if(args is ["--sleek-snake",_]){SleekSnakeCheck.Run(Check,args[1]);return;}
+if(args is ["--fictional-robots",_]){FictionalRobotsCheck.Run(Check,args[1]);return;}
+if(args is ["--dust-moon-check",_,_,_]){DustDevilGroundCheck.Run(Check);DustDevilGroundCheck.RunMoonCompatibility(Check,args[1],args[2],args[3]);return;}
+if(args is ["--geology-moon-compat",_,_]){GeologyMoonCompatibilityCheck.Run(Check,args[1],args[2]);return;}
+if(args is ["--geology-integration",_] or ["--geology-integration",_,_]){GeologyIntegrationCheck.Run(Check,args[1],args.ElementAtOrDefault(2));return;}
+if(args is ["--drone-traverse-check",_,_]){DroneTraverseCheck.Run(Check,args[1],args[2]);return;}
+if(args is ["--flight-camera-ease",_,_]){FlightCameraEaseCheck.Run(Check,args[1],args[2]);return;}
+if(args is ["--cast-mission-listen",_,_,_,_]){CastMissionCheck.Listen(args[1],args[2],args[3],args[4]);return;}
+if(args is ["--moon-sky-check",_,_]){MoonSkyMissionCheck.Run(Check,args[1],args[2]);return;}
+if(args is ["--world-mailbox-check",_,_,_]){WorldMailboxCheck.Run(Check,args[1],args[2],args[3]);return;}
+if(args is ["--space-sky-check",_,_,_]){SpaceSkyCheck.Run(Check,args[1],args[2],args[3]);return;}
+if(args is ["--flight-pulse-evidence",_]){FlightPulseEvidenceCheck.Run(Check,args[1]);return;}
+if(args is ["--scope-mailbox-check",_,_,_]){ScopeMailboxCheck.Run(Check,args[1],args[2],args[3]);return;}
+if(args is ["--sol91-check",_,_,_]){Sol91Check.Run(Check,args[1],args[2],args[3]);return;}
+if(args is ["--jezero-traverse-check",_,_,_,_]){JezeroTraverseCheck.Run(Check,args[1],args[2],args[3],args[4]);return;}
+if(args is ["--robot-mailbox-listen",_,_,_]){RobotMailboxCheck.Listen(args[1],args[2],args[3]);return;}
+if(args is ["--robot-mailbox-check",_,_,_]){RobotMailboxCheck.Run(Check,args[1],args[2],args[3]);return;}
+if(args is ["--live-cinema-check",_,_,_,_]){LiveCinemaCheck.Run(Check,args[1],args[2],args[3],args[4]);return;}
+if(args is ["--mailbox-listen",_,_]){SceneMailboxCheck.Listen(args[1],args[2]);return;}
+if(args is ["--mailbox-check",_] or ["--mailbox-check",_,_])
+{
+    SceneMailboxCheck.Run(Check,args[1],args.ElementAtOrDefault(2));return;
+}
+
+if (args.Length > 0 && args[0] is "--survey" or "--survey-selftest" or "--survey-plan") { SectorSurvey.RunCli(args); return; }
+
+if (args is ["--close-rock-detail"] or ["--close-rock-detail", _])
+{
+    CloseRockDetailCheck.Run(Check, args.Length == 2 ? args[1] : null);
+    return;
+}
+if (args is ["--natural-rock-flanks"] or ["--natural-rock-flanks", _])
+{
+    NaturalRockFlankCheck.Run(Check, args.Length == 2 ? args[1] : null);
+    return;
+}
+
+if(args is ["--wheel-pbr",_,_,_])
+{
+    WheelPbrGeometryCheck.Run(args[1],args[2],args[3],Check);
+    return;
+}
+if (args is ["--flight-pbr", _, _])
+{
+    var stage = TerrainTile.Load(args[2]).GroundLevelStage();
+    var robot = new RobotPilot(args[1], stage);
+    var flat = robot.FlightLocalParts();
+    var material = robot.FlightMaterialParts(args[1]);
+    Check("3 nonempty original flight parts", flat.Length == 3 && material.Length == 3 && flat.Zip(material).All(pair=>pair.First.Length>0&&pair.First.Length==pair.Second.Length), string.Join(",",flat.Select(x=>x.Length)));
+    Check("position and normal exactly preserved in all material parts", flat.Zip(material).All(pair=>pair.First.Zip(pair.Second).All(v=>v.First.Position==v.Second.Position&&v.First.Normal==v.Second.Normal)), $"{flat.Sum(x=>x.Length)} vertices");
+    var layers = material.SelectMany(part=>part).Select(v=>(int)v.Color.Z).Distinct().Order().ToArray();
+    Check("actual source layers, no swatch", layers.SequenceEqual(Enumerable.Range(0,10)), string.Join(",",layers));
+    Check("source solar-panel, foil and rotor layers exist", layers.Contains(7)&&layers.Contains(9)&&material.Skip(1).SelectMany(part=>part).Any(v=>v.Color.Z==6), "chopper_sp, foil_silver, blades");
+    var repeat = robot.FlightMaterialParts(args[1]);
+    Check("material replay deterministic", material.Zip(repeat).All(pair=>pair.First.SequenceEqual(pair.Second)), "identical local source UVs and poses");
+    var scratch=Directory.CreateTempSubdirectory("planetary-flight-pbr-").FullName;
+    try
+    {
+        foreach(var file in Directory.GetFiles(args[1],"ingenuity-pbr-*.f32").Append(Path.Combine(args[1],"ingenuity-materials.json")))
+            File.Copy(file,Path.Combine(scratch,Path.GetFileName(file)));
+        var part=Path.Combine(scratch,"ingenuity-pbr-body.f32");
+        var bytes=File.ReadAllBytes(part);
+        void Refuse(string name)
+        {
+            var rejected=false;
+            try { _=robot.FlightMaterialParts(scratch); } catch(InvalidDataException) { rejected=true; }
+            Check(name,rejected,"source stream mutation");
+        }
+        var changed=bytes.ToArray();
+        BitConverter.GetBytes(10f).CopyTo(changed,8*sizeof(float)); // rejected diagnostic swatch
+        File.WriteAllBytes(part,changed);
+        Refuse("refuse diagnostic material layer in flight");
+        changed=bytes.ToArray();
+        BitConverter.GetBytes(BitConverter.ToSingle(bytes)+1f).CopyTo(changed,0);
+        File.WriteAllBytes(part,changed);
+        Refuse("refuse changed source geometry");
+    }
+    finally { Directory.Delete(scratch,true); } // the new scratch directory only
+    return;
+}
+if (args is ["--rover", _, _])
+{
+    RoverDriveCheck.Run(args[1], args[2], Check); // <robot assets folder> <terrain tile json>
+    return;
+}
+if(args is ["--metal-pbr",_,_,_])
+{
+    MetalPbrGeometryCheck.Run(args[1],args[2],args[3],Check);
+    return;
+}
+if (args is ["--telescope-replay"] or ["--telescope-replay", _, _])
+{
+    TelescopeReplayCheck.Run(Check, args.ElementAtOrDefault(1), args.ElementAtOrDefault(2)); // [<robot assets folder> <terrain tile json>]
+    return;
+}
+if(args is ["--body-pbr",_,_,_])
+{
+    BodyPbrGeometryCheck.Run(args[1],args[2],args[3],Check);
+    return;
+}
+
+if(args is ["--moon-surface",_]){MoonSurfaceCheck.Run(args[1],Check);return;}
+if(args is ["--moon-survey-shading",_]){MoonSurveyNormalsCheck.Run(args[1],Check);return;}
+
 // Fast CPU witness: synthetic ridge, and optionally the actual Deimos shape cache. Never opens a window.
 if (args is ["--deimos-normals"] or ["--deimos-normals", _])
 {
@@ -19,6 +128,52 @@ if (args is ["--deimos-normals"] or ["--deimos-normals", _])
     return;
 }
 
+if (args is ["--coupon"] or ["--coupon", _] or ["--coupon", _, _] or ["--coupon", _, _, _])
+{
+    // The source folder, then the folder with its stereo points, then a new folder for the mask and meshes.
+    Sol3CouponCheck.Run(Check, args.Length >= 2 ? args[1] : null, args.Length >= 3 ? args[2] : null, args.Length == 4 ? args[3] : null);
+    return;
+}
+
+if (args is ["--margin"] or ["--margin", _, _, _])
+{
+    MarginCheck.Run(Check, args.Length >= 4 ? args[1] : null, args.Length >= 4 ? args[2] : null, args.Length >= 4 ? args[3] : null);
+    return;
+}
+
+if (args is ["--beauty"] or ["--beauty", _, _, _])
+{
+    BeautyCheck.Run(Check, args.Length >= 4 ? args[1] : null, args.Length >= 4 ? args[2] : null, args.Length >= 4 ? args[3] : null);
+    return;
+}
+
+if (args is ["--sector"] or ["--sector", _, _, _] or ["--sector", _, _, _, _])
+{
+    // The Sol 3 tile folder, the folder with its stereo points, the HiRISE tile, then a file for the contact receipt.
+    SectorCheck.Run(Check, args.Length >= 4 ? args[1] : null, args.Length >= 4 ? args[2] : null, args.Length >= 4 ? args[3] : null, args.Length == 5 ? args[4] : null);
+    return;
+}
+
+if (args is ["--ridge"] or ["--ridge", _] or ["--ridge", _, _])
+{
+    RidgePatchCheck.Run(Check, args.Length >= 2 ? args[1] : null, args.Length == 3 ? args[2] : null);
+    return;
+}
+if (args is ["--weathered-sides"])
+{
+    CheckWeatheredSlabSides();
+    return;
+}
+if (args is ["--nonradial-caps"])
+{
+    CheckNonRadialCaps();
+    return;
+}
+if (args is ["--rock-faces"])
+{
+    CheckSol4FracturedFaces();
+    return;
+}
 // Export only on explicit request; ordinary CI is unchanged. A receipt is written after rock checks complete.
 string? observationPath = null;
 RockGeometryObservations? observations = null;
@@ -104,7 +259,12 @@ PebbleShapeCheck.Run(Check, observations);
 PebbleVolumeCheck.Run(Check, observations);
 if (observationPath is not null) observations!.Save(observationPath);
 PebbleLodCheck.Run(Check);
+CloseRockDetailCheck.Run(Check,null);
 CheckSol4Foreground();
+CheckSol4FracturedFaces();
+CheckNonRadialCaps();
+CheckWeatheredSlabSides();
+TelescopeReplayCheck.Run(Check);
 DustDevilGroundCheck.Run(Check);
 MoonGroundCheck.Run(Check);
 DeimosNormalsCheck.Run(Check);
@@ -129,6 +289,42 @@ static void CheckSol4Foreground()
     Check("sol4 foreground is deterministic", mesh.SequenceEqual(Build(true)), $"{mesh.Count / 3} triangles");
     Check("sol4 foreground differs from clustered", !mesh.SequenceEqual(Build(false)), "compared");
 
+    // Independently compare stable piece IDs with mesh connectivity, not colour or nearest centre.
+    // The first twelve are the two halves of six slabs; the next twenty-four are cobbles.
+    var spans = new List<ClusteredRocks.RockPieceRange>();
+    var withRanges = new List<Vertex>();
+    ClusteredRocks.AddTo(withRanges, Slope, sol4: true, pieceRanges: spans);
+    Check("sol4 identity collection changes no vertex", mesh.SequenceEqual(withRanges), $"{withRanges.Count} vertices");
+    Check("sol4 piece IDs are unique and cover fixed placements",
+        spans.Select(r => r.Id).SequenceEqual(Enumerable.Range(1,36)), $"{spans.Count} pieces");
+    Check("sol4 spans partition the large-piece prefix on triangle boundaries",
+        spans.Count == 36 && spans[0].FirstVertex == 0 &&
+        spans.All(r => r.VertexCount > 0 && r.VertexCount % 3 == 0 && r.FirstVertex % 3 == 0) &&
+        spans.Zip(spans.Skip(1)).All(p => p.First.FirstVertex + p.First.VertexCount == p.Second.FirstVertex) &&
+        spans[^1].FirstVertex + spans[^1].VertexCount < mesh.Count, "terrain and gravel not tagged");
+    var offsetMesh = new List<Vertex> { default, default, default };
+    var offsetSpans = new List<ClusteredRocks.RockPieceRange>();
+    ClusteredRocks.AddTo(offsetMesh, Slope, sol4: true, pieceRanges: offsetSpans);
+    Check("sol4 piece identity survives a different buffer offset",
+        offsetMesh.Skip(3).SequenceEqual(mesh) &&
+        offsetSpans.SequenceEqual(spans.Select(r => r with { FirstVertex = r.FirstVertex + 3 })), "same IDs, shifted ranges");
+
+    var idMesh = offsetMesh.ToList();
+    RockPieceIdMask.Apply(idMesh, offsetSpans);
+    var firstUnassigned = offsetSpans[^1].FirstVertex+offsetSpans[^1].VertexCount;
+    Check("piece ID mask changes only fixed range colours",
+        idMesh.Take(3).SequenceEqual(offsetMesh.Take(3)) &&
+        idMesh.Skip(firstUnassigned).SequenceEqual(offsetMesh.Skip(firstUnassigned)) &&
+        idMesh.Zip(offsetMesh).All(p=>p.First.Position==p.Second.Position && p.First.Normal==p.Second.Normal) &&
+        offsetSpans.All(r=>idMesh.Skip(r.FirstVertex).Take(r.VertexCount).All(v=>v.Color==new Vector3(-2,r.Id,-2))),
+        $"{offsetSpans.Count} encoded ranges");
+    var duplicate = offsetSpans.ToArray();
+    duplicate[1] = duplicate[1] with { Id=duplicate[0].Id };
+    var unchanged = offsetMesh.ToList();
+    bool refused = false;
+    try { RockPieceIdMask.Apply(unchanged,duplicate); }
+    catch(InvalidDataException) { refused=true; }
+    Check("piece ID mask rejects duplicate before writing any colour",refused && unchanged.SequenceEqual(offsetMesh),"duplicate");
     // A stone is a set of triangles that share corners. Each must reach below the ground.
     var parent = new Dictionary<Vector3, Vector3>();
     Vector3 Root(Vector3 p)
@@ -143,8 +339,212 @@ static void CheckSol4Foreground()
             parent[Root(mesh[i + j].Position)] = Root(mesh[i].Position);
 
     var stones = parent.Keys.GroupBy(Root).ToList();
+    var roots = spans.Select(r => mesh.Skip(r.FirstVertex).Take(r.VertexCount).Select(v => Root(v.Position)).Distinct().ToArray()).ToArray();
+    Check("sol4 every labelled piece matches one independent connected component",
+        roots.All(r => r.Length == 1) && roots.Select(r => r[0]).Distinct().Count() == spans.Count &&
+        spans.Zip(roots).All(p => stones.Single(s => s.Key == p.Second[0]).Count() ==
+            mesh.Skip(p.First.FirstVertex).Take(p.First.VertexCount).Select(v => v.Position).Distinct().Count()),
+        $"{roots.Length} connected components");
     var floating = stones.Count(stone => stone.All(p => p.Y >= Slope(p.X, -p.Z)!.Value));
     Check("every sol4 stone reaches into the ground", stones.Count > 30 && floating == 0, $"{stones.Count} stones, {floating} floating");
+}
+
+static void CheckSol4FracturedFaces()
+{
+    static float? Ground(float east, float north) => .05f*east-.03f*north;
+    static (List<Vertex> Mesh, List<ClusteredRocks.RockPieceRange> Pieces) Build(bool fractured)
+    {
+        var mesh = new List<Vertex>();
+        var pieces = new List<ClusteredRocks.RockPieceRange>();
+        ClusteredRocks.AddTo(mesh, Ground, sol4:true, pieceRanges:pieces, fracturedFaces:fractured);
+        return (mesh,pieces);
+    }
+    var a = Build(false);
+    var b = Build(true);
+    var repeat = Build(true);
+    Check("fractured faces repeat exactly", b.Mesh.SequenceEqual(repeat.Mesh) && b.Pieces.SequenceEqual(repeat.Pieces), $"{b.Mesh.Count/3} triangles");
+    Check("fractured faces preserve all fixed rock IDs", a.Pieces.Select(p=>p.Id).SequenceEqual(b.Pieces.Select(p=>p.Id)), $"{b.Pieces.Count} rocks");
+    Check("fractured faces preserve gravel exactly", a.Mesh.Skip(a.Pieces[^1].FirstVertex+a.Pieces[^1].VertexCount).SequenceEqual(
+        b.Mesh.Skip(b.Pieces[^1].FirstVertex+b.Pieces[^1].VertexCount)), "untouched chips");
+    var changes = 0;
+    var extra = 0;
+    foreach (var (before,after) in a.Pieces.Zip(b.Pieces))
+    {
+        var av = a.Mesh.GetRange(before.FirstVertex,before.VertexCount);
+        var bv = b.Mesh.GetRange(after.FirstVertex,after.VertexCount);
+        // The legacy cap is one triangle per 15 vertices; the four side triangles are exact.
+        var count = av.Count/15;
+        if (av.Count%15 != 0 || bv.Count != count*21) throw new Exception("Unexpected fracture topology");
+        for (var i=0;i<count;i++)
+        {
+            if (!av.Skip(i*15).Take(12).SequenceEqual(bv.Skip(i*21).Take(12)))
+                throw new Exception("Fracture changed the existing side mesh");
+            var oldNormal = av[i*15+12].Normal;
+            if (bv.Skip(i*21+12).Take(9).Any(v => Vector3.Dot(v.Normal,oldNormal)<.99f)) changes++;
+        }
+        extra += (bv.Count-av.Count)/3;
+        // The new interior vertices stay inside the original horizontal bounds and below its peak.
+        var bounds = new Vector3(av.Max(v=>v.Position.X),av.Max(v=>v.Position.Y),av.Max(v=>v.Position.Z));
+        var lower = new Vector3(av.Min(v=>v.Position.X),av.Min(v=>v.Position.Y),av.Min(v=>v.Position.Z));
+        if (bv.Any(v=> v.Position.X<lower.X-1e-5f || v.Position.X>bounds.X+1e-5f ||
+                v.Position.Z<lower.Z-1e-5f || v.Position.Z>bounds.Z+1e-5f ||
+                v.Position.Y<lower.Y-1e-5f || v.Position.Y>bounds.Y+1e-5f))
+            throw new Exception("Fracture exceeded piece bounds");
+        for(var i=0;i<bv.Count;i+=3)
+        {
+            var cross=Vector3.Cross(bv[i+1].Position-bv[i].Position,bv[i+2].Position-bv[i].Position);
+            if(!float.IsFinite(cross.LengthSquared()) || cross.LengthSquared()<=1e-14f)
+                throw new Exception("Degenerate fracture triangle");
+        }
+    }
+    Check("fractured faces preserve sides and bounds while creating new normals", changes>0 && extra>0 && extra<2000,
+        $"{changes} changed cap sectors, {extra} extra triangles");
+}
+
+static void CheckNonRadialCaps()
+{
+    static float? Ground(float east,float north) => .05f*east-.03f*north;
+    static (List<Vertex> Mesh,List<ClusteredRocks.RockPieceRange> Ranges) Build(ClusteredRocks.CapStyle style)
+    {
+        var mesh = new List<Vertex>();
+        var ranges = new List<ClusteredRocks.RockPieceRange>();
+        ClusteredRocks.AddTo(mesh,Ground,sol4:true,pieceRanges:ranges,capStyle:style);
+        return (mesh,ranges);
+    }
+    var a = Build(ClusteredRocks.CapStyle.MatchedFan);
+    var b = Build(ClusteredRocks.CapStyle.NonRadial);
+    var replay = Build(ClusteredRocks.CapStyle.NonRadial);
+    Check("nonradial caps deterministic", b.Mesh.SequenceEqual(replay.Mesh) && b.Ranges.SequenceEqual(replay.Ranges), $"{b.Mesh.Count/3} triangles");
+    Check("nonradial caps preserve IDs and gravel",
+        a.Ranges.Select(r=>r.Id).SequenceEqual(b.Ranges.Select(r=>r.Id)) &&
+        a.Mesh.Skip(a.Ranges[^1].FirstVertex+a.Ranges[^1].VertexCount).SequenceEqual(
+        b.Mesh.Skip(b.Ranges[^1].FirstVertex+b.Ranges[^1].VertexCount)), $"{b.Ranges.Count} pieces");
+    var totalExtra = 0;
+    var changed = 0;
+    foreach(var (ar,br) in a.Ranges.Zip(b.Ranges))
+    {
+        var av = a.Mesh.GetRange(ar.FirstVertex,ar.VertexCount);
+        var bv = b.Mesh.GetRange(br.FirstVertex,br.VertexCount);
+        var count = av.Count/15;
+        if(av.Count%15!=0) throw new Exception("Unexpected matched fan topology");
+        if(!av.Take(12*count).SequenceEqual(bv.Take(12*count))) throw new Exception("A side triangle changed");
+        var ac = av.Skip(12*count).ToArray();
+        var bc = bv.Skip(12*count).ToArray();
+        if(ac.Select(v=>v.Color).Distinct().Count()!=1 || bc.Any(v=>v.Color!=ac[0].Color))
+            throw new Exception("A cap colour changed");
+        if(!Boundary(ac).SetEquals(Boundary(bc))) throw new Exception("Cap boundary mismatch");
+        var oldArea = Area(ac);
+        var newArea = Area(bc);
+        if(Math.Abs(oldArea-newArea)>Math.Max(1e-8,oldArea*1e-5)) throw new Exception($"Cap area {oldArea} != {newArea}");
+        if(bc.Max(v=>v.Position.Y)>av.Max(v=>v.Position.Y)+1e-5f || bc.Min(v=>v.Position.Y)<av.Min(v=>v.Position.Y)-1e-5f)
+            throw new Exception("Cap height exceeded original bound");
+        var normals = ac.Select(v=>v.Normal).ToArray();
+        changed += bc.Chunk(3).Count(t=>normals.All(n=>Vector3.Dot(n,t[0].Normal)<.99f));
+        totalExtra += (bv.Count-av.Count)/3;
+    }
+    Check("nonradial caps preserve side, boundary, projected area and material",
+        changed>0 && totalExtra<2000, $"{changed} new-normal triangles, {totalExtra} net extra triangles");
+
+    static double Area(Vertex[] mesh)
+    {
+        double area=0;
+        foreach(var t in mesh.Chunk(3))
+        {
+            var cross=Vector3.Cross(t[1].Position-t[0].Position,t[2].Position-t[0].Position);
+            if(!float.IsFinite(cross.LengthSquared()) || MathF.Abs(cross.Y)<1e-10f)
+                throw new Exception("Degenerate cap triangle");
+            area+=Math.Abs(cross.Y)*.5;
+        }
+        return area;
+    }
+
+    static HashSet<(Vector3,Vector3)> Boundary(Vertex[] mesh)
+    {
+        var edges = new Dictionary<(Vector3,Vector3),int>();
+        foreach(var t in mesh.Chunk(3))
+            for(var i=0;i<3;i++)
+            {
+                var x=t[i].Position;
+                var y=t[(i+1)%3].Position;
+                var order=(x.X,x.Y,x.Z).CompareTo((y.X,y.Y,y.Z));
+                var key=order<0?(x,y):(y,x);
+                edges[key]=edges.GetValueOrDefault(key)+1;
+            }
+        if(edges.Values.Any(n=>n>2))throw new Exception("Nonmanifold cap");
+        return edges.Where(p=>p.Value==1).Select(p=>p.Key).ToHashSet();
+    }
+}
+
+static void CheckWeatheredSlabSides()
+{
+    static float? Ground(float e,float n)=>.05f*e-.03f*n;
+    static (List<Vertex> Mesh,List<ClusteredRocks.RockPieceRange> Ranges) Build(ClusteredRocks.CapStyle cap,bool slopes)
+    {
+        var mesh=new List<Vertex>();
+        var ids=new List<ClusteredRocks.RockPieceRange>();
+        ClusteredRocks.AddTo(mesh,Ground,sol4:true,pieceRanges:ids,capStyle:cap,weatheredSides:slopes);
+        return (mesh,ids);
+    }
+    var fan=Build(ClusteredRocks.CapStyle.MatchedFan,false);
+    var a=Build(ClusteredRocks.CapStyle.NonRadial,false);
+    var b=Build(ClusteredRocks.CapStyle.NonRadial,true);
+    var replay=Build(ClusteredRocks.CapStyle.NonRadial,true);
+    Check("weathered sides repeat exactly", b.Mesh.SequenceEqual(replay.Mesh)&&b.Ranges.SequenceEqual(replay.Ranges), $"{b.Mesh.Count/3} triangles");
+    Check("weathered sides preserve all fixed identities", a.Ranges.Select(r=>r.Id).SequenceEqual(b.Ranges.Select(r=>r.Id)), $"{b.Ranges.Count} pieces");
+    Check("weathered sides leave all cobbles and gravel byte-identical",
+        a.Mesh.Skip(a.Ranges[12].FirstVertex).SequenceEqual(b.Mesh.Skip(b.Ranges[12].FirstVertex)), "only twelve slab halves");
+    double oldSlope=0,newSlope=0,oldArea=0,newArea=0;
+    var changed=0;
+    for(var j=0;j<12;j++)
+    {
+        var ar=a.Ranges[j]; var br=b.Ranges[j];
+        var av=a.Mesh.GetRange(ar.FirstVertex,ar.VertexCount);
+        var bv=b.Mesh.GetRange(br.FirstVertex,br.VertexCount);
+        var sectors=fan.Ranges[j].VertexCount/15;
+        var sideCount=sectors*12;
+        if(!av.Take(sideCount).Select(v=>v.Color).SequenceEqual(bv.Take(sideCount).Select(v=>v.Color)) ||
+           bv.Skip(sideCount).Any(v=>v.Color!=av[sideCount].Color))
+            throw new Exception("Side or cap material changed");
+        for(var i=0;i<sectors;i++)
+        {
+            foreach(var k in new[]{0,1,3})
+                if(av[i*12+k].Position!=bv[i*12+k].Position)throw new Exception("Buried perimeter changed");
+            if(!av.Skip(i*12).Take(12).SequenceEqual(bv.Skip(i*12).Take(12)))changed++;
+        }
+        foreach(var t in av.Take(sideCount).Chunk(3)) Observe(t,ref oldSlope,ref oldArea);
+        foreach(var t in bv.Take(sideCount).Chunk(3)) Observe(t,ref newSlope,ref newArea);
+        foreach(var t in bv.Chunk(3))
+        {
+            var cross=Vector3.Cross(t[1].Position-t[0].Position,t[2].Position-t[0].Position);
+            if(!float.IsFinite(cross.LengthSquared()) || cross.LengthSquared()<=1e-14f)throw new Exception("Degenerate eroded face");
+        }
+        // An entire rock's boundary is its unclosed buried ring; no new holes or nonmanifold edges.
+        if(!Boundary(av).SetEquals(Boundary(bv)))throw new Exception("Eroded shell boundary changed");
+        if(bv.Max(v=>v.Position.X)!=av.Max(v=>v.Position.X)||bv.Min(v=>v.Position.X)!=av.Min(v=>v.Position.X)||
+           bv.Max(v=>v.Position.Z)!=av.Max(v=>v.Position.Z)||bv.Min(v=>v.Position.Z)!=av.Min(v=>v.Position.Z))
+            throw new Exception("Slab footprint bounds changed");
+    }
+    Check("weathered sides incline more without changing buried footprints or materials",
+        changed>0 && newSlope/newArea-oldSlope/oldArea>.10 && Math.Abs(b.Mesh.Count-a.Mesh.Count)/3<600,
+        $"{changed} side sectors, area-weighted abs Ny {oldSlope/oldArea:F3} -> {newSlope/newArea:F3}, triangle delta {(b.Mesh.Count-a.Mesh.Count)/3}");
+    static void Observe(Vertex[] t,ref double slope,ref double area)
+    {
+        var c=Vector3.Cross(t[1].Position-t[0].Position,t[2].Position-t[0].Position);
+        slope+=Math.Abs(c.Y); area+=c.Length();
+    }
+    static HashSet<(Vector3,Vector3)> Boundary(List<Vertex> mesh)
+    {
+        var edges=new Dictionary<(Vector3,Vector3),int>();
+        foreach(var t in mesh.Chunk(3))
+            for(var i=0;i<3;i++)
+            {
+                var x=t[i].Position; var y=t[(i+1)%3].Position;
+                var key=(x.X,x.Y,x.Z).CompareTo((y.X,y.Y,y.Z))<0?(x,y):(y,x);
+                edges[key]=edges.GetValueOrDefault(key)+1;
+            }
+        if(edges.Values.Any(n=>n>2))throw new Exception("Nonmanifold eroded shell");
+        return edges.Where(p=>p.Value==1).Select(p=>p.Key).ToHashSet();
+    }
 }
 
 static void CheckFractalSeeds()

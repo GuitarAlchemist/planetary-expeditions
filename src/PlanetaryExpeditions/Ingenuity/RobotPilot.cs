@@ -14,7 +14,16 @@ internal sealed partial class RobotPilot
     private readonly Vertex[][] rotors;
     private readonly Pose rover, parkedHeli;
     private readonly bool roverVisible, heliVisible;
+    private readonly Vector3[] wheelContacts; // in the rover's own axes
     internal Vector3? CinemaAnchor => roverVisible ? rover.Position : null;
+    internal Vector3? IngenuityAnchor => heliVisible ? parkedHeli.Position : null;
+    internal bool RoverVisible=>roverVisible;
+    internal int RoverBodyVertexCount=>roverBody.Length;
+    internal Dictionary<ExploreAction,ExploreThumbnail> ExplorePortraits() => new()
+    {
+        [ExploreAction.Rover] = ExploreThumbnail.Robot(roverBody.Concat(wheels)),
+        [ExploreAction.Drone] = ExploreThumbnail.Robot(heliBody.Concat(rotors).SelectMany(mesh=>mesh))
+    };
 
     private readonly record struct Pose(Vector3 Position, Matrix4x4 Basis)
     {
@@ -58,7 +67,7 @@ internal sealed partial class RobotPilot
         rotors = [Load("ingenuity-rotors_01"), Load("ingenuity-rotors_02")];
 
         // The six lowest tread points are clustered by side and axle.
-        var wheelContacts = (from side in new[]{-1,1}
+        wheelContacts = (from side in new[]{-1,1}
                              from axle in new[]{-1,0,1}
                              select wheels.Where(v => Math.Sign(v.Position.X) == side
                                  && (v.Position.Z < -0.55f ? -1 : v.Position.Z > 0.5f ? 1 : 0) == axle)
@@ -107,6 +116,41 @@ internal sealed partial class RobotPilot
 
     public Vertex[] RoverMesh() => roverVisible ? [..Place(roverBody,rover), ..Place(wheels,rover)] : [];
 
+    // Same parked pose and local vertices as the original wheels. The material
+    // stream differs solely in the last three vertex words (UV and flat layer).
+    public Vertex[] MaterialWheelsMesh(RoverWheelMaterials materials)
+    {
+        if(!roverVisible)return [];
+        if(materials.Geometry.Length!=wheels.Length||!materials.Geometry.Zip(wheels).All(p=>
+            p.First.Position==p.Second.Position&&p.First.Normal==p.Second.Normal))
+            throw new InvalidDataException("Material wheels disagree with the actual parked wheel mesh.");
+        return [..Place(materials.Geometry,rover)];
+    }
+
+    public Vertex[] MaterialBodyMesh(RoverBodyMaterials materials)
+    {
+        if(!roverVisible)return [];
+        if(materials.Geometry.Length!=RoverBodyMaterials.BodyVertices||
+            roverBody.Length<RoverBodyMaterials.FirstVertex+materials.Geometry.Length||
+            !materials.Geometry.Zip(roverBody.Skip(RoverBodyMaterials.FirstVertex)).All(p=>
+                p.First.Position==p.Second.Position&&p.First.Normal==p.Second.Normal))
+            throw new InvalidDataException("Material Body disagrees with the actual parked body span.");
+        return [..Place(materials.Geometry,rover)];
+    }
+
+    public Vertex[] MaterialMetalMesh(RoverMetalMaterials materials)
+    {
+        if(!roverVisible)return [];
+        if(materials.Geometry.Length!=materials.MaterialSpans.Sum(s=>s.Vertices)||roverBody.Length!=RoverMetalMaterials.LegacyVertices)
+            throw new InvalidDataException("Wrong material metal count.");
+        foreach(var span in materials.MaterialSpans)
+            for(int i=0;i<span.Vertices;i++)
+            {
+                var a=materials.Geometry[span.MaterialOffset+i];var b=roverBody[span.FirstVertex+i];
+                if(a.Position!=b.Position||a.Normal!=b.Normal)throw new InvalidDataException("Metal material geometry disagrees with parked rover.");
+            }
+        return [..Place(materials.Geometry,rover)];
+    }
     public Vertex[] HelicopterMesh(float seconds = 0, bool flight = false)
     {
         if (!heliVisible) return [];
@@ -142,6 +186,44 @@ internal sealed partial class RobotPilot
         return [..mesh];
     }
 
+    /// <summary>Use the existing NASA UV/layer streams with exactly the ordinary local flight vertices and normals.</summary>
+    public Vertex[][] FlightMaterialParts(string assets)
+    {
+        if (!heliVisible) return [];
+        var source = new[] { "body", "leg_01", "leg_02", "leg_03", "leg_04", "rotors_01", "rotors_02" };
+        var raw = heliBody.Concat(rotors).ToArray();
+        using var manifest = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(assets, "ingenuity-materials.json")));
+        var layers = manifest.RootElement.GetProperty("layers"u8).GetInt32() - 1; // exclude the diagnostic swatch
+        string[] sourceLayers = ["carbon fiber", "binoculars", "gunmetal", "gunmetal_dark", "aluminum",
+            "grey_brushed", "blades", "chopper_sp", "gold", "foil_silver", "test swatch"];
+        if (layers != 10 || !manifest.RootElement.GetProperty("names"u8).EnumerateArray().Select(e=>e.GetString()).SequenceEqual(sourceLayers))
+            throw new InvalidDataException("Unexpected Ingenuity source material layers.");
+        var output = new Vertex[source.Length][];
+        for (int i = 0; i < source.Length; i++)
+        {
+            using var reader = new BinaryReader(File.OpenRead(Path.Combine(assets, $"ingenuity-pbr-{source[i]}.f32")));
+            if (reader.BaseStream.Length != raw[i].Length * 9L * sizeof(float))
+                throw new InvalidDataException("Source flight material stream has different geometry length.");
+            Vector3 Read() => new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+            output[i] = new Vertex[raw[i].Length];
+            for (int j = 0; j < raw[i].Length; j++)
+            {
+                var position = Read();
+                var normal = Read();
+                var uvLayer = Read();
+                if (position != raw[i][j].Position || normal != raw[i][j].Normal ||
+                    !float.IsFinite(uvLayer.X) || !float.IsFinite(uvLayer.Y) || !float.IsFinite(uvLayer.Z) ||
+                    uvLayer.Z < 0 || uvLayer.Z >= layers || uvLayer.Z != MathF.Truncate(uvLayer.Z) ||
+                    j % 3 != 0 && uvLayer.Z != output[i][j - 1].Color.Z)
+                    throw new InvalidDataException("Source flight material stream differs in geometry or layer.");
+                output[i][j] = raw[i][j] with { Color = uvLayer };
+            }
+        }
+        // The original local scale, normal transform and ordering are used by both passes.
+        var pose = new Pose(Vector3.Zero, Matrix4x4.Identity);
+        return [[..output.Take(5).SelectMany(part => Place(part, pose, HelicopterScale))],
+            [..Place(output[5], pose, HelicopterScale)], [..Place(output[6], pose, HelicopterScale)]];
+    }
     private Pose FlightPose(float t) => new(parkedHeli.Position+new Vector3(-0.65f*t,1.2f+0.5f*t,0.9f*t),Matrix4x4.Identity);
 
     public Stage View(Stage stage, string name, float t = 0)

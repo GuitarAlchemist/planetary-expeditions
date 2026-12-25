@@ -43,6 +43,9 @@ var result=DroneRecipe.Parse(recipe).Replay(new DroneFlight(new Vector3(100,-200
 if(callbacks!=1 || result[^1].Mode!="Parked") throw new InvalidOperationException("Callback or relative terrain");
 Console.WriteLine("PASS default off, 5 context refusals, exact one capture callback and nonzero terrain origin");
 VideoCheck.Run();
+DroneLookCheck.Run();
+RoverLaunchCheck.Run();
+FlightPresentationCheck.Run();
 
 static void Reject(string yaml)
 {

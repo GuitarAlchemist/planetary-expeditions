@@ -23,6 +23,7 @@ internal static class RockLook
     {
         "1" => $"#define ROCK_LOOK\n{Constant("ROCK_GREY", Grey)}{Constant("ROCK_BEIGE", Beige)}{Constant("ROCK_BROWN", Brown)}",
         "mask" => "#define ROCK_MASK\n",
+        "ids" => "#define ROCK_PIECE_ID_MASK\n",
         _ => "",
     };
 

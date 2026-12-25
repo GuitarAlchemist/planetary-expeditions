@@ -46,3 +46,97 @@ For a separate, stationary GPU measurement, set `PLANETARY_MOON_BENCH=1` and
 frames after its initial mesh load. The log identifies the 180 post-warmup frame IDs (`frame_begin`,
 `frame_end_exclusive`) and the initial creation/upload elapsed time. Join the GPU CSV by frame ID, not line
 position. This measures GPU work, not interactive FPS or movement stability; blocks remain cosmetic.
+
+## Native panorama shading, two moons (CPU validated / GPU HOLD)
+
+The local destination geometry comes from the cached measured NAIF meshes:
+Phobos DLR/HRSC (137,439 vertices, 274,874 triangles) and Deimos
+Thomas/Viking (2,522 vertices, 5,040 triangles). They preserve their irregular
+bodies and the difference in measured survey resolution. Coarse planar facets
+remain the true native support; there is no higher-resolution Deimos survey
+in this cache. Increasing arbitrary triangle subdivision within a plane cannot
+round a silhouette; changing it would invent measurements.
+
+`PLANETARY_MOON_SURVEY_SHADING=1` reconstructs only the lighting normal field
+from area-weighted original indexed vertices at the **whole native horizon**
+and at the existing local grid. It works on both Phobos and Deimos, including
+near-vertical native facets via 3D barycentric interpolation. At the grid,
+only the underlying measured slope is replaced: the existing synthetic
+crater, grain and bump gradients still contribute. Sharp slope breaks are
+protected by a conservative crease blend, tighter for Phobos (full blend to
+15 degrees, no blend at 45 or more) than Deimos (35 and 75 degrees). This
+is a plausible shading interpretation, not a higher-resolution shape or a
+registered map. Source positions, triangle order, original colours, landing
+camera, silhouette, collision, and height data are unchanged. No shader/ABI
+change; the existing geometry normal input is used. Without the new flag,
+the legacy behavior including `PLANETARY_DEIMOS_SMOOTH_NORMALS` remains.
+
+Independently, `PLANETARY_MOON_REGOLITH=1` enables the existing procedural
+near-ground geometry: quarter-metre fine grid, synthetic crater bowls, grain
+and buried blocks. That adds visible local surface character; do not confuse
+it with measured relief. The Phobos style remains rougher/blockier, the
+Deimos style smoother with fewer and more buried blocks. In both A/B captures
+keep this option fixed; it is not enabled by the shading flag automatically.
+
+CPU witness with the actual measured shape cache (no window):
+
+```powershell
+dotnet run --project experiments/walk-camera -c Release -- --moon-survey-shading $moonShapes
+```
+
+It compares real scene entry cameras, complete triangles and materials,
+collision at 4,096 sub-cell locations per moon, the original bare-ground hash,
+deterministic rerun, and normal-angle gaps at shared native corners beyond
+the local grid. The frustum measure uses the actual arrival camera at 16:9;
+the full exported panorama measure includes surfaces admitted to the mesh,
+not an independently measured visible-pixel mask. For the next root-owned
+Vulkan A/B, keep the existing cast/scene closed or release GPU ownership
+first. Use identical arrival camera, body, shape data, lighting and regolith
+settings, with only `PLANETARY_MOON_SURVEY_SHADING=0/1` changed. Test Phobos
+and Deimos at the initial view and after panorama turns. Do not claim
+photorealism, a smoothed physical silhouette or visual performance before
+the real GPU comparison.
+Observed real-shape CPU seam metric, RMS angular gap at identical native corners:
+- Phobos arrival: 571 corners, 3.976 -> 0.000 degrees; full panorama: 4,731, 6.436 -> 1.674 degrees.
+- Deimos arrival: only 6 corners, 8.771 -> 0.000 degrees; full panorama: 24, 7.883 -> 0.000 degrees.
+These are normal-angle, not pixel or shape metrics. The low-resolution Deimos support is explicitly small.
+
+## Surface material and gravel study (opt-in)
+
+Enable PLANETARY_MOON_SURFACE_STYLE=1 together with the independent
+PLANETARY_MOON_SURVEY_SHADING=1 and PLANETARY_MOON_REGOLITH=1. The shader
+variant operates only on the ground near the illustrative arrival (weight
+zero by 128 m horizontally). It uses 35, 8 and 1.8 cm noise scales with
+screen footprint attenuation; no texture files, atmospheric or wind effects
+are introduced. A slope-controlled material mix models fines versus
+fragments; the RGB and perturbation coefficients are illustrative, not a
+calibrated BRDF or measured mineral map. The old airless shader remains
+byte-identical. The distant globe remains outside the microdetail domain.
+
+The original native-shape positions, normals, walk collision, craters and
+silhouettes are retained exactly; only ground color and separately drawn
+cosmetic block geometry change. New small nearby 4.5-14 cm gravel is
+deliberately finer and denser on Phobos. The block base uses stronger,
+irregular cuts so it is no longer presented primarily as six flat walls.
+No block is an observation at this fictitious landing site.
+
+Primary scientific references:
+- NASA/JPL CRISM, [CRISM Views Phobos and Deimos](https://science.nasa.gov/photojournal/crism-views-phobos-and-deimos/): low reflectance (5-7% of incident sunlight), gray/red variation; this constrains dark palette intent only, not exact displayed RGB.
+- NASA HiRISE [Deimos in High Resolution](https://science.nasa.gov/photojournal/martian-moon-deimos-in-high-resolution/): dark reddish appearance, regolith smooths old craters; 20 m/pixel, not centimetre evidence.
+- NASA [Phobos](https://science.nasa.gov/mars/moons/phobos/): battered, fine debris and boulders associated with slopes.
+No image redistribution or new downloads; these are links to the source pages,
+not texture inputs. Near-surface details remain speculative until observations.
+
+Tests on actual DLR/Thomas shapes with same arrival camera, seed and
+geometry: dotnet run --project experiments/walk-camera -c Release -- --moon-surface <shapes>.
+Phobos: 265176 ground triangles exact positions/normals; 910 blocks
+(including 450 small), 41208 cosmetic triangles, 32 small block centers
+inside the 720p arrival frustum with nominal diameter >=2 pixels.
+Deimos: 256843 ground triangles exact positions/normals; 250 blocks
+(including 160 small), 15140 cosmetic triangles, 19 nominally >=2 pixels.
+No projected-occlusion claim. 18 CPU PASS, including exact 4096 terrain
+contacts each, deterministic replay, closed outward-wound and buried
+rocks. The previous no-regolith baseline hashes and survey shading checks
+also pass. GPU captures, shadow quality, actual band temporal stability
+and color taste remain HOLD.
+Shader suite: 211 PASS; new shader compiles to 10764-byte SPIR-V. Existing off-path survey suite: 16 PASS, both pinned bare-ground hashes retained.

@@ -10,8 +10,17 @@ layout(location = 1) flat out vec4 outMoment;    // second, seed, card's directi
 void main()
 {
     mat4 rows = transpose(pc.ViewProjection);
+#ifdef WEATHER_MOVING_DUST
+    // Only this veil draw uses these translation/viewport scalars; the normal sun/draw constants are restored after it.
+    vec3 foot = vec3(pc.LightX.w, pc.LightY.w, pc.LightDepth.w);
+    vec2 level = fromEye(rows[0], rows[1], rows[3], foot).xz;
+#else
     vec2 level = fromEye(rows[0], rows[1], rows[3], inFoot).xz;
+#endif
     float shown = presence(level);
+#ifdef WEATHER_MOVING_DUST
+    shown *= pc.Viewport.y; // continuous fade before/after the passing column
+#endif
     if (shown <= 0.0)
     {
         // Too close: every corner outside the view, so nothing is drawn and no direction is needed.
@@ -24,6 +33,11 @@ void main()
     vec2 across = cardAcross(level);
     vec2 meters = cardMeters(inCorner.xy);
     outCard = vec3(meters, shown);
+#ifdef WEATHER_MOVING_DUST
+    outMoment = vec4(pc.Viewport.x, inWhen.y, across);
+    gl_Position = pc.ViewProjection * vec4(cardPlace(foot, across, meters), 1.0);
+#else
     outMoment = vec4(inWhen.xy, across);
     gl_Position = pc.ViewProjection * vec4(cardPlace(inFoot, across, meters), 1.0);
+#endif
 }

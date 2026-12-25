@@ -14,5 +14,5 @@ internal sealed unsafe partial class VulkanRenderer
 
     internal static byte[] CompilePilotLook(bool localSoil=false,bool atmosphere=false,string? cloudSky=null) =>
         PilotShaderSources.Terrain(ShaderSources.Folder,DustEnabledGlsl=="true" && !atmosphere,GroundGrainEnabledGlsl=="true",
-            CenterShadowTapGlsl=="true",ShadowWalkProbeGlsl=="true",ShadowWalkShiftGlsl!="0.0",localSoil,relief: localSoil && PebbleLayout.Enabled,atmosphere:atmosphere,cloudSky:cloudSky);
+            CenterShadowTapGlsl=="true",ShadowWalkProbeGlsl=="true",ShadowWalkShiftGlsl!="0.0",localSoil,relief: localSoil && PebbleLayout.Enabled,atmosphere:atmosphere,cloudSky:cloudSky,geologyPocketMaterial:GeologyPocketMaterial.Enabled);
 }

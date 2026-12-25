@@ -47,6 +47,8 @@ internal static class Program
         {
             File.Delete(configPath);
         }
+
+        await RockToneCheck.RunAsync();
     }
 
     /// <summary>Builds a test scene in the same format the reloader reads.</summary>

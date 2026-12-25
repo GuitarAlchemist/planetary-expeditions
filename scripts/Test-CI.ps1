@@ -33,13 +33,27 @@ try {
     Invoke-DotNet run --project experiments/scene-reload --no-build -c $Configuration
     Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration
     Invoke-DotNet run --project $appProject --no-build -c $Configuration -- --observed-zone-selftest
+    # Independent native-patch saddle, NoData and context guards; real CTX fixture is local-only.
+    Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration -- --ridge
+    # Synthetic coupon: holes, provenance, levels and refusals; the real Sol 3 tile is local-only.
+    Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration -- --coupon
+    # Synthetic measured sector in ordinary terrain: drawn-triangle contact, whole-step tests and a walk; real data is local-only.
+    Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration -- --sector
+    Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration -- --beauty
+    Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration -- --margin
     Invoke-DotNet run --project experiments/explore-check --no-build -c $Configuration
     Invoke-DotNet run --project experiments/demo-dsl --no-build -c $Configuration
     Invoke-DotNet run --project experiments/msaa-check --no-build -c $Configuration
+    Invoke-DotNet run --project experiments/temporal-contract --no-build -c $Configuration
+    # Synthetic learned material: CPU validation and SPIR-V compilation only.
+    Invoke-DotNet run --project experiments/temporal-contract --no-build -c $Configuration -- --neural-coupon
+    # CPU and shader compilation only; --gpu remains an explicit local witness.
+    Invoke-DotNet run --project experiments/hybrid-contact-gate --no-build -c $Configuration
     dotnet run --project experiments/real-text-check --no-build -c $Configuration
     if ($LASTEXITCODE -eq 3) { Write-Warning "NOT_MEASURED: installed font unavailable." }
     elseif ($LASTEXITCODE -ne 0) { throw "Real text CPU checks failed." }
     & ./experiments/mars-atmosphere/Test-GpuTimeReceipt.ps1
+    & ./experiments/jezero-pilot/Test-VisualTimingReceipt.ps1 -OutDir (Join-Path ([IO.Path]::GetTempPath()) ("planetary-visual-timing-" + [guid]::NewGuid().ToString("N")))
     if (Get-Command go -ErrorAction SilentlyContinue) {
         Push-Location ./experiments/render-scope
         $previousToolchain = $env:GOTOOLCHAIN
@@ -55,13 +69,55 @@ try {
             if ($LASTEXITCODE -ne 0) { throw 'Render QA routing tests failed.' }
             go -C ../ray-oracle test -count=1 -v ./...
             if ($LASTEXITCODE -ne 0) { throw 'CPU ray oracle tests failed.' }
+            go -C ../terrain-zones test -count=1 -v ./...
+            if ($LASTEXITCODE -ne 0) { throw 'Terrain zoning contract tests failed.' }
+            go -C ../lean-contact-contract test -count=1 -v ./...
+            if ($LASTEXITCODE -ne 0) { throw 'Exact contact specification tests failed.' }
+            go -C ../photo-decomposition test -count=1 -v ./...
+            if ($LASTEXITCODE -ne 0) { throw 'Reversible scale decomposition tests failed.' }
+            go -C ../stereo-depth-witness test -count=1 -v ./...
+            if ($LASTEXITCODE -ne 0) { throw 'Synthetic stereo contract tests failed.' }
+            # Offline by default: the two tests that need the NASA pictures skip unless SUPERCAM_DIR is set.
+            go -C ../supercam-lego test -count=1 -v ./...
+            if ($LASTEXITCODE -ne 0) { throw 'SuperCam brick tests failed.' }
+            go -C ../sol3-coupon vet ./...
+            if ($LASTEXITCODE -ne 0) { throw 'Sol 3 coupon receipt tool does not build.' }
         } finally {
             $env:GOTOOLCHAIN = $previousToolchain
             $env:GOPROXY = $previousProxy
             Pop-Location
         }
     } else {
-        Write-Warning 'NOT_MEASURED: render-scope, solar-disc, render-qa and ray-oracle CPU tests require locally installed Go 1.22+.'
+        Write-Warning 'NOT_MEASURED: render-scope, solar-disc, render-qa, ray-oracle, terrain-zones, exact contact, photo-decomposition and stereo CPU tests require locally installed Go 1.22+.'
+    }
+    # The Lego reconstruction graph is a deterministic CPU-only F# recipe gate.
+    Invoke-DotNet fsi experiments/photo-decomposition/lego-reconstruction.fsx
+    # Optional local CAHVOR math witness: never downloads data or dependencies.
+    # Actual NASA browse rectification requires versioned local input images.
+    if (Get-Command python -ErrorAction SilentlyContinue) {
+        python -c "import numpy; from PIL import Image" 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            python experiments/stereo-depth-witness/test-actual-cahvor-witness.py
+            if ($LASTEXITCODE -ne 0) { throw 'CAHVOR synthetic camera tests failed.' }
+            python experiments/stereo-depth-witness/test-matcher-science.py
+            if ($LASTEXITCODE -ne 0) { throw 'Stereo matcher/science synthetic controls failed.' }
+            python experiments/stereo-depth-witness/compare-jpl-xyr.py --self-test
+            if ($LASTEXITCODE -ne 0) { throw 'JPL XYR parser/geometry synthetic controls failed.' }
+            python experiments/stereo-depth-witness/compare-jpl-uvw.py --self-test
+            if ($LASTEXITCODE -ne 0) { throw 'JPL UVW synthetic controls failed.' }
+            python experiments/stereo-depth-witness/solar-material-proxy.py --self-test
+            if ($LASTEXITCODE -ne 0) { throw 'SITE solar/incidence synthetic controls failed.' }
+            python experiments/stereo-depth-witness/sol3-scale-recipe.py --self-test
+            if ($LASTEXITCODE -ne 0) { throw 'Local plane-scale synthetic controls failed.' }
+            python experiments/photo-decomposition/world-portability.py --self-test
+            if ($LASTEXITCODE -ne 0) { throw 'Native geometry portability synthetic controls failed.' }
+            python experiments/photo-decomposition/test-spectrum-tile.py
+            if ($LASTEXITCODE -ne 0) { throw 'Spectral tile synthetic controls failed.' }
+        } else {
+            Write-Warning 'NOT_MEASURED: CAHVOR Python camera tests require installed NumPy and Pillow.'
+        }
+    } else {
+        Write-Warning 'NOT_MEASURED: CAHVOR Python camera tests require Python, NumPy and Pillow.'
     }
     if (Get-Command duckdb -ErrorAction SilentlyContinue) {
         & ./experiments/render-evidence/Test-RenderEvidence.ps1

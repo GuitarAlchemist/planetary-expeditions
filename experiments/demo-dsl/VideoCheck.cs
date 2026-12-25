@@ -17,6 +17,7 @@ internal static class VideoCheck
             CheckOff(recipe,root);
             foreach(var fps in new[]{15,30}) CheckSequence(recipe,fps,Path.Combine(root,$"fps{fps}"));
             CheckRefusals(recipe,root);
+            RailChecks(recipe,root);
         }
         finally { if(Directory.Exists(root)) Directory.Delete(root,recursive:true); }
     }
@@ -65,6 +66,7 @@ internal static class VideoCheck
         for(var i=0;i<frames.Count;i++)
             Require(frames[i].FrameId==i && frames[i].Tick==i*every && frames[i].File==$"frame-{i:D5}.png"
                 && File.Exists(Path.Combine(directory,DroneVideo.FolderName,frames[i].File)) && frames[i].Held==(frames[i].Tick>last),$"frame {i}");
+        Require(frames.All(f=>f.FovDegrees is null) && !File.ReadAllText(Path.Combine(directory,DroneVideo.FolderName,"manifest.json")).Contains("FovDegrees"),"stock manifest changed");
         var cuts=frames.Where(f=>f.Cut).ToArray();
         Require(frames[0].View=="chase" && cuts.Length==2 && cuts[0] is { View: "onboard", Mode: "Manual", Tick: 600 }
             && cuts[1] is { View: "chase", Mode: "Landing" } && frames[^1] is { View: "chase", Mode: "Parked" },"cuts");
@@ -123,6 +125,66 @@ internal static class VideoCheck
             Refuse(()=>recipe.Replay(flight,null,tick=>video.OnTick(flight,tick,render)),name);
             var manifest=Manifest(directory);
             Require(manifest is { Status: "NOT_MEASURED", Reason: not null } && manifest.Frames.Count==framesKept,$"{name} manifest");
+        }
+    }
+
+    private static void RailChecks(DroneRecipe recipe,string root)
+    {
+        var rails=new CinematicRails();
+        var anchor=new Vector3(100,50,-30);
+        var first=rails.Shots[0];var second=rails.Shots[1];
+        Require(first.At(first.Ticks,anchor)==second.At(0,anchor),"rail join pose and FOV discontinuity");
+        Require(rails.At(0,anchor).Eye==anchor+new Vector3(-4,2,2),"first rail endpoint");
+        Require(rails.At(1200,anchor).Eye==anchor+new Vector3(4,2.5f,-2),"last rail endpoint");
+        Require(rails.At(1200,anchor)==rails.At(4000,anchor),"rail endpoint hold");
+        Require(rails.At(300,anchor).FieldOfViewDegrees==46f,"animated FOV");
+        foreach(var shot in rails.Shots)
+        {
+            var previous=shot.At(0,anchor);
+            var maxStep=shot.Eye.Length*1.5f/shot.Ticks+.0001f;
+            for(var i=1;i<=shot.Ticks;i++)
+            {
+                var current=shot.At(i,anchor);
+                Require(Vector3.Distance(previous.Eye,current.Eye)<=maxStep,$"rail speed bound {i}");
+                Require(Vector3.Distance(previous.Eye,current.Eye)<.1f,$"rail continuity {i}");
+                Require(CinematicRails.Clear(current,static(_,_)=>50f),$"flat ground clearance {i}");
+                previous=current;
+            }
+        }
+        Require(!CinematicRails.Clear(rails.At(0,anchor),static(_,_)=>null),"unknown terrain accepted");
+        Require(!CinematicRails.Clear(rails.At(0,anchor),static(_,_)=>55),"blocked terrain accepted");
+        var a=Run(15,"rail-a");var b=Run(15,"rail-b");var c=Run(30,"rail-c");
+        Require(a.SequenceEqual(b),"rail replay differs");
+        Require(a.SequenceEqual(c.Where(f=>f.Tick%8==0)),"rail pose depends on capture frame rate");
+        Refuse(()=>DroneVideo.Open("15",recipe,Path.Combine(root,"invalid-shots"),shots:"unrecognized"),"unknown shots");
+        Refuse(()=>DroneVideo.Open(null,recipe,Path.Combine(root,"shots-without-video"),shots:CinematicRails.Preset),"rail without video");
+        var blocked=DroneVideo.Open("15",recipe,Path.Combine(root,"rail-blocked"),shots:CinematicRails.Preset)!;
+        var unknown=new DroneFlight(Vector3.Zero,new Vector3(25,0,0),(x,z)=>Math.Abs(x)<.01f&&Math.Abs(z)<.01f?0f:null);
+        Refuse(()=>recipe.Replay(unknown,null,tick=>blocked.OnTick(unknown,tick,(_,_,_)=>throw new InvalidOperationException("blocked rail reached renderer"))),"blocked rail");
+        Require(Manifest(Path.Combine(root,"rail-blocked")).Status=="NOT_MEASURED","blocked rail receipt");
+        Console.WriteLine("PASS cinematic rails: 1200 bounded-speed tick steps, joined endpoints/FOV, deterministic 15/30fps poses, untouched flight, unknown terrain refusal");
+
+        List<(int Tick,DroneFlight.View View)> Run(int fps,string name)
+        {
+            var directory=Path.Combine(root,name);
+            var video=DroneVideo.Open(fps.ToString(),recipe,directory,shots:CinematicRails.Preset)!;
+            var flight=Flight();var expected=Flight();
+            var expectedStates=new List<string>();
+            var expectedSamples=JsonSerializer.Serialize(recipe.Replay(expected,null,_=>expectedStates.Add(State(expected))));
+            var actualStates=new List<string>();
+            var poses=new List<(int Tick,DroneFlight.View View)>();
+            bool Draw(string path,DroneFlight.View view,bool onboard)
+            {
+                Require(!onboard && view.FieldOfViewDegrees is >=43 and <=49,"unexpected rail view");
+                poses.Add((poses.Count*(120/fps),view));
+                Png.Save(path,new byte[4*2*4],4,2);return true;
+            }
+            var samples=JsonSerializer.Serialize(recipe.Replay(flight,null,tick=>{video.OnTick(flight,tick,Draw);actualStates.Add(State(flight));}));
+            video.Finish(flight,Draw);
+            Require(expectedSamples==samples && State(expected)==State(flight) && expectedStates.SequenceEqual(actualStates),"rail camera mutated simulation");
+            var manifest=Manifest(directory);
+            Require(manifest.Frames.All(f=>f.View==CinematicRails.Preset && f.FovDegrees is >=43 and <=49 && !f.Cut),"rail receipt absent");
+            return poses;
         }
     }
 

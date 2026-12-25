@@ -67,3 +67,87 @@ The downloader verifies both SHA-256 values before promoting files into the cach
 **Deimos ground shading experiment:** set `PLANETARY_DEIMOS_SMOOTH_NORMALS=1` to replace the coarse survey facet's lighting slope with a field interpolated from its measured vertices near the starting site. The crater/soil gradient stays; no positions, collision heights, triangle order or material colours change. This does not round the real mesh horizon or change Phobos. Off by default. CPU witnesses: `dotnet run --project experiments/walk-camera -c Release -- --deimos-normals` (synthetic); append the measured moon shapes cache directory for Thomas/Viking.
 
 Actual RTX 5080 low-Sun (`12°`, azimuth `100°`) A/B on one identical DLL SHA-256 `AFB0ABEEFEB6000EAB4F4C6EF280C87BD7C6095E0364F0DA9988AB8C7CDF6C5B`. Two independent fixed 10×10 pixel patches on either side of the source facet seam (x600/680, y430) have RGB mean-distance 27.14 → 0.92 levels, about 96.6% lower. All 10 Phobos/Jezero views byte-identical. Terrain shape and collision are not changed; the visible slope and some shading detail remain, and this is not a NASA-calibrated ground realism score. The 14 CPU controls include actual Thomas/Viking geometry with two seeds. GPU timing not measured for this prototype yet.
+
+
+### Experimental instanced visual flight (OFF by default)
+
+Set `$env:PLANETARY_FLIGHT_INSTANCED='1'` before launching `-Mode Drone` or `-Mode Destinations` with the normal robot assets. Do not enable this option for production until a controlled Vulkan A/B has passed. The CPU flight controller, input/physics, camera and parked PBR exhibit are unchanged. The diagnostic fixed-fictional `HelicopterMesh` capture path and OFF path remain unchanged.
+
+Three local mesh streams (body/legs, top and bottom rotor) are uploaded once. At each rendered frame the CPU samples one virtual flight state. After the renderer waits for that frame slot's own fence, it writes just three 16-byte position/angle records to coherent, persistent buffers; subsequent color and shadow draws use the same records and GLSL placement function. Static helicopter drawing is suppressed once a flight pose exists, including after landing. No device-wide wait, buffer recreation, or transformed vertex uploads are used by the instanced flight pose path. Other features/captures may still synchronize the device.
+
+The new renderer samples the two opposing visual rotor angles at a nominal 2537 rpm (NASA early-flight setpoint, [NASA Ingenuity analysis](https://science.nasa.gov/blog/what-were-learning-about-ingenuitys-flight-control-and-aerodynamic-performance/)). This is an illustrative animation rate, not a physical flight model. With two blades, the visual pattern repeats at 84.57 Hz; even a correct angular rate can look reversed, slow, or stationary at ordinary frame rates. The local rotor motion-blur/coverage approximation needs a separate measured visual experiment. No global camera blur has been added.
+
+CPU gates: `dotnet run --project experiments/demo-dsl -c Release` (3,000 transform witnesses and 600 per-frame state samples; actual CPU flight path), `dotnet run --project experiments/shader-check -c Release` (both flight vertex interfaces and pose-location mutation checked). Next GPU gate: identical initial parked frame OFF/ON, low and high sun, same fixed flight recipe and non-rotor mesh mask; test shadow/body alignment, landing, wireframe and re-entry to both moons. Hold rotor blur for a separate comparison. Measure full interactive frame p95/p99 and GPU pass timings with no captures or competing workloads; no performance result follows merely from the smaller updates.
+
+### Optional deterministic weather motion (prototype)
+
+Add `-WeatherMotion -Atmosphere -Clouds -DustDevil` to an existing visible Jezero launcher invocation.
+High-altitude clouds slowly advect at an assumed ~15 m/s. The existing blue haze and shell sunlight geometry do not move with the pattern.
+The small dust column passes on the existing illustrative, terrain-validated path at 5.3 m/s, from scene second 8 to 29,
+then repeats every 150 s with a two-second smooth fade in and out. No particle emitter, no moving rocks, no weather on the moons.
+The timing, dimensions and wind are illustrative, not a live or historical meteorological record. NASA references for qualitative
+appearance: [Curiosity Views Twilight Clouds](https://science.nasa.gov/photojournal/curiosity-views-twilight-clouds/) and
+[Dusty Differences Between Mars and Earth](https://science.nasa.gov/earth/earth-observatory/dusty-differences-between-mars-and-earth-149926/).
+
+For replay, add `-WeatherSecond 18.5`; hidden/capture runs require a fixed second instead of measuring wall time.
+Do not combine this with `-DustDevilSecond` (the older static snapshot path still works independently).
+The mode is deliberately opt-in. Movement uses only the existing cloud sky and dust veil passes; no shader push block expansion,
+no mesh replacement in the frame loop. Dust suppresses itself if the sampled terrain is unavailable.
+The weather clock is supplied by the scene, independent of flight simulation. Visual realism, temporal stability and GPU cost are not
+yet measured; CPU shader checks do not certify these.
+
+### Live raster quality (F9)
+
+F9 cycles only the loaded raster resources, with the window title and console
+showing the resulting mode and the actual state of its effects:
+
+- Configured: the launch settings, no new effects are allocated.
+- Lean: hide optional ice clouds and dust devil (if loaded), preserve the blue
+  atmospheric tint and cast shadows.
+- Fast: additionally stop drawing cast shadows. The shadow map still clears,
+  and its receivers still shade facing slopes.
+- F4 remains the separate cast-shadow debugging toggle; the title reports
+  Custom if it differs from the chosen preset. F3 remains wireframe debug.
+
+The mode list skips redundant states for missing resources and on airless
+moons. The mode is not a validated performance ranking. There is no live
+MSAA switch: its framebuffer images, attachments, render pass and pipelines
+have a fixed sample count, selected at launch with -Msaa 1/2. Likewise the
+atmosphere shader variant is compiled at startup. No ray tracing or DLSS
+button is presented because those paths do not exist here; the existing
+device creates only VK_KHR_swapchain.
+The F9 hotkey is a Planetary prototype, not a claim of exact Delta binding.
+
+Real references inspected: Observatory's learn commit 89abc5f,
+quality.gd (automatic six-level ladder; shadows go late; fixed
+--quality=N on launch; F5 is catalogue refresh, not quality);
+the Delta demo in learn@e5b150ac describes Max out as path tracing + DLSS
+Ray Reconstruction in brickyard, whose source was not found locally.
+No Delta shortcut was inferred. This prototype uses one fixed raster
+selection state, not a separate menu or an adaptive FPS controller.
+
+### Interactive raster quality QA (Windows)
+
+Use `Test-VisualQuality.ps1` with the same executable, asset cache, terrain cache,
+Mars texture and moon shapes as `Test-MoonGround.ps1` and a fresh `-OutDir`.
+It posts real F9/F4 keys only to its own hidden GLFW window, freezes the weather,
+and verifies the six camera-pose components, changes when weather/shadows are
+removed, exact restoration on Jezero and both moons, and F4 custom-mode recovery.
+It is a correctness check with PNG readbacks, not a performance test.
+
+### Raster-quality timing (Windows, opt-in)
+
+`Measure-VisualQuality.ps1` uses the real hidden window with freeze-frame
+weather, no PNG readbacks, and exact frame-ID joins between the existing GPU
+timestamps and an opt-in `PLANETARY_VISUAL_TIMES` host event/submit stream.
+It runs A/A then ABBA/BAAB of Configured and Lean, with 120-frame warmup and
+200-frame contiguous blocks. A host event-to-queue-submit interval is not
+display latency. Fast is traversed, not settled/timed in this comparison.
+Missing final fenced slots are unmeasured, never zero. Run
+`Test-VisualTimingReceipt.ps1 -OutDir <fresh-directory>` for the synthetic
+negative cases. Use a quiet machine, no parallel GPU workload or captures.
+See `VISUAL-TIMING-RECEIPT.md` for measured pilot results.
+
+Use `-Compare Fast` to measure the shadow-disabled mode instead of Lean.
+The scripts validate the actual complete key-event sequence; do not infer
+mode from the planned order if the receipt disagrees.

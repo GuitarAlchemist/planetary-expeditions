@@ -83,8 +83,45 @@ vec3 reflectedEnvironment(vec3 r, float rough)
 
 
 // Read the chosen material layer and keep direct Sun and environment lighting separate.
+#ifdef ROVER_WHEEL_MATERIALS
+float sourceWheelNormalWeight(float layer)
+{
+    if (layer < 2.0) return 0.0;
+    if (layer >= 3.0) return 0.0;
+    return 1.0;
+}
+#endif
+#ifdef ROVER_FOIL_MATERIALS
+// The three original NASA foil/krinkle materials share the same normal image.
+// The first fifteen layers are constant metals with exact geometric normals.
+float sourceFoilNormalWeight(float layer)
+{
+    if (layer < 15.0) return 0.0;
+    if (layer >= 18.0) return 0.0;
+    return 1.0;
+}
+#endif
 void main()
 {
+#ifdef ROVER_WHEEL_IDS
+    // Diagnostic only: exact visible material IDs from the same geometry and
+    // depth test, no lighting. On an sRGB target green codes are 137/188/225.
+    outColor = vec4(1.0, (material+1.0)*0.25, 1.0, 1.0);
+    return;
+#endif
+#ifdef ROVER_BODY_IDS
+    // Exact visible IDs for the six opaque Body source layers.
+    outColor = vec4(1.0, (material+1.0)*0.125, 1.0, 1.0);
+    return;
+#endif
+#ifdef ROVER_METAL_IDS
+#ifdef ROVER_FOIL_MATERIALS
+    outColor = vec4(1.0, (material+1.0)/32.0, 1.0, 1.0);
+#else
+    outColor = vec4(1.0, (material+1.0)/16.0, 1.0, 1.0);
+#endif
+    return;
+#endif
     vec3 lookup = vec3(uv, INGENUITY_LAYER);
     vec3 albedo = texture(baseColorMap, lookup).rgb; // Hardware sRGB -> linear
     vec2 roughMetal = texture(roughMetalMap, lookup).gb; // Linear data, never sRGB
@@ -97,7 +134,20 @@ void main()
     vec3 geometric = normalize(worldNormal);
     vec3 v = normalize(eye-worldPosition);
     if (dot(geometric, v) < 0) geometric = -geometric;
+#ifdef ROVER_FOIL_MATERIALS
+    // Normal scale is applied once during the source map bake. No change for
+    // the previously validated 15 constant-metal materials.
+    vec3 n = sourceFoilNormalWeight(material) > 0.5 ? detailNormal(geometric, texture(normalMap,vec3(uv,0.0)).rgb*2-1) : geometric;
+#elif defined(ROVER_BODY_MATERIALS)
+    // None of this object's six source materials has a normal texture.
+    vec3 n = geometric;
+#elif defined(ROVER_WHEEL_MATERIALS)
+    // The two source aluminum materials have no normal texture. Retain their
+    // geometric normals exactly, rather than quantizing a synthetic neutral map.
+    vec3 n = sourceWheelNormalWeight(material) > 0.5 ? detailNormal(geometric, texture(normalMap,lookup).rgb*2-1) : geometric;
+#else
     vec3 n = detailNormal(geometric, texture(normalMap,lookup).rgb*2-1);
+#endif
     vec3 l = -normalize(pc.LightDepth.xyz);
     vec3 h = normalize(v+l);
     float nv = max(dot(n,v),.001);

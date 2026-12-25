@@ -1,0 +1,7 @@
+{
+  "activation": "provisional; illustrative opposite main body material view",
+  "candidate_camera_enu_m": [-5.5, -3.4, 1.1],
+  "candidate_unit_axis_enu": [1.0, 0.0, 0.0],
+  "approximate_linear_fov_deg": [79.0, 50.0],
+  "pixel_dimensions": [2560, 1440]
+}

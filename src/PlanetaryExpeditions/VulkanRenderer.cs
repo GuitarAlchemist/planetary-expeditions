@@ -67,6 +67,9 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     private readonly VkPipelineLayout layout;
     private readonly VkPipeline pipeline;
     private readonly VkPipeline airlessPipeline; // the same one, unless the atmosphere is on: then for the moons
+    private readonly WeatherMotion? weather;
+    private double weatherSceneSecond;
+    public void SetWeatherSceneSecond(double second) => weatherSceneSecond = second;
     private readonly VkPipeline? cloudSkyPipeline; // the sky alone, with ice clouds: ground, robots and moons keep theirs
     private readonly VkPipeline? wirePipeline;
     private readonly VkCommandPool[] pools = new VkCommandPool[FramesInFlight];
@@ -101,6 +104,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
     public void SetPilotHelicopter(Vertex[] geometry)
     {
+        sampledFlight = null; // Legacy static/capture geometry supersedes the instanced flight.
         device.WaitIdle(); // Capture prototype only; not for timing or production animation.
         Destroy(pilotHelicopter);
         pilotHelicopter = geometry.Length == 0 ? null : Upload(geometry);
@@ -116,7 +120,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
 
 
-    public VulkanRenderer(GlfwWindow window, TerrainShaders shaders, VkSampleCountFlags samples = SceneMultisampling.Off)
+    public VulkanRenderer(GlfwWindow window, TerrainShaders shaders, VkSampleCountFlags samples = SceneMultisampling.Off, WeatherMotion? weatherMotion = null)
     {
         sceneSamples = samples;
         var glfwExtensions = Glfw.GetRequiredInstanceExtensions(out var extensionCount);
@@ -215,6 +219,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         shadowModule = Shader(device, shaders.Shadow);
         vertexModule = Shader(device, shaders.Vertex);
         fragmentModule = Shader(device, PilotLookEnabled ? CompilePilotLook() : shaders.Fragment);
+        weather = weatherMotion;
         var pushRange = new VkPushConstantRange
         {
             StageFlags = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit,
@@ -232,15 +237,16 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             Console.WriteLine("ATMOSPHERE on: dust haze and glow around the sun at Jezero, none on the moons; assumed amounts, not measured.");
             if (CloudSky is { } sky)
             {
-                var cloudy = Shader(device, CompilePilotLook(atmosphere: true, cloudSky: sky));
+                var cloudy = Shader(device, CompilePilotLook(atmosphere: true, cloudSky: weather is not null && sky == PilotShaderSources.CloudySky ? PilotShaderSources.MovingCloudySky : sky));
                 try { cloudSkyPipeline = Pipeline(device, layout, renderPass, vertexModule, cloudy); }
                 finally { device.DestroyShaderModule(cloudy, null); }
-                Console.WriteLine($"MARS CLOUDS on ({sky}): a thin ice sheet at an assumed 45 km, seeded and still; not observed weather.");
+                Console.WriteLine($"MARS CLOUDS on ({sky}): a thin ice sheet at an assumed 45 km, seeded, {(weather is null ? "still" : "illustrative motion")}; not observed weather.");
             }
         }
         else if (CloudSky is not null) Console.WriteLine("MARS CLOUDS off: they need PLANETARY_ATMOSPHERE=1.");
         wirePipeline = features.FillModeNonSolid ? Pipeline(device, layout, renderPass, vertexModule, fragmentModule, VkPolygonMode.Line) : null;
         shadowPipeline = Pipeline(device, layout, shadowPass, shadowModule, fragment: null);
+        InitializeTvBackplates();
 
         for (var i = 0; i < FramesInFlight; i++)
         {
@@ -259,6 +265,9 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
     /// <summary>Whether things cast shadows. Without them the sun still shades every slope the same way.</summary>
     public bool Shadows { get; set; } = true;
+
+    /// <summary>Linear multiplier for the rock material (PLANETARY_ROCK_LOOK=1), from the next frame on. 1 changes nothing.</summary>
+    public float RockToneGain { get; set; } = 1f;
 
     /// <summary>
     /// Draws the triangles' edges only, to tell a gap in the ground from dark ground. GPUs that can't do it ignore it.
@@ -316,7 +325,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     }
 
     /// <summary>Uploads a stage's mesh. The levels it draws start afresh and belong to this copy alone.</summary>
-    private GpuMesh Upload(StageMesh stageMesh) => Upload(stageMesh.Vertices.AsSpan()) with { Lod = PebbleLod.For(stageMesh) };
+    private GpuMesh Upload(StageMesh stageMesh) => Upload(stageMesh.Vertices.AsSpan()) with { Lod = PebbleLod.For(stageMesh), Painted = stageMesh.Painted };
 
     /// <summary>
     /// Copies a mesh to memory the GPU can read, without drawing it. Any thread may call it while frames are drawn:
@@ -433,6 +442,9 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             return false;
         }
 
+        PrepareMarsHud(slot);
+        PrepareFictionalRobots(slot);
+        PrepareFlightPose(slot); // fence above guarantees that this mapped slot is no longer in use.
         device.ResetFences([fences[slot]]);
         device.ResetCommandPool(pools[slot], VkCommandPoolResetFlags.None);
 
@@ -444,7 +456,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             new Vector4(sunView.M11, sunView.M21, sunView.M31, sunView.M41),
             new Vector4(sunView.M12, sunView.M22, sunView.M32, sunView.M42),
             new Vector4(sunView.M13, sunView.M23, sunView.M33, sunView.M43),
-            new Vector2(extent.Width, extent.Height));
+            new Vector2(extent.Width, extent.Height),
+            RockToneGain);
         cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&push, sizeof(TerrainPush)));
 
         var shadowExtent = new VkExtent2D { Width = shadowSize, Height = shadowSize };
@@ -461,7 +474,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         SetArea(cb, shadowExtent);
         if (Shadows)
         {
-            DrawMeshes(cb);
+            DrawMeshes(cb, push);
         }
 
         cb.EndRenderPass();
@@ -485,17 +498,25 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         {
             // Reuse the existing unlit screen-space vertex path, in normalized rather than pixel coordinates.
             var skyPush = new TerrainPush(push.ViewProjection,push.LightX,push.LightY,push.LightDepth,Vector2.One);
+            if (weather is not null && cloudSkyPipeline is not null)
+            {
+                // The sky pass does not need the sun-view translation. Its two spare scalars carry only cloud advection.
+                var drift = weather.CloudOffset(weatherSceneSecond);
+                skyPush = new TerrainPush(push.ViewProjection,push.LightX with { W = drift.X },push.LightY with { W = drift.Y },push.LightDepth,Vector2.One);
+            }
             cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&skyPush, sizeof(TerrainPush)));
             cb.BindVertexBuffer(0, daySky.Buffer);
-            if (cloudSkyPipeline is { } cloudy) cb.BindPipeline(VkPipelineBindPoint.Graphics, cloudy);
+            if (cloudsVisible && cloudSkyPipeline is { } cloudy) cb.BindPipeline(VkPipelineBindPoint.Graphics, cloudy);
             cb.Draw(daySky.Count, 1, 0, 0);
-            if (cloudSkyPipeline is not null) cb.BindPipeline(VkPipelineBindPoint.Graphics, pipeline);
+            if (cloudsVisible && cloudSkyPipeline is not null) cb.BindPipeline(VkPipelineBindPoint.Graphics, pipeline);
             cb.ClearAttachments(
                 [new VkClearAttachment { AspectMask = VkImageAspectFlags.DepthBit, ClearValue = new VkClearValue { DepthStencil = new VkClearDepthStencilValue { Depth = 1f } } }],
                 [new VkClearRect { Rect = new VkRect2D { Extent = extent }, LayerCount = 1 }]);
             cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&push, sizeof(TerrainPush)));
         }
+        DrawSpaceSky(cb,push,mars:false);
         DrawSolarDisc(cb);
+        DrawSpaceSky(cb,push,mars:true);
         if (moonDestination is null) DrawMoonSky(cb,push);
         if (moonDestination is null && distant is not null)
         {
@@ -510,8 +531,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&push, sizeof(TerrainPush)));
         }
 
-        DrawMeshes(cb, sceneColor: true, materialPush: push);
-        if (moonDestination is null && materialHelicopter is not null && !Wireframe)
+        DrawMeshes(cb, push, sceneColor: true);
+        if (moonDestination is null && materialHelicopter is not null && !Wireframe && (sampledFlight is null || flightMaterialParts is null))
         {
             DrawMaterialHelicopter(cb,push);
             cb.BindPipeline(VkPipelineBindPoint.Graphics,pipeline);
@@ -519,12 +540,15 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             cb.PushConstants(layout,VkShaderStageFlags.VertexBit|VkShaderStageFlags.FragmentBit,offset:0,
                 new ReadOnlySpan<byte>(&push,sizeof(TerrainPush)));
         }
-        DrawDustDevil(cb);
-        if (moonDestination is null && (exploreHud ?? robotHud ?? overlay) is { } visibleOverlay)
+        DrawDustDevil(cb,push);
+        if(LocationMapOpen) DrawMarsHud(cb); // opaque map in front of world labels
+        if ((exploreHud ?? (moonDestination is null && tvHudVertices.Length==0 ? robotHud ?? overlay : null)) is { } visibleOverlay)
         {
             cb.BindVertexBuffer(0, visibleOverlay.Buffer);
             cb.Draw(visibleOverlay.Count, 1, 0, 0);
         }
+        if(!LocationMapOpen) DrawMarsHud(cb);
+        DrawFictionalRobotNotice(cb);
         DrawTelescopeOverlay(cb);
         cb.EndRenderPass();
         Stamp(cb, 2);
@@ -558,6 +582,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
                 },
             ],
             fences[slot]);
+        RecordVisualSubmit(capturePath is not null);
         var presentedSwapchain = swapchain;
         var presentIndex = imageIndex;
         var presentInfo = new VkPresentInfoKHR
@@ -580,15 +605,19 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         return true;
     }
 
-    private void DrawMeshes(CommandBuffer cb, bool sceneColor=false, TerrainPush? materialPush=null)
+    private void DrawMeshes(CommandBuffer cb, TerrainPush push, bool sceneColor=false)
     {
-        if (DrawMoonDestination(cb))return;
-        foreach (var part in neighbors.Append(mesh!).Append(pilotRover).Append(sceneColor && materialHelicopter is not null && !Wireframe ? null : pilotHelicopter))
+        if (DrawMoonDestination(cb,sceneColor))return;
+        foreach (var part in neighbors.Append(mesh!).Append(pilotRover).Append(sampledFlight is not null || sceneColor && materialHelicopter is not null && !Wireframe ? null : pilotHelicopter))
         {
             if (part is null) continue;
-            if (ReferenceEquals(part,mesh) && materialPush is { } push && DrawTexturedTerrain(cb,push)) continue;
-            Draw(cb, part);
+            if (ReferenceEquals(part,mesh) && sceneColor && DrawTexturedTerrain(cb,push)) continue;
+            if (ReferenceEquals(part,pilotRover)) DrawRover(cb,part,push,sceneColor);
+            else Draw(cb, part);
         }
+        DrawFictionalRobots(cb,sceneColor);
+        DrawFlightParts(cb, sceneColor, push);
+        DrawMonocycle(cb,push,sceneColor);
     }
 
     private static void SetArea(CommandBuffer cb, VkExtent2D area)
@@ -602,17 +631,26 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     {
         device.WaitIdle();
         SaveStamps();
+        visualTiming?.Dispose();
         Destroy(mesh);
         neighbors.ForEach(Destroy);
         DestroyLocalTerrainMaterial();
         DestroyMaterialPilot();
+        DestroyRoverWheelMaterials();
+        DestroyRoverBodyMaterials();
+        DestroyRoverMetalMaterials();
         DestroyMoonSky();
         DestroyDustDevil();
         DestroySolarDisc();
         DestroyMoonDestinations();
+        DestroySpaceSky();
         DestroyExploreWheel();
+        DestroyMarsHud();
+        DestroyFictionalRobots();
         DestroyRobotHud();
         Destroy(pilotRover);
+        DestroyFlightParts();
+        DestroyMonocycle();
         Destroy(pilotHelicopter);
         Destroy(distant);
         DestroyTelescopeOverlay();
@@ -757,7 +795,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     }
 
     /// <summary>A mesh in memory the GPU can read. The renderer frees it once it is drawn.</summary>
-    internal sealed record GpuMesh(VkBuffer Buffer, VkDeviceMemory Memory, int Count, PebbleLod? Lod = null);
+    internal sealed record GpuMesh(VkBuffer Buffer, VkDeviceMemory Memory, int Count, PebbleLod? Lod = null, int? Painted = null);
 
     /// <summary>The first GPU, discrete ones first, with a queue family that draws and presents to the window.</summary>
     private static (PhysicalDevice Gpu, int Family) PickGpu(Instance instance, VkSurfaceKHR surface)
@@ -903,8 +941,9 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     /// A mesh pipeline uses its pass's sample count. Without a fragment shader it writes biased shadow depths at 1x.
     /// addLight adds light; veil also dims what is behind by its alpha. Neither writes depth.
     /// </summary>
-    private VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill, bool addLight=false, bool veil=false)
+    private VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill, bool addLight=false, bool veil=false, bool instancePose=false, bool fictionalSurface=false)
     {
+        if(instancePose&&fictionalSurface)throw new ArgumentException("Exclusive vertex binding variants.");
         var entry = "main"u8;
         fixed (byte* entryName = entry)
         {
@@ -913,18 +952,29 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
                 new() { Stage = VkShaderStageFlags.VertexBit, Module = vertex, Name = entryName },
                 new() { Stage = VkShaderStageFlags.FragmentBit, Module = fragment ?? default, Name = entryName },
             };
-            var binding = new VkVertexInputBindingDescription { Binding = 0, Stride = ByteSize.Of<Vertex>(), InputRate = VkVertexInputRate.Vertex };
+            var bindings = stackalloc VkVertexInputBindingDescription[]
+            {
+                new() { Binding = 0, Stride = ByteSize.Of<Vertex>(), InputRate = VkVertexInputRate.Vertex },
+                new() { Binding = 1, Stride = new ByteSize((nuint)(FlightPresentation.LeanEnabled?32:16)), InputRate = VkVertexInputRate.Instance },
+            };
             var attributes = stackalloc VkVertexInputAttributeDescription[]
             {
                 new() { Location = VertexLayout.PositionLocation, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = new ByteSize(VertexLayout.Position) },
                 new() { Location = VertexLayout.NormalLocation, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = new ByteSize(VertexLayout.Normal) },
                 new() { Location = VertexLayout.ColorLocation, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = new ByteSize(VertexLayout.Color) },
+                new() { Location = VertexLayout.FlightPoseLocation, Binding = 1, Format = VkFormat.R32G32B32A32SFloat, Offset = ByteSize.Zero },
+                new() { Location = VertexLayout.FlightLeanLocation, Binding = 1, Format = VkFormat.R32G32B32A32SFloat, Offset = new ByteSize(16) },
             };
+            if(fictionalSurface)
+            {
+                bindings[1]=new(){Binding=1,Stride=ByteSize.Of<Vector3>(),InputRate=VkVertexInputRate.Vertex};
+                attributes[3]=new(){Location=VertexLayout.FictionalSurfaceLocation,Binding=1,Format=VkFormat.R32G32B32SFloat,Offset=ByteSize.Zero};
+            }
             var vertexInput = new VkPipelineVertexInputStateCreateInfo
             {
-                VertexBindingDescriptionCount = 1,
-                VertexBindingDescriptions = &binding,
-                VertexAttributeDescriptionCount = 3,
+                VertexBindingDescriptionCount = instancePose||fictionalSurface ? 2 : 1,
+                VertexBindingDescriptions = bindings,
+                VertexAttributeDescriptionCount = fictionalSurface?4:instancePose ? (FlightPresentation.LeanEnabled?5:4) : 3,
                 VertexAttributeDescriptions = attributes,
             };
             var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };

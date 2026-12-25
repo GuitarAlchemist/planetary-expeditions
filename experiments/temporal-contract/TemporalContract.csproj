@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NuGetAudit>false</NuGetAudit>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+  <!-- The app's pinned GLSL compiler. It runs on the CPU; no window or device is opened here. -->
+  <ItemGroup>
+    <PackageReference Include="Ahwoo.Brutal.ShaderC" Version="[2026.10.2]" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../neural-material/NeuralMaterialCoupon.cs" Link="NeuralMaterial/NeuralMaterialCoupon.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/ShaderSources.cs" Link="App/ShaderSources.cs" />
+  </ItemGroup>
+
+</Project>

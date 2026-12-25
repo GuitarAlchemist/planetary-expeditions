@@ -4,8 +4,11 @@
     <PackageReference Include="YamlDotNet" Version="[16.3.0]" />
     <None Update="jezero.yaml" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../src/PlanetaryExpeditions/Ingenuity/DroneFlight.cs" Link="DroneFlight.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Ingenuity/FlightPresentation.cs" Link="FlightPresentation.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Ingenuity/DroneRecipe.cs" Link="DroneRecipe.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Ingenuity/DroneVideo.cs" Link="DroneVideo.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Exploration/CameraRailCurve.cs" Link="CameraRailCurve.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Ingenuity/CinematicRails.cs" Link="CinematicRails.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Png.cs" Link="Png.cs" />
   </ItemGroup>
 </Project>

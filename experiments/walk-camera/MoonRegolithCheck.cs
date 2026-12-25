@@ -166,7 +166,7 @@ internal static class MoonRegolithCheck
         check($"{name}, triangle budget", added is > 0 and <= MostAddedTriangles, $"{before.Count / 3} before, {added} more: {(ground0 - before.Count) / 3} ground and {(mesh.Count - ground0) / 3} blocks; {mesh.Count * 36L / 1e6:F1} MB in all");
     }
 
-    private static void Blocks(string name, List<Vertex> mesh, IReadOnlyList<MoonBlock> blocks, MoonGround ground, RegolithStyle style, Action<string, bool, string> check)
+    internal static void Blocks(string name, List<Vertex> mesh, IReadOnlyList<MoonBlock> blocks, MoonGround ground, RegolithStyle style, Action<string, bool, string> check)
     {
         var (floating, inverted, open, high, shallowest) = (0, 0, 0, 0f, float.PositiveInfinity);
         foreach (var block in blocks)

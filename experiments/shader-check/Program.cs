@@ -4,14 +4,37 @@
 using Brutal.ShaderCApi;
 using PlanetaryExpeditions;
 
+if(args is ["--gust-only"]) { DustDevilCheck.GustOnly(ShaderSources.Folder,Check); return; }
 var folder = Path.GetFullPath(args.Length > 0 ? args[0] : ShaderSources.Folder);
 
 var shaders = ShaderSources.LoadTerrain(folder);
+MonocycleShaderCheck.Run(folder,Check);
+
+foreach(var isVertex in new[]{true,false})
+{
+    var fictional=FictionalRobotMaterialShaders.Compile(folder,isVertex);
+    new SpirvInterface(fictional).FictionalRobotMaterial(isVertex);
+    Check("Blender material shader "+(isVertex?"vertex":"fragment")+" SPIR-V/ABI",true,$"{fictional.Length} bytes, existing 36-byte vertex + local vec3, unchanged push contract");
+}
+var moonDetailCode=PilotShaderSources.MoonSurfaceFragment(folder);
+Check("local moon surface detail shader compiles",moonDetailCode.Length>20&&BitConverter.ToUInt32(moonDetailCode)==0x07230203,$"{moonDetailCode.Length} bytes");
 foreach (var (name, spirv) in new[] { ("terrain.vert", shaders.Vertex), ("terrain.frag", shaders.Fragment), ("shadow.vert", shaders.Shadow) })
 {
     Check($"{name} compiles to SPIR-V", spirv.Length > 20 && BitConverter.ToUInt32(spirv) == 0x07230203, $"{spirv.Length} bytes");
 }
 
+GeologyPocketMaterialCheck.Run(folder,Check);
+RotorExposureCheck.Run(Check);
+foreach(var lean in new[]{false,true})
+{
+    var rotorVertex = PilotShaderSources.FlightVertex(folder,"rotor-exposure.vert",lean);
+    Check($"rotor exposure vertex pose lean={lean} compiles",rotorVertex.Length>20 && BitConverter.ToUInt32(rotorVertex)==0x07230203,$"{rotorVertex.Length} bytes");
+}
+foreach(var name in new[]{"rotor-exposure.vert","rotor-exposure.frag"})
+{
+    var binary=ShaderSources.Compile(PilotShaderSources.PathOf(folder,name),name.EndsWith(".vert")?ShaderKind.VertexShader:ShaderKind.FragmentShader);
+    Check(name+" compiles",binary.Length>20 && BitConverter.ToUInt32(binary)==0x07230203,$"{binary.Length} bytes");
+}
 VertexLayout.Check();
 Check("the Vulkan attributes read Vertex at 0, 12 and 24, 36 bytes apart", (VertexLayout.Position, VertexLayout.Normal, VertexLayout.Color, VertexLayout.Size) == (0, 12, 24, 36), "checked in memory by VertexLayout.Check");
 
@@ -23,8 +46,33 @@ shadow.TerrainVertex(shadow: true);
 fragment.TerrainFragment();
 Check("compiled terrain locations, types and shadow sampler match C#", true, "read from SPIR-V");
 foreach (var module in new[] { vertex, fragment, shadow }) module.PushLayout();
-Check("compiled push layouts match C#", true, "matrix, light array, viewport and total size");
+Check("compiled push layouts match C#", true, $"matrix, light array, viewport, rock tone gain and total size: {System.Runtime.InteropServices.Marshal.SizeOf<TerrainPush>()} of {SpirvInterface.GuaranteedPushBytes} bytes");
 
+foreach (var (name, shadowPass) in new[] { ("flight.vert", false), ("flight-shadow.vert", true) })
+{
+    var binary = ShaderSources.Compile(PilotShaderSources.PathOf(folder, name), ShaderKind.VertexShader);
+    new SpirvInterface(binary).FlightVertex(shadowPass);
+    Check($"{name}: per-instance float4 input and unchanged terrain push ABI", true, $"{binary.Length} bytes");
+}
+var flightMaterial=ShaderSources.Compile(PilotShaderSources.PathOf(folder,"flight-material.vert"),ShaderKind.VertexShader);
+new SpirvInterface(flightMaterial).MaterialFlightVertex();
+Check("material flight vertex uses source material ports and exact shadow pose ABI",true,$"{flightMaterial.Length} bytes");
+foreach (var (name,shadowPass) in new[]{("flight.vert",false),("flight-shadow.vert",true),("flight-material.vert",false)})
+{
+    var normal=ShaderSources.Compile(PilotShaderSources.PathOf(folder,name),ShaderKind.VertexShader);
+    var off=PilotShaderSources.FlightVertex(folder,name,false);
+    var on=PilotShaderSources.FlightVertex(folder,name,true);
+    Check($"{name}: lean off bytes identical, lean on separate instance quaternion",normal.SequenceEqual(off)&&!on.SequenceEqual(off),"opt-in no default change");
+    if(name=="flight-material.vert")new SpirvInterface(on).MaterialFlightVertex(lean:true);
+    else new SpirvInterface(on).FlightVertex(shadowPass,lean:true);
+    Check($"{name}: lean input location 4 vec4 and same push layout",true,$"{on.Length} bytes");
+}
+// An otherwise valid shader no longer matches the native instance attribute when the pose slot moves.
+var poseInclude = File.ReadAllText(PilotShaderSources.PathOf(folder, "flight-pose.glsl"));
+var flightDrift = Error(() => new SpirvInterface(ShaderSources.Compile(
+    PilotShaderSources.PathOf(folder, "flight.vert"), ShaderKind.VertexShader,
+    s => s.Replace("#include \"flight-pose.glsl\"", poseInclude.Replace("location = 3", "location = 4")))).FlightVertex(false));
+Check("moving a flight pose input is refused by the interface check", flightDrift?.Contains("flightPositionAngle") == true, flightDrift ?? "accepted");
 (string Name, byte[] Bytes)[] pilotBinaries =
 [
     ("terrain-dust-grain", PilotShaderSources.Terrain(folder,dust:true,grain:true)),
@@ -43,8 +91,17 @@ Check("compiled push layouts match C#", true, "matrix, light array, viewport and
     ("moon-shape-fragment", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"moon-shape.frag"),ShaderKind.FragmentShader)),
     ("solar-disc-vertex", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"solar-disc.vert"),ShaderKind.VertexShader)),
     ("solar-disc-fragment", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"solar-disc.frag"),ShaderKind.FragmentShader)),
+    ("space-sky-vertex", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"space-sky.vert"),ShaderKind.VertexShader)),
+    ("mars-disc-fragment", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"mars-disk.frag"),ShaderKind.FragmentShader)),
+    ("space-stars-fragment", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"space-stars.frag"),ShaderKind.FragmentShader)),
 ];
 Check("all optional Jezero shader variants compile without a GPU",pilotBinaries.All(x=>x.Bytes.Length>20&&BitConverter.ToUInt32(x.Bytes)==0x07230203),$"{pilotBinaries.Length} shader variants");
+
+var spaceSky=new SpirvInterface(pilotBinaries.Single(x=>x.Name=="space-sky-vertex").Bytes);
+var spaceMars=new SpirvInterface(pilotBinaries.Single(x=>x.Name=="mars-disc-fragment").Bytes);
+var spaceStars=new SpirvInterface(pilotBinaries.Single(x=>x.Name=="space-stars-fragment").Bytes);
+spaceSky.PushLayout();spaceMars.PushLayout();
+Check("space sky and Mars disk use the existing push ABI and real texture sampler",spaceMars.ReadsSampler("skyTexture")&&spaceStars.ReadsSampler("skyTexture"),"no new push constants or shadow map");
 
 
 if (Environment.GetEnvironmentVariable("PLANETARY_SHADER_DIGESTS") == "1")
@@ -56,12 +113,57 @@ air.TerrainFragment("v");
 air.PushLayout();
 Check("the atmosphere uses the same inputs, shadow map and push constants",true,"nothing added to the contract with C#");
 
+RockToneCheck.Run(folder, Check);
+ScopeFootprintCheck.Run(folder, Check);
+ScopeRegolithCheck.Run(folder, Check);
+DirectionalSoilCheck.Run(folder, Check);
+WeatherMotionCheck.Run(folder, Check);
 MarsCloudCheck.Run(folder, Check);
 DustDevilCheck.Run(folder, Check);
 SolarDiscCheck.Run(folder, Check);
+WheelPbrCheck.Run(folder,Check);
+BodyPbrCheck.Run(folder,Check);
+var metalBeauty=PilotShaderSources.IngenuityFragment(folder,null,true,true,bodyMaterials:true);
+var metalIds=PilotShaderSources.IngenuityFragment(folder,null,false,true,bodyMaterials:true,metalIds:true);
+var metalValues=PilotShaderSources.IngenuityFragment(folder,null,false,true,bodyMaterials:true,materialProbe:true);
+var metalInterface=new SpirvInterface(metalBeauty);metalInterface.RobotMaterial(false);metalInterface.PushLayout();
+Check("constant metal uses shared PBR, actual environment and geometric normals",metalInterface.ReadsSampler("environmentMap")&&metalInterface.ReadsSampler("baseColorMap")&&metalInterface.ReadsSampler("roughMetalMap")&&!metalInterface.ReadsSampler("normalMap"),"compiled sampler contract");
+Check("metal beauty, ID and value probes are distinct",!metalBeauty.SequenceEqual(metalIds)&&!metalBeauty.SequenceEqual(metalValues)&&!metalIds.SequenceEqual(metalValues),"three compiled modules");
+var foilBeauty=PilotShaderSources.IngenuityFragment(folder,null,true,true,bodyMaterials:true,foilMaterials:true);
+var foilIds=PilotShaderSources.IngenuityFragment(folder,null,false,true,bodyMaterials:true,metalIds:true,foilMaterials:true);
+var foilValues=PilotShaderSources.IngenuityFragment(folder,null,false,true,bodyMaterials:true,materialProbe:true,foilMaterials:true);
+var foilInterface=new SpirvInterface(foilBeauty);foilInterface.RobotMaterial(false);foilInterface.PushLayout();
+Check("Foil-only beauty loads the source normal map, constants do not",foilInterface.ReadsSampler("normalMap")&&!metalInterface.ReadsSampler("normalMap"),"compiled material sampler contract");
+Check("Foil beauty and its ID/value probes differ",!foilBeauty.SequenceEqual(foilIds)&&!foilBeauty.SequenceEqual(foilValues)&&!foilIds.SequenceEqual(foilValues),"18 layers remain distinct");
+RoverMetalSkyCheck.Run(folder,Check);
+var foilMath=new SpirvMath(foilBeauty);
+Check("Normal map restricted to source foil/krinkle layers 15..17",Enumerable.Range(0,20).All(i=>Math.Abs(foilMath.Call("sourceFoilNormalWeight",[i])[0]-(i is >=15 and <18?1f:0f))<1e-6),"20 compiled selector samples");
 
 Check("unconfigured Jezero source is valid GLSL", ShaderSources.Compile(PilotShaderSources.PathOf(folder,"jezero-look.frag"),ShaderKind.FragmentShader).Length > 20,"no template substitution");
 var ingenuityPath = PilotShaderSources.PathOf(folder,"ingenuity.frag");
+// Compare exact modules against the prior macro-based source, not the older @LAYER@ template.
+if(Environment.GetEnvironmentVariable("PLANETARY_FOIL_GLSL_BASELINE") is { } foilBaseline)
+{
+    var oldSource=File.ReadAllText(foilBaseline);
+    int same=0,total=0;
+    foreach(var (name,defines,actual) in new (string,string,byte[])[] {
+        ("metal", "#define ROVER_BODY_MATERIALS\n",metalBeauty),
+        ("metal ids", "#define ROVER_BODY_MATERIALS\n#define ROVER_METAL_IDS\n",metalIds),
+        ("metal values", "#define ROVER_BODY_MATERIALS\n",metalValues),
+        ("body", "#define ROVER_BODY_MATERIALS\n",PilotShaderSources.IngenuityFragment(folder,null,false,true,bodyMaterials:true)),
+        ("body ids", "#define ROVER_BODY_MATERIALS\n#define ROVER_BODY_IDS\n",PilotShaderSources.IngenuityFragment(folder,null,false,true,bodyMaterials:true,bodyIds:true)),
+        ("wheel", "#define ROVER_WHEEL_MATERIALS\n",PilotShaderSources.IngenuityFragment(folder,null,false,true,wheelMaterials:true)),
+        ("wheel ids", "#define ROVER_WHEEL_MATERIALS\n#define ROVER_WHEEL_IDS\n",PilotShaderSources.IngenuityFragment(folder,null,false,true,wheelMaterials:true,wheelIds:true)),
+        ("Ingenuity", "",PilotShaderSources.IngenuityFragment(folder,null,true,true)) })
+    {
+        var header="#define INGENUITY_LAYER material\n#define INGENUITY_PROBE "+(name=="metal values"?"true":"false")+
+            "\n#define INGENUITY_ENVIRONMENT "+(name is "metal" or "Ingenuity"?"true":"false")+"\n#define INGENUITY_SCENE_ENVIRONMENT true\n"+defines;
+        var previous=ShaderSources.Compile(ingenuityPath,ShaderKind.FragmentShader,_=>oldSource.Insert(oldSource.IndexOf('\n')+1,header));
+        total++;if(previous.SequenceEqual(actual))same++;
+        Check($"Previous {name} SPIR-V bit identical",previous.SequenceEqual(actual),$"{previous.Length} bytes");
+    }
+    Check("No foil option preserves previous material shaders",same==total,$"{same}/{total} modules identical");
+}
 Check("unconfigured Ingenuity source is valid GLSL", ShaderSources.Compile(ingenuityPath,ShaderKind.FragmentShader).Length > 20, "no template substitution");
 if (Environment.GetEnvironmentVariable("PLANETARY_GLSL_BASELINE") is { } baselineFile)
 {
@@ -100,7 +202,7 @@ try
 
     RejectsDrift("terrain.frag", "location = VARYING_POSITION", "location = 4", "terrain.frag", s => s.TerrainFragment(), "Input inPos");
     RejectsDrift("terrain-contract.glsl", "#define SHADOW_MAP_BINDING 0", "#define SHADOW_MAP_BINDING 1", "terrain.frag", s => s.TerrainFragment(), "shadowMap set/binding");
-    RejectsDrift("terrain-contract.glsl", "layout(offset = 112) vec2 Viewport;", "layout(offset = 120) vec2 Viewport;", "terrain.frag", s => s.PushLayout(), "Push member 4 byte offset");
+    RejectsDrift("terrain-contract.glsl", "layout(offset = 120) float RockToneGain;", "layout(offset = 124) float RockToneGain;", "terrain.frag", s => s.PushLayout(), "Push member 5 byte offset");
 
     File.Delete(Path.Combine(copy.FullName, "terrain-contract.glsl"));
     var missing = Error(() => ShaderSources.Compile(Path.Combine(copy.FullName, "shadow.vert"), ShaderKind.VertexShader));

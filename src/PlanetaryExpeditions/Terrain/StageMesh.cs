@@ -7,7 +7,7 @@ namespace PlanetaryExpeditions;
 internal readonly record struct VertexRange(int First, int Count);
 
 /// <summary>A stone that can be drawn finer: where its ordinary triangles are, and those of each finer level.</summary>
-internal sealed record LodStone(Vector3 Place, float Width, VertexRange Coarse, ImmutableArray<VertexRange> Finer);
+internal sealed record LodStone(Vector3 Place, float Width, VertexRange Coarse, ImmutableArray<VertexRange> Finer, bool CloseProxy = false);
 
 /// <param name="Stones">In the order of their ordinary triangles.</param>
 /// <param name="CoarseCount">Vertices of the ordinary mesh. The finer levels lie behind it.</param>
@@ -21,19 +21,34 @@ internal sealed record LodRanges(ImmutableArray<LodStone> Stones, int CoarseCoun
 internal sealed class StageMesh
 {
     /// <summary>Throws if a range is not made of whole triangles or reaches outside its part of the mesh.</summary>
-    public StageMesh(ImmutableArray<Vertex> vertices, LodRanges? lod = null)
+    public StageMesh(ImmutableArray<Vertex> vertices, LodRanges? lod = null, int? painted = null)
     {
+        if (painted is { } count)
+        {
+            Whole(new(0, count), 0, vertices.Length, "the painted part");
+            if (lod is not null)
+            {
+                throw new ArgumentException("a partly painted mesh has no finer levels");
+            }
+        }
+
         if (lod is not null)
         {
             Check(lod, vertices.Length);
         }
 
-        (Vertices, Lod) = (vertices, lod);
+        (Vertices, Lod, Painted) = (vertices, lod, painted);
     }
 
     public ImmutableArray<Vertex> Vertices { get; }
 
     public LodRanges? Lod { get; }
+
+    /// <summary>
+    /// How many of the first vertices the soil material may cover with its made-up gravel and dust. The rest is
+    /// protected (measured, inferred, UNKNOWN or diagnostic) and keeps its own colours. Null: all of them.
+    /// </summary>
+    public int? Painted { get; }
 
     /// <summary>A mesh without finer levels.</summary>
     public static implicit operator StageMesh(Vertex[] vertices) => new([.. vertices]);

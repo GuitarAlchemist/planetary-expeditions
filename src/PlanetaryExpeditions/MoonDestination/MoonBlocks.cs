@@ -42,15 +42,29 @@ internal static class MoonBlocks
             if (at.Length() < Clear + width || at.Length() > Farthest - width) continue;
             if (blocks.Any(b => Vector2.Distance(new(b.East, b.North), at) < .6f * (b.Width + width))) continue;
             var first = mesh.Count;
-            if (Add(mesh, at, width, style, ground, random)) blocks.Add(new(at.X, at.Y, width, first, mesh.Count - first));
+            if (Add(mesh, at, width, style, ground, random,regolith.SurfaceStyle)) blocks.Add(new(at.X, at.Y, width, first, mesh.Count - first));
+        }
+        if(regolith.SurfaceStyle)
+        {
+            // Smaller fragments are limited to a 12 m near-field, where their screen diameter is resolvable.
+            var count=ReferenceEquals(style,RegolithStyle.Deimos)?160:450;
+            for(var tries=count*4;tries>0&&count>0;tries--)
+            {
+                var width=MoonRegolith.PowerLaw(random,.045f,.14f);
+                var at=12*MathF.Sqrt(random.NextSingle())*Direction(random.NextSingle()*MathF.Tau);
+                if(at.Length()<1.1f||blocks.Any(b=>Vector2.Distance(new(b.East,b.North),at)<.55f*(b.Width+width)))continue;
+                var first=mesh.Count;
+                if(Add(mesh,at,width,style,ground,random,true,small:true)){blocks.Add(new(at.X,at.Y,width,first,mesh.Count-first));count--;}
+            }
         }
         return blocks;
     }
 
-    private static bool Add(List<Vertex> mesh, Vector2 at, float width, RegolithStyle style, Func<float, float, float?> ground, Random random)
+    private static bool Add(List<Vertex> mesh, Vector2 at, float width, RegolithStyle style, Func<float, float, float?> ground, Random random,bool surfaceStyle=false,bool small=false)
     {
         var half = new Vector3(width, width * (.6f + (.35f * random.NextSingle())), width * (.45f + (.35f * random.NextSingle()))) / 2;
-        var faces = Broken(half, style.BlockCuts, random);
+        if(surfaceStyle) half *= new Vector3(.80f+.4f*random.NextSingle(),.7f+.3f*random.NextSingle(),.75f+.25f*random.NextSingle());
+        var faces = Broken(half, style.BlockCuts, random,surfaceStyle);
         var burial = 2 * half.Z * float.Lerp(style.LeastBurial, style.MostBurial, random.NextSingle());
 
         // It leans with the ground, a little askew.
@@ -78,9 +92,9 @@ internal static class MoonBlocks
             }
         }
         var top = height + faces.SelectMany(f => f.Corners).Max(c => Turned(c).Z) - middle;
-        if (top is < Lowest or > Highest) return false;
+        if (top < (small?.008f:Lowest) || top > Highest) return false;
 
-        var tone = Stone * (.85f + (.3f * random.NextSingle()));
+        var tone = (surfaceStyle ? MoonSurfaceStyle.Palette(ReferenceEquals(style,RegolithStyle.Deimos))*1.14f : Stone) * (.85f + (.3f * random.NextSingle()));
         foreach (var (normal, corners) in faces)
         {
             var color = tone * (.96f + (.08f * random.NextSingle()));
@@ -97,7 +111,7 @@ internal static class MoonBlocks
     }
 
     /// <summary>A box with pieces broken off along flat faces: closed, convex, every face turned outwards. The first face is its base.</summary>
-    private static List<Face> Broken(Vector3 half, int cuts, Random random)
+    private static List<Face> Broken(Vector3 half, int cuts, Random random,bool surfaceStyle=false)
     {
         var faces = new List<Face>();
         foreach (var (n, u, v) in (ReadOnlySpan<(Vector3, Vector3, Vector3)>)[
@@ -111,7 +125,7 @@ internal static class MoonBlocks
             // Never from below, and never as deep as the round stone that fits inside the box.
             var rise = .85f * random.NextSingle();
             var normal = new Vector3(MathF.Sqrt(1 - (rise * rise)) * Direction((cut + random.NextSingle()) * MathF.Tau * .382f), rise);
-            Cut(faces, normal, (half * normal).Length() * (1 + (.15f * random.NextSingle())));
+            Cut(faces, normal, (half * normal).Length() * (surfaceStyle ? .78f+.17f*random.NextSingle() : 1 + (.15f * random.NextSingle())));
         }
         return faces;
     }

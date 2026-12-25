@@ -2,11 +2,17 @@ using System.Numerics;
 
 namespace PlanetaryExpeditions;
 
+internal enum MoonSurveyShading { None, Phobos, Deimos }
+
 /// <summary>Optional lighting-only reconstruction of the coarse survey's normal field. Heights and collision never read it.</summary>
 internal sealed partial class MoonGround
 {
     public const string SmoothNormalsVariable = "PLANETARY_DEIMOS_SMOOTH_NORMALS";
     internal static bool SelectSmoothNormals(bool isDeimos, string? setting) => isDeimos && setting == "1";
+    public const string SurveyShadingVariable="PLANETARY_MOON_SURVEY_SHADING";
+    internal static MoonSurveyShading SelectSurveyShading(bool isDeimos,string? setting)=>setting=="1"
+        ?(isDeimos?MoonSurveyShading.Deimos:MoonSurveyShading.Phobos):MoonSurveyShading.None;
+    private readonly MoonSurveyShading _surveyShading;
 
     private readonly Vector3[]? _vertexNormals;
     private readonly Vector2[]? _coarseCorrection, _fineCorrection;
@@ -32,6 +38,7 @@ internal sealed partial class MoonGround
     private Vector3 SurfaceNormal(int t, double e, double n, double u, Vector3 fallback)
     {
         if (_vertexNormals is not { } normals) return fallback;
+        if(_surveyShading!=MoonSurveyShading.None)return FullSurveyNormal(t,e,n,u,fallback,normals);
         const double inner = 400, outer = 1200; // metres in the local frame
         var distance = Math.Sqrt(e*e+n*n+u*u);
         if (distance >= outer) return fallback;
@@ -46,6 +53,40 @@ internal sealed partial class MoonGround
         return Vector3.Normalize(Vector3.Lerp(fallback, Vector3.Normalize(normal), weight));
     }
 
+    // The measured native faces remain exactly the same. Interpolate their area-weighted indexed
+    // normals in 3D, including near-vertical facets and clipped corners, without a new silhouette.
+    // Smoother shading is a visual reconstruction, not an additional topographic observation.
+    private Vector3 FullSurveyNormal(int t,double e,double n,double u,Vector3 fallback,Vector3[] normals)
+    {
+        var (a,b,c)=Facet(t);
+        var (be,bn,bu)=(b.E-a.E,b.N-a.N,b.U-a.U);
+        var (ce,cn,cu)=(c.E-a.E,c.N-a.N,c.U-a.U);
+        var (pe,pn,pu)=(e-a.E,n-a.N,u-a.U);
+        var bb=be*be+bn*bn+bu*bu;var cc=ce*ce+cn*cn+cu*cu;var bc=be*ce+bn*cn+bu*cu;
+        var pb=pe*be+pn*bn+pu*bu;var pc=pe*ce+pn*cn+pu*cu;var determinant=bb*cc-bc*bc;
+        var face=fallback.LengthSquared()>0?fallback:Vector3.Normalize(Vector3.Cross(
+            Geometry.World((float)be,(float)bn,(float)bu),Geometry.World((float)ce,(float)cn,(float)cu)));
+        if(!(determinant>1e-12*bb*cc)||!float.IsFinite(face.LengthSquared()))return fallback;
+        // Also clamp the tiny skirt extrapolation to its parent facet's normal field.
+        var wb=Math.Clamp((pb*cc-pc*bc)/determinant,0,1);var wc=Math.Clamp((pc*bb-pb*bc)/determinant,0,1);
+        var wa=Math.Clamp(1-wb-wc,0,1);var total=wa+wb+wc;
+        if(!(total>0))return face;
+        var blended=normals[_triangles[t]]*(float)(wa/total)+normals[_triangles[t+1]]*(float)(wb/total)+normals[_triangles[t+2]]*(float)(wc/total);
+        if(!(blended.LengthSquared()>1e-12f))return face;
+        return CreaseBlend(face,Vector3.Normalize(blended),_surveyShading);
+    }
+
+    // A strict crease policy for the high-resolution, blockier Phobos model; a gentler policy for
+    // the much coarser, rounded Deimos model. No shading-only alteration may reverse a face normal.
+    internal static Vector3 CreaseBlend(Vector3 face,Vector3 smooth,MoonSurveyShading style)
+    {
+        if(style==MoonSurveyShading.None)return face;
+        var dot=Math.Clamp(Vector3.Dot(face,smooth),-1f,1f);
+        var (full,reject)=style==MoonSurveyShading.Phobos?(15f,45f):(35f,75f);
+        var fullCos=MathF.Cos(float.DegreesToRadians(full));var rejectCos=MathF.Cos(float.DegreesToRadians(reject));
+        var weight=MoonRegolith.Ease((dot-rejectCos)/(fullCos-rejectCos));
+        return weight<=0?face:Vector3.Normalize(Vector3.Lerp(face,smooth,weight));
+    }
     // A normal encodes two slopes. Replace only the measured slope in the existing derivative, not grain,
     // craters or bumps. Building this table once avoids facet searches per triangle or per frame.
     private Vector2[] SlopeCorrections(int side, int half, float step)

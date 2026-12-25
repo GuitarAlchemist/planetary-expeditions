@@ -89,3 +89,22 @@ vec3 cloudProbe(vec3 direction, vec3 toSun)
     vec3 point = cloudPoint(direction);
     return vec3(sunOnCloud(point, toSun), cloudOpacity(point, direction), 1.0);
 }
+
+#ifdef WEATHER_MOVING_CLOUDS
+// Only the pattern moves. Shell geometry, local sunlight, blue aureole, and horizon stay unchanged.
+vec3 cloudySkyDrift(vec3 direction, vec3 toSun, vec2 offsetKm)
+{
+    vec3 sky = dustySky(direction, toSun);
+    if (direction.y <= 0.0) return sky;
+    vec3 point = cloudPoint(direction);
+    float slant = 1.0 / dot(direction, normalize(point));
+    float seen = (1.0 - exp(-thickestOpticalDepth * cloudPattern(point.xz - offsetKm) * slant))
+                 * exp(-dustOpticalDepth / direction.y);
+    return sky + seen * cloudLight(point, direction, toSun, sky);
+}
+vec3 movingCloudySky(vec3 direction, vec3 toSun)
+{
+    if (pc.LightX.w == 0.0 && pc.LightY.w == 0.0) return cloudySky(direction, toSun);
+    return cloudySkyDrift(direction, toSun, vec2(pc.LightX.w, pc.LightY.w));
+}
+#endif

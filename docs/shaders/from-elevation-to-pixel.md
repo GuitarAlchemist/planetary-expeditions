@@ -52,7 +52,7 @@ Before each frame, C# builds two matrices:
 
 ## 5. The push block, C# and GLSL side by side
 
-`DrawFrame` packs the view-projection matrix, the three light vectors and the viewport into a `TerrainPush` value and sends it with `PushConstants`. Every
+`DrawFrame` packs the view-projection matrix, the three light vectors, the viewport and the rock tone gain into a `TerrainPush` value and sends it with `PushConstants`. Every
 shader reads it through the generated `terrain-contract.glsl`. The two sides must agree byte for byte. The shader-check test compares the compiled SPIR-V offsets and strides with the live C# type:
 
 | Bytes | C# `TerrainPush` (`TerrainShaderContract.g.cs`) | GLSL (the generated `terrain-contract.glsl`) |
@@ -62,6 +62,7 @@ shader reads it through the generated `terrain-contract.glsl`. The two sides mus
 | 80 to 95 | `Vector4 LightY` | `vec4 LightY` |
 | 96 to 111 | `Vector4 LightDepth` | `vec4 LightDepth` |
 | 112 to 119 | `Vector2 Viewport` | `vec2 Viewport` |
+| 120 to 123 | `float RockToneGain` | `float RockToneGain` |
 
 Two things are easy to miss:
 

@@ -127,6 +127,6 @@ internal sealed partial class MoonGround
         var correction = _fineCorrection?[(j * FineSide) + i] ?? default;
         var normal = Vector3.Normalize(Geometry.World(-Slope(1, 0) - correction.X, -Slope(0, 1) - correction.Y, 1));
         return new(Geometry.World(east, north, up), Vector3.Normalize(Vector3.Lerp(Coarse(v => v.Normal), normal, weight)),
-            Vector3.Lerp(Coarse(v => v.Color), Regolith * Shade(east, north), weight));
+            Vector3.Lerp(Coarse(v => v.Color), GroundColor(east,north,normal), weight));
     }
 }

@@ -56,6 +56,7 @@ internal sealed class WalkControls
         };
     }
 
+    public bool IsInteracting => _held.Count>0 || _dragFrom is not null;
     public void Clear() { _held.Clear(); _dragFrom = null; }
 
     /// <summary>Walks, or goes on with a hop, for the time since the last frame, as the held keys say.</summary>
@@ -68,6 +69,7 @@ internal sealed class WalkControls
             Axis(Held(GlfwKey.D, GlfwKey.Right), Held(GlfwKey.A, GlfwKey.Left)),
             seconds,
             Held(GlfwKey.LeftShift, GlfwKey.RightShift));
+        camera.Settle(seconds);
     }
 
     private bool Held(GlfwKey key, GlfwKey alternative) => _held.Contains(key) || _held.Contains(alternative);

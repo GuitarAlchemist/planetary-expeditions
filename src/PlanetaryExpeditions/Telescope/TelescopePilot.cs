@@ -17,6 +17,13 @@ internal sealed class TelescopePilot
     public bool Active { get; private set; }
     public float Power { get; private set; } = InitialPower;
     public float EffectivePower => (float)_effectivePower;
+    internal Vector3? StationEye=>Active?_stationEye:null;
+    internal float? OpticalField=>Active?FieldAtPower(_wideFov,EffectivePower):null;
+    internal bool TrySetPower(float power)
+    {
+        if(!Active||!float.IsFinite(power)||power is <MinimumPower or >MaximumPower)return false;
+        Power=power;return true;
+    }
 
     /// <summary>Direction independent of the eye's origin; keeps fine aim away from (0,0,0).</summary>
     public Vector3 OpticalDirection

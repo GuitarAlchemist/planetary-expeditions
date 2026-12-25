@@ -18,7 +18,16 @@ internal sealed class DroneControls
             {
                 _held.Add(key);
                 if (key==GlfwKey.F && !Flight.Active && canLaunch()) Flight.Launch();
-                if (key==GlfwKey.V) Flight.ToggleView();
+                if (key==GlfwKey.V)
+                {
+                    Flight.ToggleView();
+                    _drag=null;
+                }
+                if (key==GlfwKey.Home && Flight.Active && Flight.Onboard)
+                {
+                    Flight.ResetOnboardLook();
+                    _drag=null;
+                }
             }
         };
         window.OnMouseButton += (w,button,action,_) =>
@@ -34,6 +43,7 @@ internal sealed class DroneControls
         };
     }
 
+    public bool IsInteracting => _held.Count>0 || _drag is not null;
     public void Clear() { _held.Clear(); _drag = null; }
 
     // GLFW's named keys correspond to US-layout physical positions (WASD is ZQSD on AZERTY).

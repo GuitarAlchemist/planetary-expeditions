@@ -8,12 +8,12 @@ namespace PlanetaryExpeditions;
 /// </summary>
 internal sealed class WalkCamera
 {
-    /// <summary>Metres from the ground to the eye.</summary>
+    /// <summary>Metres from the ground to the eye, unless the stage says otherwise.</summary>
     public const float EyeHeight = 2;
 
-    private const float Speed = 3; // metres per second
     private const float FastFactor = 4;
     private const float LongestStep = 0.1f; // seconds: a stalled frame must not become a leap across missing ground
+    private const float SettleTime = 0.12f; // seconds
     private const float SteepestLook = 85 * MathF.PI / 180;
 
     /// <summary>How high a hop lifts the eye, in metres. The same everywhere: only the time it takes depends on gravity.</summary>
@@ -81,11 +81,43 @@ internal sealed class WalkCamera
         var direction = Direction;
         var ahead = Vector3.Normalize(direction with { Y = 0 });
         var sideways = new Vector3(-ahead.Z, 0, ahead.X);
-        var step = Vector3.Normalize((ahead * forward) + (sideways * right)) * (Speed * (fast ? FastFactor : 1) * Math.Min(seconds, LongestStep));
+        if (_stage.Contact is { } contact)
+        {
+            var from = new Vector2(Eye.X, -Eye.Z);
+            var way = Vector3.Normalize((ahead * forward) + (sideways * right)) * (contact.Speed(from) * (fast ? FastFactor : 1) * Math.Min(seconds, LongestStep));
+            foreach (var to in (ReadOnlySpan<Vector2>)[new(from.X + way.X, from.Y - way.Z), new(from.X + way.X, from.Y), new(from.X, from.Y - way.Z)])
+            {
+                if (to != from && contact.TryMove(from, to))
+                {
+                    Eye = Eye with { X = to.X, Z = -to.Y };
+                    Target = Eye + direction;
+                    return;
+                }
+            }
+
+            return;
+        }
+
+        var step = Vector3.Normalize((ahead * forward) + (sideways * right)) * (_stage.WalkSpeed * (fast ? FastFactor : 1) * Math.Min(seconds, LongestStep));
         if (TryStand(Eye.X + step.X, Eye.Z + step.Z) || TryStand(Eye.X + step.X, Eye.Z) || TryStand(Eye.X, Eye.Z + step.Z))
         {
             Target = Eye + direction;
         }
+    }
+
+    /// <summary>
+    /// On ground with its own contact, brings the eye to its height there. It eases, so that single millimetres underfoot
+    /// do not shake the view. Elsewhere it does nothing: Walk has already set the height.
+    /// </summary>
+    public void Settle(float seconds)
+    {
+        if (!Grounded || _stage.Contact?.EyeAt(new(Eye.X, -Eye.Z)) is not { } height)
+        {
+            return;
+        }
+
+        var rise = new Vector3(0, (height - Eye.Y) * (1 - MathF.Exp(-seconds / SettleTime)), 0);
+        (Eye, Target) = (Eye + rise, Target + rise);
     }
 
     /// <summary>
@@ -94,7 +126,7 @@ internal sealed class WalkCamera
     /// </summary>
     public bool Hop()
     {
-        if (_stage.Gravity <= 0 || !Grounded || Ground?.Invoke(Eye.X, -Eye.Z) is not { } ground || !(MathF.Abs(Eye.Y - ground - EyeHeight) <= StandingSlack))
+        if (_stage.Gravity <= 0 || !Grounded || Ground?.Invoke(Eye.X, -Eye.Z) is not { } ground || !(MathF.Abs(Eye.Y - ground - _stage.EyeHeight) <= StandingSlack))
         {
             return false;
         }
@@ -129,7 +161,7 @@ internal sealed class WalkCamera
             return false;
         }
 
-        Eye = new Vector3(x, ground + EyeHeight, z);
+        Eye = new Vector3(x, ground + _stage.EyeHeight, z);
         return true;
     }
 }

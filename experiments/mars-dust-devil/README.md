@@ -4,7 +4,7 @@ An opt-in, faint column of dust on the measured ground near Perseverance's landi
 
 | Setting | Values |
 |---|---|
-| `PLANETARY_MARS_DUST_DEVIL` | `1` draws it, `probe` marks the pixels it may change, unset or `0` is off. Anything else stops the app. |
+| `PLANETARY_MARS_DUST_DEVIL` | `1` draws it, `probe` marks affected pixels, `gust` adds a localized low skirt, and `gust-probe` marks the combined veil. Unset or `0` is off. Anything else stops the app. |
 | `PLANETARY_MARS_DUST_DEVIL_SECONDS` | The simulated second, from 0 to 21. The default is 10.5. Anything else stops the app. |
 
 The second is fixed for the whole run: no clock moves the column. Use `PLANETARY_ATMOSPHERE=1` with it. Without a sky the background is almost black, and the column looks far too bright.
@@ -33,8 +33,52 @@ One upright card, two triangles, turned to face the eye. No ray marching, textur
 - **Blending** is `dust light x opacity + (1 - opacity) x picture`, in linear light. The dust is darker than the day's horizon and lighter than lit ground.
 - **Depth** is tested but not written, after everything solid: ground, rocks and robots in front hide it. It casts no shadow and changes no ground.
 - **World, not screen:** the card depends on where the eye is, not on where it looks. The wisps belong to compass directions around the column, so walking around it shows its other sides.
-- **Moons:** it is never drawn on Phobos or Deimos. It refuses to start together with the moons in Jezero's sky (`PLANETARY_MOON_FIXTURE`), so nothing is laid over them.
+- **Moons:** it is never drawn on Phobos or Deimos. Legacy `1`/`probe` still refuse the moons in Jezero's sky (`PLANETARY_MOON_FIXTURE`). Explicit `gust`/`gust-probe` permit the fixture only with the conservative moon-exclusion check below.
 
+## Optional local ground gust and moon compatibility
+
+`PLANETARY_MARS_DUST_DEVIL=gust` reuses the original single card/premultiplied
+veil pipeline. It adds a 2.8 m low skirt whose center trails opposite the
+vortex's travel. Deterministic seed, smooth phase advection and local noise
+create uneven short-lived gusts; the existing weather fade/cadence remains
+unchanged. The combined optical depth is capped at the original 0.12, so
+at least 88.69% of background light transmits. The skirt is an illustrative
+appearance inspired by dust around a vortex, not a reconstruction of Sol 215,
+not a physical 3-D fluid simulation, and not a certified moving sand field.
+Saltation remains disabled pending independently certified dust-support and
+occlusion evidence.
+
+When the real moon fixture is loaded, the renderer derives a convex angular
+cone from every actual sky-mesh ray (including the apparent-disk guard or
+measured shape). It does not guess an angular radius from the fixture alone.
+The dust card is bounded by a sphere of radius 23 m centered 19 m above its
+foot. It can be drawn only when that sphere's angular cone is strictly
+separated from the entire moon cone plus raster/numerical margins. If the eye
+is within the card bound, the sky/frame is invalid, or the angular cones
+can overlap, omit the whole effect for that frame. No changes to moon shape,
+lighting, skybox, depth clear, or the shared terrain push ABI. Legacy guard,
+moon-destination and wireframe exclusion stay in place. The admission can
+be conservative (occasionally suppresses non-intersecting dust). GPU pixel
+and visual tests remain required before promotion.
+
+Reproduce only the new CPU checks (no renderer launch):
+
+```powershell
+# Optional comparison against the original compiled demo's shader folder.
+$env:PLANETARY_DUST_GUST_BASELINE_SHADER_ROOT = '<base shader folder>'
+dotnet run --project experiments/shader-check -c Release -- --gust-only
+dotnet run --project experiments/walk-camera -c Release -- --dust-moon-check <fixture.json> <measuredMoonShapes> <jezero-landing.json>
+```
+
+For a live weather presentation set `PLANETARY_MARS_DUST_DEVIL=gust`, keep
+`PLANETARY_MARS_WEATHER_MOTION=1` and do not set `PLANETARY_MARS_DUST_DEVIL_SECONDS`.
+First event occurs around seconds 8–29, then repeats every 150 seconds; the
+first/last two seconds fade. For hidden deterministic A/B, use the existing
+`PLANETARY_MARS_WEATHER_SECOND` and compare at 12 and 25 seconds, original
+fixture and `gust-probe`. Distinguish actual changing scene pixels and moon
+pixels; verify exact moon and out-of-mask pixels, known depth occluders and
+Phobos/Déimos destination images using one idle GPU. No such capture is
+claimed by these CPU/shader tests.
 ## Check it without a GPU
 
 ```powershell

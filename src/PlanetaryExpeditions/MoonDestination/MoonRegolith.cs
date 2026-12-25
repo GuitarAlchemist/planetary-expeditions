@@ -63,9 +63,9 @@ internal sealed class MoonRegolith
     private const float CellSize = 8f;
     private readonly Dictionary<(int East, int North), Crater[]> _nearby;
 
-    public MoonRegolith(RegolithStyle style, uint seed)
+    public MoonRegolith(RegolithStyle style, uint seed, bool surfaceStyle=false)
     {
-        (Style, _seed) = (style, seed);
+        (Style, _seed, SurfaceStyle) = (style, seed, surfaceStyle);
         var random = new Random((int)seed);
         var craters = new List<Crater>();
         foreach (var tier in style.Tiers)
@@ -90,6 +90,7 @@ internal sealed class MoonRegolith
     }
 
     public RegolithStyle Style { get; }
+    internal bool SurfaceStyle { get; }
 
     public IReadOnlyList<Crater> Craters { get; }
 

@@ -14,5 +14,7 @@
     <TerrainPushField Include="LightY" Kind="Float4" Offset="80" />
     <TerrainPushField Include="LightDepth" Kind="Float4" Offset="96" />
     <TerrainPushField Include="Viewport" Kind="Float2" Offset="112" />
+    <!-- Linear multiplier for the rock material only; 1 changes nothing. -->
+    <TerrainPushField Include="RockToneGain" Kind="Float" Offset="120" />
   </ItemGroup>
 </Project>
