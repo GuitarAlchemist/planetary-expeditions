@@ -67,7 +67,7 @@ internal sealed unsafe partial class VulkanRenderer
             cb.BindVertexBuffer(0,terrain.Buffer);
             cb.Draw(painted,1,0,0);
         }
-        else Draw(cb,terrain);
+        else if(!TryDrawRockIndirect(cb,terrain))Draw(cb,terrain);
         cb.BindPipeline(VkPipelineBindPoint.Graphics,pipeline);
         cb.BindDescriptorSets(VkPipelineBindPoint.Graphics,layout,0,[shadowSet],[]);
         cb.PushConstants(layout,VkShaderStageFlags.VertexBit|VkShaderStageFlags.FragmentBit,offset:0,new ReadOnlySpan<byte>(&push,sizeof(TerrainPush)));

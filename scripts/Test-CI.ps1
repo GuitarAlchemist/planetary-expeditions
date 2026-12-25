@@ -32,6 +32,7 @@ try {
     Invoke-DotNet run --project experiments/shader-check --no-build -c $Configuration -- $shaders
     Invoke-DotNet run --project experiments/scene-reload --no-build -c $Configuration
     Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration
+    Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration -- --rock-indirect-check
     Invoke-DotNet run --project $appProject --no-build -c $Configuration -- --observed-zone-selftest
     # Independent native-patch saddle, NoData and context guards; real CTX fixture is local-only.
     Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration -- --ridge

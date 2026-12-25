@@ -39,7 +39,7 @@
 
   <ItemGroup>
     <None Include="../../src/PlanetaryExpeditions/shaders/pilot/*" LinkBase="shaders/pilot" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../src/PlanetaryExpeditions/shaders/*.vert;../../src/PlanetaryExpeditions/shaders/*.frag;../../src/PlanetaryExpeditions/shaders/terrain-label.glsl"
+    <None Include="../../src/PlanetaryExpeditions/shaders/*.vert;../../src/PlanetaryExpeditions/shaders/*.frag;../../src/PlanetaryExpeditions/shaders/*.comp;../../src/PlanetaryExpeditions/shaders/terrain-label.glsl"
           LinkBase="shaders" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="../../src/PlanetaryExpeditions/shaders/TerrainShaderContract.targets" />

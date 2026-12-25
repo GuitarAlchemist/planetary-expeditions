@@ -1,0 +1,26 @@
+#version 450
+// Exact draw-list slots, no compaction; unconditional gaps keep terrain/labels intact.
+layout(local_size_x=64) in;
+struct Entry { vec4 low; vec4 high; uvec4 range; };
+struct Command { uint vertexCount; uint instanceCount; uint firstVertex; uint firstInstance; };
+layout(std430,set=0,binding=0) readonly buffer EntryBuffer { Entry entries[]; };
+layout(std430,set=0,binding=1) writeonly buffer CommandBuffer { Command commands[]; };
+layout(push_constant) uniform View { vec4 planes[6]; uint count; } view;
+const float marginMetres=.05; // conservative guard, see RockIndirectPlan
+void main()
+{
+    uint i=gl_GlobalInvocationID.x;
+    if(i>=view.count || i>=uint(entries.length()) || i>=uint(commands.length()))return;
+    Entry e=entries[i];
+    bool visible=true;
+    if(e.range.z!=0u)for(uint k=0;k<6u;k++)
+    {
+        vec4 p=view.planes[k];
+        vec3 v=mix(e.low.xyz,e.high.xyz,greaterThanEqual(p.xyz,vec3(0)));
+        if(dot(p,vec4(v,1)) < -marginMetres){visible=false;break;}
+    }
+    commands[i].vertexCount=e.range.y;
+    commands[i].instanceCount=visible?1u:0u;
+    commands[i].firstVertex=e.range.x;
+    commands[i].firstInstance=0u;
+}

@@ -17,6 +17,8 @@ if(args is ["--monocycle-offroad-check",_,_,_,_]){MonocycleOffroadCheck.Run(Chec
 if(args is ["--monocycle-pilot-check",_,_,_]){MonocyclePilotCheck.Run(Check,args[1],args[2],args[3]);return;}
 if(args is ["--monocycle-check",_,_,_,_]){MonocycleCheck.Run(Check,args[1],args[2],args[3],args[4]);return;}
 if(args is ["--regional-expedition-check",_]){RegionalExpeditionCheck.Run(Check,args[1]);return;}
+if(args is ["--rock-indirect-check"]){RockIndirectCheck.Synthetic(Check);return;}
+if(args is ["--rock-indirect-check",_]){RockIndirectCheck.Run(Check,args[1]);return;}
 if(args is ["--sleek-snake",_]){SleekSnakeCheck.Run(Check,args[1]);return;}
 if(args is ["--fictional-robots",_]){FictionalRobotsCheck.Run(Check,args[1]);return;}
 if(args is ["--dust-moon-check",_,_,_]){DustDevilGroundCheck.Run(Check);DustDevilGroundCheck.RunMoonCompatibility(Check,args[1],args[2],args[3]);return;}
