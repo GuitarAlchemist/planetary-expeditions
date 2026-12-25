@@ -115,6 +115,9 @@ try {
             if ($LASTEXITCODE -ne 0) { throw 'Spectral tile synthetic controls failed.' }
         } else {
             Write-Warning 'NOT_MEASURED: CAHVOR Python camera tests require installed NumPy and Pillow.'
+            # This optional dependency probe was handled; do not leak its exit code to the calling CI shell.
+            # Actual Python test failures above still throw.
+            $global:LASTEXITCODE = 0
         }
     } else {
         Write-Warning 'NOT_MEASURED: CAHVOR Python camera tests require Python, NumPy and Pillow.'
