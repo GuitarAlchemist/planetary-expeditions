@@ -116,6 +116,10 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     private const string DaySkyExperimentVariable = "PLANETARY_SKY_STUDY";
     private static readonly bool DaySkyEnabled = Environment.GetEnvironmentVariable(DaySkyExperimentVariable) == "1" || AtmosphereEnabled;
     private int frame;
+    private RockIndirectGpu? rockIndirect;
+    private RockIndirectPlan? rockIndirectPlan;
+    private int rockIndirectSlot=-1;
+    private bool reportedRockIndirect;
 
 
 
@@ -155,7 +159,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         (physical, var family) = PickGpu(instance, surface);
         var gpuProperties=physical.GetProperties();
         Console.WriteLine($"GPU type {gpuProperties.DeviceType}; Vulkan physical device {VulkanApiPolicy.Version.Decode(gpuProperties.ApiVersion)}; effective core API {VulkanApiPolicy.Effective(api,gpuProperties.ApiVersion)}");
-        Console.WriteLine("VULKAN features unchanged: swapchain + supported FillModeNonSolid; no new 1.4 feature chain or DLAA/DLSS enabled.");
+        var rockMode=RockIndirectPlan.Parse(Environment.GetEnvironmentVariable(RockIndirectPlan.Variable));
         if (MultisamplingRefusal(physical, samples) is { } refusal)
         {
             instance.DestroySurfaceKHR(surface, null);
@@ -172,7 +176,21 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }
         if (Multisampled) Console.WriteLine($"MSAA on: {(int)samples} samples in the window's pass, averaged into its image; one in the shadow map.");
 
-        var features = new VkPhysicalDeviceFeatures { FillModeNonSolid = physical.GetFeatures().FillModeNonSolid };
+        var supported=physical.GetFeatures();
+        int rockCapacity=0;
+        bool indirectSupported=false;
+        if(rockMode!=RockIndirectPlan.Mode.Off&&supported.MultiDrawIndirect)
+        {
+            rockCapacity=RockIndirectPlan.Capacity(gpuProperties.Limits.MaxDrawIndirectCount);
+            if(rockCapacity>1)
+            {
+                var queueFamilies=new VkQueueFamilyProperties[physical.GetQueueFamilyProperties_Count()];
+                physical.GetQueueFamilyProperties_Write(queueFamilies);
+                indirectSupported=queueFamilies[family].QueueFlags.HasFlag(VkQueueFlags.ComputeBit);
+            }
+        }
+        var features = new VkPhysicalDeviceFeatures { FillModeNonSolid = supported.FillModeNonSolid,MultiDrawIndirect=indirectSupported };
+        Console.WriteLine(indirectSupported?"VULKAN optional multiDrawIndirect enabled for rock culling; no DLAA/DLSS enabled.":"VULKAN features unchanged: swapchain + supported FillModeNonSolid; no new 1.4 feature chain or DLAA/DLSS enabled.");
         var priority = 1.0f;
         var queueInfo = new VkDeviceQueueCreateInfo { QueueFamilyIndex = family, QueueCount = 1, QueuePriorities = &priority };
         device = physical.CreateDevice(new Device.CreateInfo
@@ -277,6 +295,13 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             fences[i] = device.CreateFence(new VkFenceCreateInfo { Flags = VkFenceCreateFlags.SignaledBit }, null);
             acquired[i] = device.CreateSemaphore(new VkSemaphoreCreateInfo(), null);
         }
+        if(indirectSupported)
+        {
+            try{rockIndirect=new RockIndirectGpu(device,physical,FramesInFlight,rockCapacity,rockMode==RockIndirectPlan.Mode.Verify);}
+            catch(Exception e) when(e is InvalidDataException or VkResultError or NotSupportedException or IOException)
+            {Console.WriteLine("ROCK INDIRECT FALLBACK: "+e.Message);}
+        }
+        else if(rockMode!=RockIndirectPlan.Mode.Off)Console.WriteLine("ROCK INDIRECT UNAVAILABLE: selected graphics/present queue or multiDrawIndirect capability missing; direct draws retained.");
     }
 
     /// <summary>The size of the frames drawn, in pixels.</summary>
@@ -328,6 +353,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         device.WaitIdle();
         Destroy(mesh);
         mesh = null;
+        // Validate original authored ranges before HDR replaces screen labels by degenerate geometry.
+        var nextIndirectPlan=rockIndirect is null?null:RockIndirectPlan.Create(stageMesh,rockIndirect.Capacity);
         if(hdrEnabled)
         {
             Destroy(hdrStageLabels);hdrStageLabels=null;
@@ -336,6 +363,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             if(separated.Labels.Length>0)hdrStageLabels=Upload(separated.Labels);
         }
         mesh = Upload(stageMesh);
+        rockIndirectPlan=nextIndirectPlan;
+        if(rockIndirect is not null&&rockIndirectPlan is null)Console.WriteLine("ROCK INDIRECT FALLBACK: no supported rock LOD groups; direct draws retained.");
     }
 
     // The whole mesh, or if it has finer levels, those the last update chose.
@@ -465,6 +494,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         mesh?.Lod?.Update(viewProjection, extent.Height);
         var slot = frame % FramesInFlight;
         device.WaitForFences([fences[slot]], true, -1);
+        rockIndirect?.VerifyCompleted(slot);
         var imageIndex = 0;
         if (IsOutOfDate(() => device.AcquireNextImageKHR(swapchain, -1, acquired[slot], default, out imageIndex)))
         {
@@ -475,12 +505,15 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         PrepareMarsHud(slot);
         PrepareFictionalRobots(slot);
         PrepareFlightPose(slot); // fence above guarantees that this mapped slot is no longer in use.
+        rockIndirectSlot=rockIndirect?.Prepare(slot,rockIndirectPlan,mesh?.Lod,viewProjection,Wireframe)>0?slot:-1;
+        if(rockIndirectSlot>=0&&!reportedRockIndirect){Console.WriteLine("ROCK INDIRECT: camera-only compute → indirect draw for existing rock LOD ranges; shadow draws unchanged.");reportedRockIndirect=true;}
         device.ResetFences([fences[slot]]);
         device.ResetCommandPool(pools[slot], VkCommandPoolResetFlags.None);
 
         var cb = commands[slot];
         cb.Begin(new VkCommandBufferBeginInfo { Flags = VkCommandBufferUsageFlags.OneTimeSubmitBit });
         BeginStamps(cb, slot);
+        if(rockIndirectSlot>=0)rockIndirect!.Record(cb,slot);
         var push = new TerrainPush(
             viewProjection,
             new Vector4(sunView.M11, sunView.M21, sunView.M31, sunView.M41),
@@ -614,6 +647,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
                 },
             ],
             fences[slot]);
+        if(rockIndirectSlot>=0)rockIndirect!.Submitted(slot);
         RecordVisualSubmit(capturePath is not null);
         var presentedSwapchain = swapchain;
         var presentIndex = imageIndex;
@@ -632,6 +666,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         if (capturePath is not null)
         {
             device.WaitIdle();
+            rockIndirect?.VerifyCompleted(slot);
             Png.Save(capturePath, new ReadOnlySpan<byte>((byte*)readbackMapped, extent.Width * extent.Height * 4), extent.Width, extent.Height);
         }
 
@@ -646,12 +681,15 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             if (part is null) continue;
             if (ReferenceEquals(part,mesh) && sceneColor && DrawTexturedTerrain(cb,push)) continue;
             if (ReferenceEquals(part,pilotRover)) DrawRover(cb,part,push,sceneColor);
+            else if(sceneColor&&ReferenceEquals(part,mesh)&&TryDrawRockIndirect(cb,part))continue;
             else Draw(cb, part);
         }
         DrawFictionalRobots(cb,sceneColor);
         DrawFlightParts(cb, sceneColor, push);
         DrawMonocycle(cb,push,sceneColor);
     }
+
+    private bool TryDrawRockIndirect(CommandBuffer cb,GpuMesh part)=>rockIndirectSlot>=0&&ReferenceEquals(part,mesh)&&rockIndirect!.Draw(cb,rockIndirectSlot,part.Buffer);
 
     private static void SetArea(CommandBuffer cb, VkExtent2D area)
     {
@@ -663,6 +701,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     public void Dispose()
     {
         device.WaitIdle();
+        rockIndirect?.Dispose();
         SaveStamps();
         visualTiming?.Dispose();
         Destroy(mesh);

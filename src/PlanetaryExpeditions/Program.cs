@@ -218,6 +218,7 @@ internal static partial class Program
                 Environment.GetEnvironmentVariables().Keys.Cast<string>().Any(k=>k.StartsWith("PLANETARY_",StringComparison.OrdinalIgnoreCase)&&
                     k.Contains("_PROBE",StringComparison.OrdinalIgnoreCase)&&Environment.GetEnvironmentVariable(k) is {Length:>0} value&&value!="0")))
                 throw new InvalidDataException("HDR composite is an illustrative scene look, not a diagnostic/provenance capture.");
+            _=RockIndirectPlan.Parse(Environment.GetEnvironmentVariable(RockIndirectPlan.Variable));
             if (Environment.GetEnvironmentVariable("PLANETARY_ROCK_LOOK") == "ids" &&
                 (!options.Hidden || options.CaptureDirectory is null || options.TerrainPath is null || samples != SceneMultisampling.Off ||
                  Environment.GetEnvironmentVariable("PLANETARY_ROCK_PATCH") != "sol4" ||

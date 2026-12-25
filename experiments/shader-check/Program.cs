@@ -5,11 +5,13 @@ using Brutal.ShaderCApi;
 using PlanetaryExpeditions;
 
 if(args is ["--gust-only"]) { DustDevilCheck.GustOnly(ShaderSources.Folder,Check); return; }
+if(args is ["--rock-indirect-only"]){RockIndirectShaderCheck.Run(ShaderSources.Folder,Check);return;}
 var folder = Path.GetFullPath(args.Length > 0 ? args[0] : ShaderSources.Folder);
 
 var shaders = ShaderSources.LoadTerrain(folder);
 MonocycleShaderCheck.Run(folder,Check);
 HdrShaderCheck.Run(folder,Check);
+RockIndirectShaderCheck.Run(folder,Check);
 
 foreach(var isVertex in new[]{true,false})
 {
