@@ -182,3 +182,20 @@ jobs:
       - name: Check synthetic Haar, frozen split, label and HOLD controls
         working-directory: experiments/supercam-lego
         run: go test -count=1 -v ./...
+
+  stereo-reference:
+    name: Calibrated stereo camera oracle (synthetic)
+    if: ${{ toJSON(github.event.repository.private) == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: experiments/stereo-reference/go.mod
+          cache: false
+      - name: Test synthetic camera, rejection and reprojection controls
+        working-directory: experiments/stereo-reference
+        run: go test -count=1 -v ./...
