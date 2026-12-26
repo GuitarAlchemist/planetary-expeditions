@@ -104,7 +104,21 @@ internal sealed class ObservedStereoZone
         area[0] = Vector3.UnitZ;
         area[1] = tilted;
         area[Width] = Vector3.UnitX; // 90-degree crease, must not enter the weighted average
-        var shading = zone.CreaseNormals(area);
+        var links = new byte[points.Length];
+        Link(links, 0, 1); Link(links, 0, Width);
+        // Close endpoints two pixels apart: no accepted edge through the missing middle.
+        int disconnected = 20, connected = 3 * Width + 20;
+        points[disconnected] = new(.02f, 0, -1); points[disconnected+2] = new(.021f, 0, -1);
+        area[disconnected] = Vector3.UnitZ; area[disconnected+2] = tilted;
+        for (int k=0;k<3;k++) points[connected+k] = new(.02f+k*.0005f,.003f,-1);
+        area[connected] = area[connected+1] = Vector3.UnitZ; area[connected+2] = tilted;
+        Link(links, connected, connected+1); Link(links, connected+1, connected+2);
+        var shading = zone.CreaseNormals(area, links);
+        if (shading[disconnected] != Vector3.UnitZ || Vector3.Distance(shading[connected], Vector3.Normalize(3*Vector3.UnitZ+tilted)) > 1e-6f)
+            throw new InvalidDataException("Synthetic normal smoothing crossed disconnected geometry or lost the connected two-hop neighbor.");
+        area[connected+1] = Vector3.UnitX;
+        if (zone.CreaseNormals(area, links)[connected] != Vector3.UnitZ)
+            throw new InvalidDataException("Synthetic normal smoothing crossed an intermediate crease.");
         if (Vector3.Distance(shading[0], Vector3.Normalize(2 * Vector3.UnitZ + tilted)) > 1e-6f ||
             shading[Width + 1] != Vector3.Zero || shading[Width] != Vector3.UnitX)
             throw new InvalidDataException("Synthetic normal smoothing crossed a crease or a gap.");
@@ -231,6 +245,7 @@ internal sealed class ObservedStereoZone
     {
         ValidateVariants(_contract, smooth, pigment, _provenance);
         var normals = new Vector3[_points.Length];
+        var adjacency = smooth ? new byte[_points.Length] : null;
         var triangles = new List<Triangle>(_valid.Count(x => x) * 2);
         var maxEdge = 0f;
         for (var y = 0; y + 1 < Height; y++)
@@ -254,7 +269,7 @@ internal sealed class ObservedStereoZone
             { Add(a, b, d); Add(b, c, d); }
         }
 
-        var shaded = smooth ? CreaseNormals(normals) : null;
+        var shaded = smooth ? CreaseNormals(normals, adjacency!) : null;
         var vertices = ImmutableArray.CreateBuilder<Vertex>(checked(triangles.Count * 3));
         foreach (var t in triangles)
         {
@@ -277,6 +292,7 @@ internal sealed class ObservedStereoZone
             if (facing < 0) cross = -cross;
             normals[ia] += cross; normals[ib] += cross; normals[ic] += cross;
             triangles.Add(new(ia, ib, ic));
+            if (adjacency is not null) { Link(adjacency, ia, ib); Link(adjacency, ib, ic); Link(adjacency, ic, ia); }
             maxEdge = MathF.Max(maxEdge, MathF.Sqrt(edge2));
         }
         void Corner(int i)
@@ -321,7 +337,7 @@ internal sealed class ObservedStereoZone
 
     // One bounded normal-only neighborhood. No interpolation of positions or invented mesh.
     // A 1.5 mm world-space radius and 45-degree crease guard prevent indiscriminate blur.
-    private Vector3[] CreaseNormals(Vector3[] areaNormals)
+    private Vector3[] CreaseNormals(Vector3[] areaNormals, byte[] adjacency)
     {
         var unit = new Vector3[areaNormals.Length];
         for (var i=0;i<unit.Length;i++)
@@ -336,12 +352,40 @@ internal sealed class ObservedStereoZone
                 if((ox==0&&oy==0)||x+ox<0||x+ox>=Width||y+oy<0||y+oy>=Height) continue;
                 var j=(y+oy)*Width+x+ox;
                 if(unit[j]==Vector3.Zero||Vector3.Dot(original,unit[j])<.70710678f) continue;
-                if(Vector3.DistanceSquared(_points[i],_points[j])>.0015f*.0015f) continue;
+                if(Vector3.DistanceSquared(_points[i],_points[j])>.0015f*.0015f || !Connected(i,j)) continue;
                 sum+=unit[j];
             }
             result[i]=Vector3.Normalize(sum);
+            // A candidate must have an actual accepted triangle edge, or two
+            // such edges through another compatible observed normal. This
+            // prevents mixing nearby disconnected islands or crossing a crease.
+            bool Connected(int start,int end)
+            {
+                if(Linked(adjacency,start,end)) return true;
+                for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++)
+                {
+                    if(dx==0&&dy==0||x+dx<0||x+dx>=Width||y+dy<0||y+dy>=Height)continue;
+                    var middle=(y+dy)*Width+x+dx;
+                    if(!Linked(adjacency,start,middle)||!Linked(adjacency,middle,end)||unit[middle]==Vector3.Zero||
+                       Vector3.Dot(original,unit[middle])<.70710678f||Vector3.Dot(unit[middle],unit[end])<.70710678f||Vector3.DistanceSquared(_points[start],_points[middle])>.0015f*.0015f)continue;
+                    return true;
+                }
+                return false;
+            }
         }
         return result;
+    }
+
+    private static byte NeighborBit(int from,int to)
+    {
+        int dx=to%Width-from%Width,dy=to/Width-from/Width;
+        if(Math.Abs(dx)>1||Math.Abs(dy)>1||dx==0&&dy==0)return 0;
+        int bit=(dy+1)*3+dx+1;return (byte)(1<<(bit>4?bit-1:bit));
+    }
+    private static bool Linked(byte[] edges,int a,int b)=>(edges[a]&NeighborBit(a,b))!=0;
+    private static void Link(byte[] edges,int a,int b)
+    {
+        edges[a]|=NeighborBit(a,b);edges[b]|=NeighborBit(b,a);
     }
 
     public void Check()

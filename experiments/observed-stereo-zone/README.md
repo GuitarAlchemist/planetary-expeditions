@@ -50,6 +50,8 @@ and visual overrides. No change to source support, triangles, positions, camera,
 
 - `--observed-zone-smooth` (Sol16 only): one normal-only smoothing pass over a maximum
   two-pixel neighborhood and 1.5 mm world-space radius; preserve a 45° crease bound.
+  Each contributing normal must be connected by at most two **accepted triangle edges**,
+  including the intermediate normal and crease check. Close disconnected islands do not blend.
 - `--observed-zone-pigment` (Sol15 or Sol16): two illustrative pigments blended by
   height relative to the source-specific geometry-only fitted plane (8–25 mm transition).
   Never copy a source photo pixel into the scene. Sol15 uses only its own coefficients.
@@ -59,7 +61,9 @@ big-endian spectral RAD image (not the browse image):
 
     python experiments/observed-stereo-zone/derive-pigment.py --sol 15 --source <pinned-source-dir> --rad <original-private-RAD.IMG> --out <new-private-receipt.json>
 
-Repeat with --sol 16 and its corresponding source. The script checks every input SHA256.
+Repeat with --sol 16 and its corresponding source. The script checks every input SHA256,
+requires finite nonempty bins and a full-rank plane, and refuses to overwrite an existing receipt.
+The no-data guard test is `python -O experiments/observed-stereo-zone/derive-pigment.py --selftest`.
 Geometry determines the plane; 160×160 native-pixel checkerboard blocks reserve held-out
 radiance measurements. The fit uses full measured geometry, but no held-out radiance
 coefficients. Calibration/holdout apparent raised-to-soil channel ratios:
@@ -79,10 +83,12 @@ or both flags for the combined Sol16 mode):
     PlanetaryExpeditions --observed-zone <pinned-Sol16-dir> --observed-zone-check --observed-zone-smooth --observed-zone-pigment
     PlanetaryExpeditions <reference-sun.json> --observed-zone <pinned-Sol16-dir> --observed-zone-smooth --observed-zone-pigment --hidden --seconds 2 --capture-dir <private-output-dir>
 
-Local CPU evidence preserves the stock mesh SHA256 values above. All 8,800,923 Sol16
+Historical prototype evidence (before accepted-edge connectivity hardening) preserved the stock mesh SHA256 values above. All 8,800,923 Sol16
 positions and colors match stock for smoothing; 8,800,750 normals changed (minimum
 normal dot 0.8444713). Its combined pigment patch changes 2,018,744 colors with positions
 and smoothed normals identical. Sol15 pigment changes 1,972,793 colors with all 7,447,926
 positions and normals identical. Synthetic CI tests include crease and gap exclusion,
 per-source pigment endpoints and midpoint, and incompatible-mode refusal. Real GPU and
 motion validation are separate; neither recipe is enabled in the playable scene.
+
+The connected-normal revision adds synthetic disconnected-endpoint, valid two-hop, and intermediate-crease checks. The original private Vulkan parity and normal-change counts describe the previous smoothing prototype, not this revised algorithm; rerendering the revised Sol16 variant is pending. No change to source positions, pigment-only mode, or stock mesh is intended.
