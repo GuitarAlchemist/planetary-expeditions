@@ -81,11 +81,15 @@ internal static class CpuChecks
         {
             SrcSubpass = VK.SUBPASS_EXTERNAL,
             DstSubpass = 0,
-            SrcStageMask = VkPipelineStageFlags.ColorAttachmentOutputBit | VkPipelineStageFlags.LateFragmentTestsBit,
-            DstStageMask = VkPipelineStageFlags.ColorAttachmentOutputBit | VkPipelineStageFlags.EarlyFragmentTestsBit,
-            DstAccessMask = VkAccessFlags.ColorAttachmentWriteBit | VkAccessFlags.DepthStencilAttachmentWriteBit,
+            SrcStageMask = VkPipelineStageFlags.ColorAttachmentOutputBit | VkPipelineStageFlags.EarlyFragmentTestsBit | VkPipelineStageFlags.LateFragmentTestsBit,
+            DstStageMask = VkPipelineStageFlags.ColorAttachmentOutputBit | VkPipelineStageFlags.EarlyFragmentTestsBit | VkPipelineStageFlags.LateFragmentTestsBit,
+            SrcAccessMask = VkAccessFlags.ColorAttachmentWriteBit | VkAccessFlags.DepthStencilAttachmentWriteBit,
+            DstAccessMask = VkAccessFlags.ColorAttachmentWriteBit | VkAccessFlags.DepthStencilAttachmentWriteBit |
+                VkAccessFlags.ColorAttachmentReadBit | VkAccessFlags.DepthStencilAttachmentReadBit,
         };
-        Check(Bytes([SceneMultisampling.Dependency(One)]).SequenceEqual(Bytes([waits])), "off: the same dependency, byte for byte");
+        Check(Bytes([SceneMultisampling.Dependency(One)]).SequenceEqual(Bytes([waits])), "off: shared depth writes have explicit memory dependency");
+        Check(Bytes([SceneMultisampling.Dependency(One)]).SequenceEqual(Bytes([SceneMultisampling.Dependency(Two)])),
+            "off/on: shared depth synchronization equivalent; attachments stay distinct");
     }
 
     private static void PassWhenOn()

@@ -68,8 +68,9 @@ internal static class SceneMultisampling
     }
 
     /// <summary>
-    /// What the pass waits for. Both frames in flight use the same colour and depth images, on one queue. With several
-    /// samples it names the previous frame's writes too, so this frame's clears cannot overtake them. Off, it is unchanged.
+    /// What the pass waits for. Both frames in flight share the depth image,
+    /// including single-sample HDR display; prior writes must finish and be
+    /// available before this pass clears it. Multisampled colour is shared too.
     /// </summary>
     internal static VkSubpassDependency Dependency(VkSampleCountFlags samples)
     {
@@ -82,8 +83,6 @@ internal static class SceneMultisampling
             DstStageMask = VkPipelineStageFlags.ColorAttachmentOutputBit | VkPipelineStageFlags.EarlyFragmentTestsBit,
             DstAccessMask = writes,
         };
-        if (samples == Off) return dependency;
-
         const VkPipelineStageFlags stages = VkPipelineStageFlags.ColorAttachmentOutputBit
             | VkPipelineStageFlags.EarlyFragmentTestsBit | VkPipelineStageFlags.LateFragmentTestsBit;
         return dependency with
