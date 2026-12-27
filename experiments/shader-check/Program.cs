@@ -4,6 +4,7 @@
 using Brutal.ShaderCApi;
 using PlanetaryExpeditions;
 
+if(args is ["--rotor-visual-only"]){IngenuityRotorVisualCheck.Run();return;}
 if(args is ["--gust-only"]) { DustDevilCheck.GustOnly(ShaderSources.Folder,Check); return; }
 if(args is ["--rock-indirect-only"]){RockIndirectShaderCheck.Run(ShaderSources.Folder,Check);return;}
 var folder = Path.GetFullPath(args.Length > 0 ? args[0] : ShaderSources.Folder);
@@ -28,6 +29,7 @@ foreach (var (name, spirv) in new[] { ("terrain.vert", shaders.Vertex), ("terrai
 
 GeologyPocketMaterialCheck.Run(folder,Check);
 RotorExposureCheck.Run(Check);
+IngenuityRotorVisualCheck.Run();
 foreach(var lean in new[]{false,true})
 {
     var rotorVertex = PilotShaderSources.FlightVertex(folder,"rotor-exposure.vert",lean);
