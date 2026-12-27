@@ -32,7 +32,7 @@ internal sealed partial class RobotPilot
     {
         if (!heliVisible) return [];
         var pose = new Pose(flight.Position,Matrix4x4.CreateRotationY(MathF.PI-flight.Yaw));
-        var spin = flight.RotorTime*5f;
+        var spin = FlightPresentation.LegacySpin(flight.RotorTime,FlightPresentation.NominalLegacyEnabled);
         return [..heliBody.SelectMany(part => Place(part,pose,HelicopterScale)),
             ..Place(rotors[0],pose,HelicopterScale,spin),
             ..Place(rotors[1],pose,HelicopterScale,-spin)];

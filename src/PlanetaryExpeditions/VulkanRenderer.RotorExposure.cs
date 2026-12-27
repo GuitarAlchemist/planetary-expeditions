@@ -11,14 +11,16 @@ internal sealed unsafe partial class VulkanRenderer
     private readonly GpuMesh?[] exposureHubs = new GpuMesh?[2];
     private readonly GpuMesh?[] exposureVeils = new GpuMesh?[2];
     private VkPipeline? rotorExposurePipeline;
+    private bool rotorExposureStable;
     private bool ActiveRotorExposure => rotorExposurePipeline.HasValue && sampledFlightActive;
 
     private void InitializeRotorExposure(Vertex[][] parts)
     {
         if (!RotorExposure.Enabled) return;
+        rotorExposureStable=RotorExposure.StableEnabled; // immutable for the allocated veil
         for(int i=0;i<2;i++)
         {
-            var bake=RotorExposure.Bake(parts[i+1],FlightPresentation.VisualRpm);
+            var bake=RotorExposure.Bake(parts[i+1],FlightPresentation.VisualRpm,rotorExposureStable);
             if(bake.Hub.Length>0) exposureHubs[i]=Upload(bake.Hub);
             exposureVeils[i]=Upload(bake.Exposure);
         }
@@ -28,6 +30,7 @@ internal sealed unsafe partial class VulkanRenderer
         {
             fragment=Shader(device,ShaderSources.Compile(PilotShader("rotor-exposure.frag"),ShaderKind.FragmentShader));
             rotorExposurePipeline=Pipeline(device,layout,renderPass,vertex,fragment,veil:true,instancePose:true);
+            Console.WriteLine(rotorExposureStable?"INGENUITY ROTOR visual full-turn mean veil allocated; active-only, sharp shadow unchanged, pixels NOT_MEASURED":"INGENUITY ROTOR finite shutter veil allocated; active-only, sharp shadow unchanged");
         }
         finally
         {
@@ -44,7 +47,9 @@ internal sealed unsafe partial class VulkanRenderer
         var slot=frame%FramesInFlight;
         for(int i=0;i<2;i++)
         {
-            cb.BindVertexBuffer(1,flightPoses[slot,i+1]!.Buffer);
+            // Full-turn mean has no blade phase: use body pose/tilt to avoid
+            // rotating an otherwise invariant circular tessellation.
+            cb.BindVertexBuffer(1,flightPoses[slot,rotorExposureStable?0:i+1]!.Buffer);
             if(exposureVeils[i] is {} veil) Draw(cb,veil);
         }
     }

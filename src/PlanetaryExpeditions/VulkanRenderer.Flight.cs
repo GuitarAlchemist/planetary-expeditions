@@ -21,7 +21,11 @@ internal sealed unsafe partial class VulkanRenderer
     /// <summary>Upload the three local meshes once. The parked mesh remains the witness before takeoff.</summary>
     public void InitializeFlightParts(Vertex[][] parts)
     {
-        if (!FlightPresentation.Enabled || parts.Length == 0) return;
+        if (!FlightPresentation.Enabled || parts.Length == 0)
+        {
+            if(RotorExposure.StableEnabled)Console.WriteLine("INGENUITY ROTOR stable veil HOLD: actual instanced source parts required; legacy visual unchanged");
+            return;
+        }
         if (flightParts is not null || parts.Length != FlightPresentation.PartCount || parts.Any(p => p.Length == 0))
             throw new InvalidOperationException("Expected body and two nonempty rotor streams exactly once.");
         if (materialHelicopter is not null && flightMaterialParts is null)

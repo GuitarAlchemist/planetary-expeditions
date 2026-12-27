@@ -12,7 +12,9 @@ internal static class RotorExposure
     public static double ExposureDegrees(double rpm) => rpm * 360 / 60 * ShutterSeconds;
     // Odd count centers the quadrature on the displayed phase; one-degree azimuth sampling.
     private static int ShutterSamples(double rpm) => Math.Clamp(2 * (int)Math.Round((ExposureDegrees(rpm) - 1) / 2) + 1, 1, AzimuthSamples - 1);
-    public static bool Enabled => Environment.GetEnvironmentVariable("PLANETARY_ROTOR_EXPOSURE") == "1";
+    internal const string StableFlag="PLANETARY_ROTOR_EXPOSURE_STABLE";
+    internal static bool StableEnabled=>Environment.GetEnvironmentVariable(StableFlag)=="1";
+    public static bool Enabled => Environment.GetEnvironmentVariable("PLANETARY_ROTOR_EXPOSURE") == "1" || StableEnabled;
     public static double PatternHz(double rpm) => 2 * rpm / 60;
     public static double AliasHz(double rpm, double samplingHz) =>
         Math.IEEERemainder(PatternHz(rpm), samplingHz);
@@ -44,7 +46,7 @@ internal static class RotorExposure
         return hub.ToArray();
     }
 
-    public static Meshes Bake(Vertex[] rotor, double rpm)
+    public static Meshes Bake(Vertex[] rotor, double rpm,bool stable=false)
     {
         if (rotor.Length == 0 || rotor.Length%3 != 0) throw new ArgumentException("Expected rotor triangles.");
         static Vector2 Xz(Vector3 p) => new(p.X,p.Z);
@@ -83,6 +85,17 @@ internal static class RotorExposure
                     if(!blade.Contains(p)) continue;
                     occupied[k]=1; colors[k]=blade.Color; break;
                 }
+            }
+            // The optional full-turn mean is a phase-invariant visual proxy,
+            // not the camera shutter or a physical disc. Average exact
+            // silhouette occupancy and color once, with no brightness gain.
+            if(stable)
+            {
+                var hits=occupied.Sum();var color=Vector3.Zero;
+                foreach(var c in colors)color+=c;
+                for(int k=0;k<AzimuthSamples;k++)
+                    bands[i,k]=(r,i==RadialIntervals?0:hits/(float)AzimuthSamples,hits>0?color/hits:Vector3.Zero);
+                continue;
             }
             for(int k=0;k<AzimuthSamples;k++)
             {

@@ -21,6 +21,8 @@
     <Compile Include="../../src/PlanetaryExpeditions/PilotShaderSources.cs" Link="App/PilotShaderSources.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Exploration/Monocycle/MonocyclePrototype.cs" Link="App/MonocyclePrototype.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Ingenuity/RotorExposure.cs" Link="App/RotorExposure.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Ingenuity/FlightPresentation.cs" Link="App/FlightPresentation.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Ingenuity/DroneFlight.cs" Link="App/DroneFlight.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/PebbleLayout.cs" Link="App/PebbleLayout.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/GeologyPocketMaterial.cs" Link="App/GeologyPocketMaterial.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/GravelPrototype.cs" Link="App/GravelPrototype.cs" />
