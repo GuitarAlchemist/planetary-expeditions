@@ -120,3 +120,4 @@ var returnPose = telescope.Close();
 Check(!telescope.Active && returnPose.Eye==eye && returnPose.Target==target && returnPose.VerticalFov==wideFov,
     "closing actual optics restores the exact walking pose and FOV");
 RoverCheck.Run(Check);
+R64VirtualRouteProfileCheck.Run(Check);
