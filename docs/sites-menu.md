@@ -67,6 +67,7 @@ own switch, off until it is `1`, because none has been qualified on a real card 
 
 `PLANETARY_SOLID_ROCKS=1`, or `Start-Sites.ps1 -SolidRocks`, turns them all on; `0` for one of them then keeps that one out. The
 bricks' own stones are in the same list (`SiteStones.cs`). The script opens Jezero with `jezero-arrivee-roches`, the thinner stones.
+It clears first every setting it knows, so that nothing left over from an earlier run turns rocks on.
 
 ## Candor's look
 

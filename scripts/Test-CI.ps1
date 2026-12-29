@@ -53,6 +53,8 @@ try {
     Invoke-DotNet run --project experiments/sites-check --no-build -c $Configuration
     # Its real shaders, compiled beside the renderer with made-up settings: every map read must be the one bound, and the wrong ones refused.
     Invoke-DotNet run --project experiments/sites-check --no-build -c $Configuration -- --shaders $shaders
+    # The script that opens the list, with a stand-in for dotnet: nothing left over from an earlier run reaches the app.
+    & ./scripts/Test-StartSites.ps1
     # Made-up rocks: the rover, the drone and the walker stop, climb or go around; the NASA models and measured rocks are local-only.
     Invoke-DotNet run --project experiments/solid-rocks --no-build -c $Configuration
     Invoke-DotNet run --project experiments/demo-dsl --no-build -c $Configuration
