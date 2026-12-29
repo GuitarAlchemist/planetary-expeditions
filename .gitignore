@@ -3,6 +3,8 @@
 /bin/
 /obj/
 *.user
+/experiments/camera-place-check/bin/
+/experiments/camera-place-check/obj/
 /experiments/gravel-prototype/bin/
 /experiments/gravel-prototype/obj/
 /experiments/real-text-check/bin/

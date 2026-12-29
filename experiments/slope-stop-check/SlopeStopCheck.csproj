@@ -1,0 +1,11 @@
+<Project>
+
+  <!-- The same windowless part of the app as walk-camera, and the slope stop. -->
+  <Import Project="../walk-camera/WalkCameraCheck.csproj" />
+
+  <ItemGroup>
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\SlopeStop.cs" Link="App\SlopeStop.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\WalkGrid.cs" Link="App\WalkGrid.cs" />
+  </ItemGroup>
+
+</Project>

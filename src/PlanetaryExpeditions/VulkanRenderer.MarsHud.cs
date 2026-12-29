@@ -7,7 +7,7 @@ namespace PlanetaryExpeditions;
 
 internal sealed unsafe partial class VulkanRenderer
 {
-    private int MarsHudCapacity => TvHud.Enabled(Environment.GetEnvironmentVariable(TvHud.Variable))?262144:Environment.GetEnvironmentVariable(LocationPopover.Variable)=="1" ? 98304 : compactSectorVertices.Length==0 ? 32768 : 65536;
+    private int MarsHudCapacity => TvHud.Enabled(Environment.GetEnvironmentVariable(TvHud.Variable))?262144:Environment.GetEnvironmentVariable(LocationPopover.Variable)=="1" ? (JezeroPlaces.Enabled?JezeroPlaces.HudCapacity:98304) : compactSectorVertices.Length==0 ? 32768 : 65536;
     private sealed record MarsHudBuffer(VkBuffer Buffer, VkDeviceMemory Memory, nint Address);
     private readonly MarsHudBuffer?[] marsHudBuffers = new MarsHudBuffer?[FramesInFlight];
     private readonly Vertex[]?[] marsHudUploaded = new Vertex[]?[FramesInFlight];

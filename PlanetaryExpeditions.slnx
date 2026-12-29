@@ -13,6 +13,7 @@
     <Project Path="experiments/demo-dsl/DemoDsl.csproj" />
     <Project Path="experiments/real-text-check/RealTextCheck.csproj" />
     <Project Path="experiments/msaa-check/MsaaCheck.csproj" />
+    <Project Path="experiments/camera-place-check/CameraPlaceCheck.csproj" />
   </Folder>
   <Folder Name="/Render Harness/">
     <Project Path="experiments/temporal-contract/TemporalContract.csproj" />

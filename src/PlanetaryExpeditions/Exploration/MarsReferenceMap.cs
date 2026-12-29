@@ -3,7 +3,14 @@ using System.Numerics;
 
 namespace PlanetaryExpeditions;
 
-internal enum MarsSite { Jezero, EnchantedLake, TurquoiseBay, BrightAngel }
+internal enum MarsSite
+{
+    Jezero, EnchantedLake, TurquoiseBay, BrightAngel,
+    // Opt-in catalogue only, see JezeroPlaces. Existing values are unchanged.
+    WrightBrothersField, VanZylOverlook, Rochette, SouthSeitah, LandingGear, Kodiak, WildcatSkinner, ThreeForks, Belva,
+    ValinorHills, NeretvaDunes, MountWashburn, CheyavaFalls, FreyaCastle, FarawayRock, LookoutHill, WitchHazelHill,
+    Falbreen, Phippsaksla, Honeyguide, CrocodileBridge, IdubiPanorama, Arathusa, Arbot, IdubiSilica,
+}
 internal sealed record MarsReference(MarsSite Id,string Name,MarsLocation Place,string Station,int Sol,string CheckedDate,bool IsWaypoint);
 
 /// <summary>North-up schematic reference chart, not a map of reconstructed terrain or a route planner.</summary>
@@ -19,7 +26,11 @@ internal static class MarsReferenceMap
     ]);
     private static readonly MarsLocation Origin=Sites[0].Place;
     // Fixed regional chart in local approximate Mars metres. No invented contour or route.
-    private const float West=-9300,East=1400,South=-900,North=4100;
+    private static float West=>JezeroPlaces.Enabled?JezeroPlaces.West:-9300;
+    private static float East=>JezeroPlaces.Enabled?JezeroPlaces.East:1400;
+    private static float South=>JezeroPlaces.Enabled?JezeroPlaces.South:-900;
+    private static float North=>JezeroPlaces.Enabled?JezeroPlaces.North:4100;
+    private static IEnumerable<MarsLocation> Marked=>JezeroPlaces.Enabled?JezeroPlaces.All.Select(p=>p.Place):Sites.Select(s=>s.Place);
     internal readonly record struct Projection(HudRect Map,Vector2 Center,float PixelsPerMetre)
     {
         public MarsLocation LocationAt(Vector2 pixel)=>Origin.Offset((pixel.X-Center.X)/PixelsPerMetre+(West+East)/2, -(pixel.Y-Center.Y)/PixelsPerMetre+(South+North)/2);
@@ -54,17 +65,18 @@ internal static class MarsReferenceMap
     public static ObserverMark? ObserverAt(Projection chart,MarsLocation location)
     {
         if(chart.Point(location) is not {} exact)return null;
-        if(!Sites.Any(site=>chart.Point(site.Place) is {} p&&Vector2.DistanceSquared(exact,p)<14*14))return new(exact,exact);
+        if(!Marked.Any(place=>chart.Point(place) is {} p&&Vector2.DistanceSquared(exact,p)<14*14))return new(exact,exact);
         // At regional scale the simulated observer can coincide with the rover's old reference position.
         // Keep the reference pin readable: the observer's icon gets a leader to its exact chart point.
         var shifted=exact+new Vector2(exact.X<chart.Map.X+chart.Map.Width-40?26:-26,exact.Y>chart.Map.Y+30?-24:24);
         return new(exact,shifted);
     }
-    public static MarsSite? Pick(int width,int height,Vector2 point)
+    public static MarsSite? Pick(int width,int height,Vector2 point,MarsSite? current=null)
     {
         if(!LocationPopover.Fits(width,height))return null;
         var projection=For(width,height);
         if(!projection.Map.Contains(point))return null;
+        if(JezeroPlaces.Enabled)return JezeroPlaces.Pick(JezeroPlaces.All.Select(p=>(p.Id,projection.Point(p.Place)!.Value)).ToArray(),point,current);
         var candidates=Sites.Select(p=>(p.Id,Distance:projection.Point(p.Place) is {} at?Vector2.DistanceSquared(at,point):float.PositiveInfinity))
             .Where(p=>p.Distance<=12*12).OrderBy(p=>p.Distance).ThenBy(p=>p.Id).ToArray();
         return candidates.Length==0?null:candidates[0].Id;
@@ -89,7 +101,8 @@ internal static class MarsReferenceOverlay
         var selected=MarsReferenceMap.Find(sample.Selected);
         Word(fr?"JEZERO / CARTE DE RÉFÉRENCE":"JEZERO / REFERENCE MAP",new(card.X+11,card.Y+16),15,Accent,Panel);
         // Draw labels in front of markers and map background; the app's unlit path uses first equal-depth fragment.
-        foreach(var site in MarsReferenceMap.Sites)
+        if(JezeroPlaces.Enabled)Places();
+        else foreach(var site in MarsReferenceMap.Sites)
         {
             var at=chart.Point(site.Place)!.Value;
             int dy=site.Id is MarsSite.BrightAngel or MarsSite.EnchantedLake?-14:14;
@@ -131,7 +144,8 @@ internal static class MarsReferenceOverlay
         Box(map,Field);
 
         string[] details;
-        if(selected is {} chosen)
+        if(JezeroPlaces.Enabled&&JezeroPlaces.Find(sample.Selected) is {} place)details=JezeroPlaces.Details(place,fr);
+        else if(selected is {} chosen)
         {
             details=[chosen.Name+" / "+chosen.Station,
                 string.Create(CultureInfo.InvariantCulture,$"{chosen.Place.Latitude:F5}°N  {chosen.Place.Longitude:F5}°E   Sol {chosen.Sol}"),
@@ -149,11 +163,41 @@ internal static class MarsReferenceOverlay
                 (fr?"Simulés locaux : rover ":"Local simulated: rover ")+(sample.RoverMetres is {} r?$"~{r} m":"–")+(fr?" / hélico ":" / heli ")+(sample.HeliMetres is {} helicopter?$"~{helicopter} m":"–")];
         }
         for(int i=0;i<details.Length;i++) Word(details[i],new(card.X+11,bottom+12+17*i),i==0?14:12,i==0?Accent:Ink,Panel);
-        Word(fr?"Diamant : ancre | Cercle : passage | Flèche : vue":"Diamond: anchor | Circle: waypoint | Arrow: view",new(card.X+11,card.Y+card.Height-16),11,Accent,Panel);
+        Word(JezeroPlaces.Enabled?(fr?"Rond : rover | Losange : ancre | Anneau : approximatif":"Circle: rover | Diamond: anchor | Ring: approximate"):
+            fr?"Diamant : ancre | Cercle : passage | Flèche : vue":"Diamond: anchor | Circle: waypoint | Arrow: view",new(card.X+11,card.Y+card.Height-16),11,Accent,Panel);
         Box(new(card.X,card.Y,3,card.Height),Accent);
         Box(card,Panel);
         return [..mesh];
 
+        void Places()
+        {
+            var taken=new List<HudRect>{new(map.X+map.Width-26,map.Y+4,24,30),new(map.X+4,bottom-28,(int)(chart.PixelsPerMetre*2000)+14,26)};
+            if(topography is not null)taken.Add(new(map.X+4,map.Y+4,235,18));
+            if(sample.Location is {} seen&&MarsReferenceMap.ObserverAt(chart,seen) is {} viewer)taken.Add(new((int)viewer.Icon.X-11,(int)viewer.Icon.Y-11,22,22));
+            var labels=JezeroPlaces.Labels(chart,(text,size)=>font.Layout(text,size).Width,sample.Selected,fr,[..taken]);
+            foreach(var label in labels)
+                Word(label.Text,new(label.Box.X+2,label.Box.Y+label.Box.Height*.5f),label.Size,label.Id==sample.Selected?Accent:Ink,Field);
+            // The selected marker first: it stays on top of its neighbours.
+            foreach(var p in JezeroPlaces.All.OrderBy(p=>p.Id==sample.Selected?0:1))
+            {
+                var at=chart.Point(p.Place)!.Value;
+                if(p.Id==sample.Selected)Circle(at,9,Accent,Field,outlineOnly:true);
+                switch(p.Kind)
+                {
+                    case JezeroPlaceKind.RoverStop: Circle(at,4,Waypoint,Field,sides:8); break;
+                    case JezeroPlaceKind.Anchor: Diamond(at,4.5f,Anchor); break;
+                    case JezeroPlaceKind.ApproximateSector: Circle(at,MathF.Max(6,p.UncertaintyMetres*chart.PixelsPerMetre),Anchor,Field,outlineOnly:true); break;
+                    default: Triangle(at+new Vector2(0,-4.5f),at+new Vector2(4.5f,3.5f),at+new Vector2(-4.5f,3.5f),Waypoint); break;
+                }
+            }
+            foreach(var label in labels)
+            {
+                // A thin leader from the marker to the nearest edge of its label.
+                var edge=Vector2.Clamp(label.At,new(label.Box.X,label.Box.Y),new(label.Box.X+label.Box.Width,label.Box.Y+label.Box.Height));
+                var d=edge-label.At;
+                if(d.Length()>9)Line(label.At+Vector2.Normalize(d)*5,edge,label.Id==sample.Selected?Accent:Ink,.5f);
+            }
+        }
         void Word(string text,Vector2 left,int size,Vector3 colour,Vector3 background)
         {
             var layout=font.Layout(text,size);
@@ -162,11 +206,11 @@ internal static class MarsReferenceOverlay
         }
         void Box(HudRect r,Vector3 color)=>Quad(new(r.X,r.Y),new(r.X+r.Width,r.Y),new(r.X+r.Width,r.Y+r.Height),new(r.X,r.Y+r.Height),color);
         void Diamond(Vector2 p,float r,Vector3 color)=>Quad(p+new Vector2(0,-r),p+new Vector2(r,0),p+new Vector2(0,r),p+new Vector2(-r,0),color);
-        void Circle(Vector2 p,float radius,Vector3 color,Vector3 center,bool outlineOnly=false)
+        void Circle(Vector2 p,float radius,Vector3 color,Vector3 center,bool outlineOnly=false,int sides=20)
         {
-            for(int i=0;i<20;i++)
+            for(int i=0;i<sides;i++)
             {
-                float a=MathF.Tau*i/20,b=MathF.Tau*(i+1)/20;
+                float a=MathF.Tau*i/sides,b=MathF.Tau*(i+1)/sides;
                 var u=new Vector2(MathF.Cos(a),MathF.Sin(a));var v=new Vector2(MathF.Cos(b),MathF.Sin(b));
                 Quad(p+u*(radius-1.5f),p+u*radius,p+v*radius,p+v*(radius-1.5f),color);
                 if(!outlineOnly)Triangle(p,p+u*(radius-1.5f),p+v*(radius-1.5f),center);

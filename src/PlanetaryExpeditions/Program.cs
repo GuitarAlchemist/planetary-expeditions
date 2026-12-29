@@ -56,11 +56,13 @@ internal static partial class Program
         }
         if(fictionalVideo&&args.Length>0&&(args[0].StartsWith("--telescope-",StringComparison.Ordinal)||args[0].StartsWith("--native-",StringComparison.Ordinal)||args[0] is "--temporal-near-witness" or "--neural-material-witness"))
         {Console.Error.WriteLine("Cannot start: fictional video cannot run another witness.");return 2;}
+        if(args is ["--camera-place",..])return RunCameraPlace(args);
         if(args is ["--native-metric-bricks",var brickSource,var brickOut])
         {try{NativeMetricBricks.Export(brickSource,brickOut);return 0;}catch(Exception e){Console.Error.WriteLine(e.Message);return 2;}}
         if(args is ["--native-metric-bricks-verify",var verifySource,var verifyOut])
         {try{NativeMetricBricks.Verify(verifySource,verifyOut);return 0;}catch(Exception e){Console.Error.WriteLine(e.Message);return 2;}}
         if(args is ["--native-metric-bricks-selftest"]){NativeMetricBricks.Check();return 0;}
+        if(args is [CandorCapture.Argument,..])return RunCandorCapture(args);
         if(args is ["--native-coupon-check",var nativeCheck])
         {try{NativeReferenceCoupon.Load(nativeCheck);return 0;}catch(Exception e){Console.Error.WriteLine(e.Message);return 2;}}
         if(args is ["--native-coupon-selftest"]){NativeReferenceCoupon.Check();return 0;}
