@@ -20,7 +20,7 @@ has one texel per 6 cm. A folder made for another tile, with a changed byte, ano
 
 `PLANETARY_SITE_BRICKS_STEP` lays them one at a time: `soil-color`, `large-ripples`, `slabs`, `small-ripples`, `stones`, `far-soil`.
 
-The bricks are blocks of the Lego graph (`site-*` in lego-graph-spec.fs, rules in lego-site.fs). `graphs/` holds the four
+The bricks are blocks of the Lego graph (`site-*` in lego-graph-spec.fs, rules in lego-site.fs). `graphs/` holds the
 recipes. `lego-reconstruction.fsx --site-graph GRAPH NEW-OUTPUT RECEIPT...` joins a site's receipts into one recipe, always
 HOLD and `renderAllowed=false`: the graph never turns the picture on.
 

@@ -76,8 +76,13 @@ make it are not here yet. Every file is known by its SHA-256, so a folder made o
 | Argyre | `DTEEC_003156_1280_002655_1280_A01` | `PSP_002655_1280` |
 | Eagle | `DTEEC_021747_1780_022380_1780_U01` | `ESP_021747_1780`, `ESP_022380_1780` |
 | Phoenix | `DTEPC_008591_2485_008644_2485_U01` | `PSP_008591_2485`, `PSP_008644_2485` |
+| Viking 1 | `DTEEC_001521_2025_001719_2025_U01` | `PSP_001521_2025`, `PSP_001719_2025` |
+| Viking 2 | `DTEEC_002055_2280_001976_2280_A01` | `PSP_002055_2280`, `PSP_001976_2280` |
+| Pathfinder | `DTEEC_002391_1995_001890_1995_A01` | `PSP_002391_1995`, `PSP_001890_1995` |
+| Spirit | `DTEEC_001513_1655_001777_1650_U01` | `PSP_001513_1655`, `PSP_001777_1650` |
+| Gale, Namib dune | `MSL_Gale_DEM_Mosaic_1m_v3` (USGS, public domain) | `MSL_Gale_Orthophoto_Mosaic_25cm_v3` |
 
-Far away: MOLA, 463 m. Credits: NASA/JPL-Caltech/University of Arizona, USGS, NASA/GSFC. Assumed hues follow the natural tones of NASA's
+Far away: MOLA, 463 m, and HRSC with MOLA at Gale. Credits: NASA/JPL-Caltech/University of Arizona, USGS, NASA/GSFC, ESA/DLR/FU Berlin. Assumed hues follow the natural tones of NASA's
 PIA16800 (NASA/JPL-Caltech/MSSS), taken at Gale. NASA endorses none of this.
 
 ## Known limits
@@ -87,6 +92,9 @@ PIA16800 (NASA/JPL-Caltech/MSSS), taken at Gale. NASA endorses none of this.
   textures read and bound agree (`sites-check` with `shaders`); the trial's exact message is still needed.
 - Kept red, thresholds unchanged, among others: mean brightness of the delta's slabs seen from above, 8.9 % off the photo for 6 % allowed; shade missing at
   the foot of stones under a high sun (60 degrees), 23 to 44 % for 15 % allowed.
+- Kept red at the new places: Viking 1's photo lies 2.0 m east of the relief's slopes for 1.5 m allowed; the skyline of Gale is not settled; half of Viking 2's
+  rocks, the smaller ones, are not confirmed one by one.
+- The wheels go through the small dunes and the ledges: those are for the eye only.
 - No place was compared with a photo taken on its ground. Likeness is not claimed.
 
 ## Checks
