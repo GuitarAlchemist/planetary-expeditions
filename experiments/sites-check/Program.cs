@@ -79,6 +79,17 @@ internal static class SitesCheck
             Check($"nor is the tile with its {name} a hair off", off != told && !Read(off, samples).IsJezeroLanding);
         }
 
+        // The picture of the ground and the holes in it come from more than the samples: each of these would change one or the other.
+        foreach (var (what, from, to) in new[]
+        {
+            ("one of its own heights taken for a missing sample", "\"noData\"\\s*:\\s*-3.4028227E\\+38", "\"noData\": -2568.94091796875"), ("another column of the mosaic", "\"firstColumn\"\\s*:\\s*13250", "\"firstColumn\": 13251"),
+            ("another row of the mosaic", "\"firstRow\"\\s*:\\s*13057", "\"firstRow\": 13056"), ("another mosaic", "_blend40\"", "_blend41\""), ("a word that it is only for the eye", "^\\{", "{ \"visualOnly\": true,"),
+        })
+        {
+            var off = Regex.Replace(told, from, to);
+            Check($"nor is the tile with {what}", off != told && !Read(off, samples).IsJezeroLanding);
+        }
+
         var others = Directory.EnumerateFiles(places, "*.json", SearchOption.AllDirectories).Where(f => File.Exists(Path.ChangeExtension(f, ".f32"))).Select(f => { try { return TerrainTile.Load(f); } catch (Exception e) when (e is InvalidDataException or JsonException) { return null; } }).OfType<TerrainTile>().ToArray();
         Check("nor is the tile of any other place, though each has an anchor", others.Length > 0 && !others.Any(t => t.IsJezeroLanding), $"{others.Length} tiles");
     }

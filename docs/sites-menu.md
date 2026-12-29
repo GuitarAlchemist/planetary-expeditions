@@ -40,7 +40,7 @@ With `PLANETARY_JEZERO_PLACES=1` and the globe on, the list also opens the map o
 
 ## How it works
 
-The list opens on the app's own Jezero only: its samples, frame and anchor must be the ones of the tile the app starts with.
+The list opens on the app's own Jezero only: its samples and all that is read of its description must be those of the tile the app starts with.
 
 A place is read and checked away from the frames; the old one stays on screen until it is whole. Every file, the descriptions
 included, must have the length and SHA-256 written in `Sites/SitePins.cs`; it is held open while it is read, and links and
