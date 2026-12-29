@@ -8,6 +8,8 @@
 //   SITE_STONE_SKY    1: so does the share of sky that the stone hides at its foot. 0: a ring, the older way.
 // Layers 2k and 2k+1, one cell per texel, stone k: offset from the cell's middle x, z, width, height; cosine, sine, shape, egg's radius.
 // Layers from 6: the shapes, one metre wide, 48 texels each. x: height of the top over the ground, on +-0.56 m. y: share of sky left, on +-1.2 m.
+//   SITE_STONE_TAIL      1: loose sand gathers behind a stone, a tail that dies out in two stone widths. 0: none.
+//   SITE_TAIL_TOWARDS    the way it points, degrees from north by east: PUBLISHED at Jezero, 285 +- 15 (Herkenhoff et al. 2023). Its form is INVENTED.
 layout(set=1,binding=2) uniform sampler2DArray siteStones;
 const int SITE_SHAPE_TEXELS = 48;
 
@@ -41,16 +43,33 @@ float stoneBlocks(int shape, vec2 q, vec2 towards, float climb, float top)
         float t = clamp(best + (float(i) - 1.5) * 0.4 * pace, from, to);
         most = max(most, stoneShape(shape, q + towards * t, 0.56).x - climb * t);
     }
+    // Ground seen where the shape says there is stone: the soil stands higher there than the plane the stone was set on.
+    // The ray starts from that soil. Without it a thin black line stayed on the sunny side, where the ground is uneven.
+    if (SITE_STONE_GRAIN > 0.0) most -= max(stoneShape(shape, q, 0.56).x, 0.0);
     return most;
 }
 
-// x: share of the sun left, y: share of the sky left. p: east, south. n: the ground's own normal.
-vec2 stoneShade(vec2 p, vec3 n, vec3 toSun, float footprint)
+// Sand behind one stone. from: the stone's middle to p, in stone widths. x, y: slope east and south, z: height, w: how much of the ground it covers.
+vec4 sandTail(vec2 from, vec2 towards, vec2 ragged)
 {
+    const float TAIL = 2.1, HIGH = 0.13;
+    vec2 across = vec2(-towards.y, towards.x);
+    float u = dot(from, towards) + ragged.x, v = dot(from, across) + ragged.y, left = 1.0 - u / TAIL, half_ = 0.46 * left;
+    if (u < 0.0 || left <= 0.02 || abs(v) >= half_) return vec4(0.0);
+    float q = v / half_, arch = 1.0 - q * q, high = HIGH * left * arch * arch;
+    return vec4(towards * (-HIGH * arch * arch / TAIL) + across * (-4.0 * HIGH * left * q * arch / half_), high, smoothstep(0.0, 0.5, arch) * smoothstep(0.02, 0.35, left));
+}
+
+// x: share of the sun left, y: share of the sky left. p: east, south. n: the ground's own normal.
+vec2 stoneShade(vec2 p, vec3 n, vec3 toSun, float footprint, out vec4 tail)
+{
+    tail = vec4(0.0);
     if (SITE_STONE_HALF <= 0.0 || footprint > 0.12 || max(abs(p.x), abs(p.y)) > SITE_STONE_HALF - 2.0) return vec2(1.0);
     int size = textureSize(siteStones, 0).x;
     float cell = 2.0 * SITE_STONE_HALF / float(size), flatSun = max(length(toSun.xz), 1e-4), climb = dot(n, toSun) / (n.y * flatSun);
     vec2 towards = toSun.xz / flatSun, open = vec2(1.0);
+    vec2 behind = vec2(sin(radians(SITE_TAIL_TOWARDS)), -cos(radians(SITE_TAIL_TOWARDS))), ragged = vec2(0.0);
+    if (SITE_STONE_TAIL > 0.0) ragged = vec2(0.30, 0.16) * turnedBand(p, vec2(0.72, 0.69), vec2(4.9, 2.2), footprint, 0.13).x + vec2(0.0, 0.07) * turnedBand(p, vec2(-0.31, 0.95), vec2(1.3, 7.7), footprint, 0.043).x;
     int reach = clamp(int(ceil(0.36 / max(climb, 0.05) / (cell * 1.2))) + 1, 2, 7); // the tallest stone stands 0.36 m
     for (int far = 0; far < reach; far++)
     {
@@ -64,6 +83,11 @@ vec2 stoneShade(vec2 p, vec3 n, vec3 toSun, float footprint)
                 if (stone.z <= 0.0) break;
                 vec2 away = (vec2(at) + 0.5) * cell - SITE_STONE_HALF + stone.xy - p;
                 float near = dot(away, away), side = away.x * towards.y - away.y * towards.x;
+                if (SITE_STONE_TAIL > 0.0 && far == 0 && stone.z > 0.06)
+                {
+                    vec4 one = sandTail(-away / stone.z, behind, ragged);
+                    if (one.z * stone.z > tail.z) tail = vec4(one.xy, one.z * stone.z, one.w);
+                }
                 if (abs(side) > 1.2 * stone.z && near > 1.44 * stone.z * stone.z) continue;
                 vec4 turn = texelFetch(siteStones, ivec3(at, 2 * k + 1), 0);
                 vec2 q = -vec2(away.x, -away.y) / stone.z, sun = vec2(towards.x, -towards.y); // east, north
@@ -87,5 +111,6 @@ vec2 stoneShade(vec2 p, vec3 n, vec3 toSun, float footprint)
             }
         }
     }
+    tail *= SITE_STONE_TAIL * (1.0 - smoothstep(0.05, 0.12, footprint));
     return mix(open, vec2(1.0), smoothstep(0.05, 0.12, footprint));
 }

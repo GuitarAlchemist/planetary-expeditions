@@ -22,14 +22,22 @@ vec2 cellEdge(vec2 g, ivec2 seed)
 {
     ivec2 home = ivec2(floor(g));
     float near = 9.0, next = 9.0, own = 0.0;
-    vec2 a = vec2(0.0), b = vec2(1.0);
+    vec2 a = vec2(0.0), b = vec2(1.0), all_[9];
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++)
     {
         ivec2 id = home + ivec2(x, y);
         vec2 at = vec2(id) + 0.06 + 0.88 * vec2(mineralTone(id + seed), mineralTone(id + ivec2(seed.y + 37, seed.x + 523)));
         float d = dot(g - at, g - at);
+        all_[(y + 1) * 3 + x + 1] = at;
         if (d < near) { next = near; b = a; near = d; a = at; own = mineralTone(id + seed + ivec2(71, 71)); }
         else if (d < next) { next = d; b = at; }
+    }
+    // The second nearest cell is not always the one behind the nearest border: taken so, slabs were cut along straight lines.
+    if (SITE_BEDS > 0.0)
+    {
+        float border = 9.0;
+        for (int k = 0; k < 9; k++) if (dot(all_[k] - a, all_[k] - a) > 1e-6) border = min(border, dot(0.5 * (a + all_[k]) - g, normalize(all_[k] - a)));
+        return vec2(max(border, 0.0), own);
     }
     return vec2(abs(dot(g - 0.5 * (a + b), normalize(b - a + 1e-5))), own);
 }
@@ -93,8 +101,31 @@ float slabShare(SiteRead s)
     return 0.08 * (1.0 - SITE_PEBBLES) * smoothstep(0.15, 0.6, s.rock) + 0.906 / (1.0 + exp((sandBase(s) - 0.589) / 0.174));
 }
 
+// Beds. SITE_BEDS: metres, how thick the rock's layers are on average. 0: none, the older way.
+//   SITE_BED_DIP, SITE_BED_TOWARDS: degrees down, and the way they go down, from north by east.
+// PUBLISHED at the delta front of Jezero: thin planar beds of 1 to 8 cm, caps of 5 to 15 cm that resist, others that wear away
+// (Stack et al. 2023, NTRS 20230000582; Broz et al. 2024, doi 10.1029/2024JE008520), going down 5 to 8 degrees to the south-east.
+// The relief is measured at 1 m only: where one bed ends, its true thickness and its ragged edge are INVENTED. The terrain's
+// height never changes: a slope of thin beds is drawn as steps around it, so ledges follow the hill as contour lines do.
+struct Beds { float high; vec2 rise; }; // the ground's height, and how it climbs east and south, metres per metre
+
+// Height of the stepped rock over the smooth ground, metres (x); 1 in the hollow worn under a bed that resists (y); its own tone (z); 1 on the
+// steep face where it ends (w).
+vec4 bedStep(vec2 at, vec2 from, Beds b, float block, float blur)
+{
+    vec2 down = vec2(sin(radians(SITE_BED_TOWARDS)), -cos(radians(SITE_BED_TOWARDS)));
+    float thick = SITE_BEDS, bend = 0.55 * thick * turnedBand(at, vec2(0.83, 0.56), vec2(13.1, -4.7), 0.0, 0.47).x + 0.34 * thick * turnedBand(at, vec2(-0.29, 0.96), vec2(2.3, 31.9), 0.0, 0.13).x;
+    float c = (b.high + dot(b.rise, at - from) + tan(radians(SITE_BED_DIP)) * dot(at, down) + bend) / thick + 0.55 * (block - 0.5);
+    // Beds of uneven thickness: every third border moves.
+    float home = floor(c), own = mineralTone(ivec2(int(home), 4177)), low = home + 0.42 * (mineralTone(ivec2(int(home), 911)) - 0.5), next = home + 1.0 + 0.42 * (mineralTone(ivec2(int(home) + 1, 911)) - 0.5);
+    if (c < low) { next = low; home -= 1.0; low = home + 0.42 * (mineralTone(ivec2(int(home), 911)) - 0.5); own = mineralTone(ivec2(int(home), 4177)); }
+    else if (c > next) { low = next; home += 1.0; next = home + 1.0 + 0.42 * (mineralTone(ivec2(int(home) + 1, 911)) - 0.5); own = mineralTone(ivec2(int(home), 4177)); }
+    float f = (c - low) / (next - low), hard = smoothstep(0.30, 0.62, own), face = min(0.95, mix(0.95, 0.16, hard) + blur);
+    return vec4((next - low) * thick * (smoothstep(1.0 - face, 1.0, f) - f + 0.22), hard * (1.0 - min(2.0 * blur, 0.9)) * smoothstep(0.86 - face - blur, 0.99 - face, f) * (1.0 - smoothstep(1.0 - face, 1.0 - 0.6 * face, f)), own, hard * smoothstep(0.98 - face, 1.06 - face, f));
+}
+
 // SITE_SLAB_SCALE: size of the slabs against the ones drawn here, 1 at Gale. Chosen from the look of ground photos.
-Slabs brokenRock(vec2 where, vec2 dx, vec2 dy, SiteRead s, vec3 toSun)
+Slabs brokenRock(vec2 where, vec2 dx, vec2 dy, SiteRead s, vec3 toSun, Beds beds)
 {
     vec2 p = where / SITE_SLAB_SCALE;
     float footprint = max(length(dx), length(dy)) / SITE_SLAB_SCALE;
@@ -107,19 +138,29 @@ Slabs brokenRock(vec2 where, vec2 dx, vec2 dy, SiteRead s, vec3 toSun)
     float sand = sandLevel(p, s);
     vec2 slab = slabHeight(p), scrap = scraps(p) * vec2(1.0 - smoothstep(0.012, 0.05, footprint), 1.0);
     float few = (1.0 - SITE_PEBBLES) * smoothstep(0.15, 0.6, s.rock); // fragments lie near rock, not out on the dune; painted flat, so none where the pebbles of s3-cailloux stand
+    // Beds thinner than a pixel, seen as they come out of the slope, are left to the slabs' own tone.
+    float climbs = length(beds.rise + tan(radians(SITE_BED_DIP)) * vec2(sin(radians(SITE_BED_TOWARDS)), -cos(radians(SITE_BED_TOWARDS))));
+    float bedded = SITE_BEDS > 0.0 ? 1.0 - smoothstep(0.30, 0.80, max(length(dx), length(dy)) * climbs / SITE_BEDS) : 0.0;
+    float blur = 1.2 * max(length(dx), length(dy)) * climbs / max(SITE_BEDS, 1e-3); // a face thinner than a pixel is spread over it
+    vec4 bed = bedded > 0.0 ? bedStep(where, where, beds, slab.y, blur) : vec4(0.0, 0.0, 0.5, 0.0);
+    float unit = LIFT * SITE_SLAB_SCALE;
+    slab.x += bedded * bed.x / unit;
     float rockTop = slab.x, soft = 0.03 + 3.0 * footprint;
     float isSlab = smoothstep(sand - soft, sand + soft, rockTop);
     float isScrap = (1.0 - isSlab) * few * smoothstep(0.02, 0.12, scrap.x);
     float ground = max(rockTop, sand) + isScrap * 0.8 * scrap.x;
 
-    // Shade of an edge: does something towards the sun stand above the ray? Heights along two short steps.
+    // Shade of an edge: does something towards the sun stand above the ray? Heights along a few short steps.
     vec2 way = toSun.xz / max(length(toSun.xz), 1e-4);
     float climb = toSun.y / max(length(toSun.xz), 1e-4) / LIFT, over = 0.0;
-    for (int k = 1; k <= 2; k++)
+    int steps = SITE_BEDS > 0.0 ? 5 : 2; // two steps left a double band
+    for (int k = 1; k <= steps; k++)
     {
-        float along = 0.028 * float(k * k);
+        float along = SITE_BEDS > 0.0 ? 0.0065 * float(k * (k + 1)) : 0.028 * float(k * k);
         vec2 at = p + way * along;
-        float other = max(max(slabHeight(at).x, sandLevel(at, s)), sand + few * 0.8 * scraps(at).x);
+        vec2 there = slabHeight(at);
+        if (bedded > 0.0) there.x += bedded * (bedStep(at * SITE_SLAB_SCALE, where, beds, there.y, blur).x + dot(beds.rise, way) * along * SITE_SLAB_SCALE) / unit; // the hill itself falls away under the ray
+        float other = max(max(there.x, sandLevel(at, s)), sand + few * 0.8 * scraps(at).x);
         over = max(over, (other - ground - climb * along) / 0.16);
     }
     float shade = clamp(over, 0.0, 1.0);
@@ -133,7 +174,7 @@ Slabs brokenRock(vec2 where, vec2 dx, vec2 dy, SiteRead s, vec3 toSun)
     float film = 0.30 * smoothstep(0.35, -0.05, rockTop - sand) * isSlab;
     // SITE_DUST: share of the slabs under fine soil, in soft patches that thin out towards their edges. 0 at Gale.
     float dusty = smoothstep(-0.16, 0.20, turnedBand(p, vec2(0.64, 0.77), vec2(21.3, -8.1), footprint, 0.83).x + 0.55 * turnedBand(p, vec2(-0.38, 0.92), vec2(4.9, 13.7), footprint, 0.27).x + 0.35 * (SITE_DUST - 0.5));
-    film = max(film, min(1.6 * SITE_DUST, 0.92) * dusty * isSlab);
+    film = max(film, min(1.6 * SITE_DUST, 0.92) * dusty * isSlab) * (1.0 - bedded * bed.w);
     r.solid = mix(s.rock, solid * (1.0 - film), shown);
     r.mean = mix(s.rock, slabShare(s) * (1.0 - 0.85 * SITE_DUST), shown);
     vec3 b4 = turnedBand(p, vec2(0.75, 0.66), vec2(6.7, -2.9), footprint, 0.011);
@@ -146,7 +187,23 @@ Slabs brokenRock(vec2 where, vec2 dx, vec2 dy, SiteRead s, vec3 toSun)
     float f = 0.012;
     vec2 h = vec2(scraps(p + vec2(f, 0.0)).x - scraps(p - vec2(f, 0.0)).x, scraps(p + vec2(0.0, f)).x - scraps(p - vec2(0.0, f)).x) * 0.045 / (2.0 * f);
     r.slope += shown * isScrap * clamp(0.8 * h, -0.6, 0.6);
-    r.lit = 1.0 - shown * 0.85 * shade;
+    float under = 0.0;
+    if (SITE_BEDS > 0.0) shade *= clamp(0.030 / max(footprint, 1e-4), 0.0, 1.0); // a line of shade thinner than a pixel darkens it in part only: no dotted lines far off
+    if (bedded > 0.0)
+    {
+        // On a step the rock lies flat; its face stands steep. Both show in the light, whatever the slope of the hill.
+        float w = max(0.010, 0.75 * max(length(dx), length(dy)));
+        vec2 step_ = vec2(bedStep(where + vec2(w, 0.0), where, beds, slab.y, blur).x - bedStep(where - vec2(w, 0.0), where, beds, slab.y, blur).x,
+                          bedStep(where + vec2(0.0, w), where, beds, slab.y, blur).x - bedStep(where - vec2(0.0, w), where, beds, slab.y, blur).x) / (2.0 * w);
+        r.slope += shown * bedded * isSlab * clamp(step_, -1.3, 1.3);
+        // Its own thin layers, a centimetre or two apart, show there as streaks along the bed: PUBLISHED as laminae, their places INVENTED.
+        float leaf = turnedBand(vec2((beds.high + tan(radians(SITE_BED_DIP)) * dot(where, vec2(sin(radians(SITE_BED_TOWARDS)), -cos(radians(SITE_BED_TOWARDS))))) * 1.0, 0.11 * dot(where, vec2(0.71, 0.71))), vec2(1.0, 0.0), vec2(4.3, 17.7), max(length(dx), length(dy)) * climbs, 0.013).x;
+        r.tone *= 1.0 + 0.9 * leaf * shown * bedded * bed.w;
+        r.tone *= 1.0 - 0.12 * shown * bedded * bed.w; // no dust holds on a steep face: barer, darker rock
+        under = shown * bedded * isSlab * bed.y;
+        r.tone *= mix(1.0, 0.90 + 0.20 * bed.z, shown * bedded); // some beds paler than others: PUBLISHED, by how much is INVENTED
+    }
+    r.lit = (1.0 - shown * 0.85 * shade) * (1.0 - 0.75 * under); // worn back under the bed: little sun gets in. INVENTED depth
     r.open = 1.0 - shown * 0.30 * shade;
     return r;
 }

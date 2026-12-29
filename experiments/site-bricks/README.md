@@ -20,7 +20,7 @@ has one texel per 6 cm. A folder made for another tile, with a changed byte, ano
 
 `PLANETARY_SITE_BRICKS_STEP` lays them one at a time: `soil-color`, `large-ripples`, `slabs`, `small-ripples`, `stones`, `far-soil`.
 
-The bricks are blocks of the Lego graph (`site-*` in lego-graph-spec.fs, rules in lego-site.fs). `graphs/` holds the two
+The bricks are blocks of the Lego graph (`site-*` in lego-graph-spec.fs, rules in lego-site.fs). `graphs/` holds the three
 recipes. `lego-reconstruction.fsx --site-graph GRAPH NEW-OUTPUT RECEIPT...` joins a site's receipts into one recipe, always
 HOLD and `renderAllowed=false`: the graph never turns the picture on.
 
@@ -66,3 +66,29 @@ All of it is INVENTED except the law of sizes. No pipeline was added, nothing he
 - A file cut short, unknown or out of range changes nothing on screen: the last good settings stay, and the reason is printed once.
 - Reading and compiling run beside the frames; the frames stop only for the exchange. The recipe is not written back: a setting worth keeping
   goes in the site's own file, then through its receipts.
+
+## Worn stones
+
+Six settings, all 0 when a folder does not name them: older folders keep their picture to the byte. Recipe: `graphs/mars-worn-stones.json`.
+
+- **Shapes** (made with the site folder, by a tool that is not in this repository): facets, edges and chips instead of pebbles. Number, places and heights of the stones stay;
+  outlines change. The buried part goes 14 % of the width deeper, so uneven ground shows no gap.
+- **Face** (`SITE_STONE_GRAIN`): three patterns, one for each way a face looks, blended. No side stretches the grain any more. Pits of two
+  sizes, dust in the hollows of the tops, less sheen. `SITE_STONE_FLUTES`: grooves along the wind, `SITE_FLUTES_TOWARDS`.
+- **Foot** (`SITE_STONE_SKIRT`, `SITE_STONE_TAIL`): grey grains around, fine sand behind, `SITE_TAIL_TOWARDS`. Light only: no mesh, no contact.
+
+PUBLISHED at Jezero: pits at every scale, wear, grey grains of 1 to 2 mm at the foot, redder soil in hollows of the tops (Bell et al. 2022,
+doi 10.1126/sciadv.abo4856); grooves towards 94 +- 7 degrees, tails towards 285 +- 15 (Herkenhoff et al. 2023, USGS 70239830).
+INVENTED: every shape, pit, groove and tail, the width of the skirt. No ground photo was read, so no likeness is claimed.
+
+## Beds in the slabs
+
+Three settings, 0 when a folder does not name them: older folders keep their picture to the byte. Recipe: `graphs/mars-bedded-slabs.json`.
+
+- `SITE_BEDS`: metres, how thick the layers that resist are. A slope of thin layers is drawn as steps that follow the hill as contour lines
+  do: flat on top, a steep lit face, a dark hollow under it. `SITE_BED_DIP`, `SITE_BED_TOWARDS`: how much and which way the layers go down.
+- With beds the slabs' borders are the true nearest ones (no straight cuts), and the shade of an edge takes five short steps, not two.
+- Drawn in the light only: the mesh, its heights, contact and walking do not change. No pipeline was added. Cost on a graphics card: not measured.
+
+PUBLISHED at the delta front of Jezero: thin planar layers, caps of 5 to 15 cm that resist (Broz et al. 2024, doi 10.1029/2024JE008520; Stack et al.
+2023, NTRS 20230000582), going down 5 to 8 degrees to the south-east. INVENTED: where each layer ends, its exact thickness, its ragged edge.

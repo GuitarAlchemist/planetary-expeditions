@@ -24,6 +24,9 @@ internal sealed class SiteBricks
         "SITE_SAND_LEVEL", "SITE_SLAB_LIFT", "SITE_DUST", "SITE_TINT", "SITE_SMALL_RIPPLES", "SITE_SLAB_CONTRAST", "SITE_STONE_HALF", "SITE_HOLLOW", "SITE_RIPPLE_REACH", "SITE_SHARP_FAR",
         "SITE_STONE_SLOTS", "SITE_STONE_FORM", "SITE_STONE_SKY", "SITE_FINE", "SITE_STONE_FADE",
         "SITE_SKY_LIGHT", "SITE_ROUGH", "SITE_SHEEN", "SITE_PEBBLES", "SITE_PEBBLE_SHARE", "SITE_PEBBLE_FROM"];
+    // Newer settings. A folder that does not name them keeps the picture it had.
+    private static readonly string[] Newer = ["SITE_STONE_GRAIN", "SITE_STONE_FLUTES", "SITE_FLUTES_TOWARDS", "SITE_STONE_SKIRT", "SITE_STONE_TAIL", "SITE_TAIL_TOWARDS",
+        "SITE_BEDS", "SITE_BED_DIP", "SITE_BED_TOWARDS"];
     private static readonly string[] Colors = ["SITE_SAND", "SITE_ROCK", "SITE_BARE", "SITE_DUSTY"];
     private static readonly string[] Steps = ["soil-color", "large-ripples", "slabs", "small-ripples", "stones", "far-soil"];
 
@@ -104,7 +107,7 @@ internal sealed class SiteBricks
     private static string Settings(JsonElement root, out int last)
     {
         var constants = root.GetProperty("constants");
-        var allowed = Numbers.Concat(Colors).Append("SITE_WIND").Append("SITE_START").ToHashSet(StringComparer.Ordinal);
+        var allowed = Numbers.Concat(Newer).Concat(Colors).Append("SITE_WIND").Append("SITE_START").ToHashSet(StringComparer.Ordinal);
         if (constants.EnumerateObject().FirstOrDefault(p => !allowed.Contains(p.Name)) is { Value.ValueKind: not JsonValueKind.Undefined } odd)
             throw new InvalidDataException($"site bricks: unknown constant {odd.Name}");
         string Literal(float v) => v.ToString("0.0#######", CultureInfo.InvariantCulture);
@@ -117,6 +120,7 @@ internal sealed class SiteBricks
         var glsl = new StringBuilder("#define SITE_IN_ENGINE\n#define SAND_RIPPLES\n");
         foreach (var name in Colors) glsl.Append(CultureInfo.InvariantCulture, $"const vec3 {name} = {Vector(name, 3)};\n");
         foreach (var name in Numbers) glsl.Append(CultureInfo.InvariantCulture, $"const float {name} = {Literal(Number(constants.GetProperty(name)))};\n");
+        foreach (var name in Newer) glsl.Append(CultureInfo.InvariantCulture, $"const float {name} = {(constants.TryGetProperty(name, out var value) ? Literal(Number(value)) : "0.0")};\n");
         // Where one arrives. Absent, as in the first folders: the anchor.
         var start = constants.TryGetProperty("SITE_START", out _) ? Vector("SITE_START", 2) : "vec2(0.0, 0.0)";
         glsl.Append(CultureInfo.InvariantCulture, $"#define SITE_WIND {Vector("SITE_WIND", 2)}\nconst vec2 SITE_START = {start};\n");

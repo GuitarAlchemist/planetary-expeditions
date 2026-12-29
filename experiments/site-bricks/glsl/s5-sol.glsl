@@ -18,9 +18,57 @@ vec3 siteView()
     return -normalize(rows[3].xyz + ndc.x * rows[0].xyz / dot(rows[0].xyz, rows[0].xyz) + ndc.y * rows[1].xyz / dot(rows[1].xyz, rows[1].xyz));
 }
 
+// The bare face of a stone, the same on all its sides. SITE_STONE_GRAIN 0: the older way, which laid one flat pattern over
+// the top and another over the sides, stretched where a side turns away. Here three patterns, one for each way a face can
+// look, are blended by how much it looks that way. The frame is turned to the wind that wore the stones.
+//   SITE_STONE_FLUTES    1: shallow grooves along that wind. 0: none.
+//   SITE_FLUTES_TOWARDS  the way it blew, degrees from north by east: PUBLISHED at Jezero, 94 +- 7 (Herkenhoff et al. 2023).
+// That these stones are pitted at every scale and hold redder soil in the hollows of their tops is PUBLISHED (Bell et al. 2022); each pit is INVENTED.
+// tone: x light and dark, y pits, z how low, for the soil that settles there.
+struct RockFace { vec3 normal; vec3 tone; };
+RockFace rockFace(vec3 at, vec3 n, float footprint)
+{
+    vec2 along = vec2(sin(radians(SITE_FLUTES_TOWARDS)), -cos(radians(SITE_FLUTES_TOWARDS))), across = vec2(-along.y, along.x);
+    vec3 q = vec3(dot(at.xz, along), at.y, dot(at.xz, across)), m = vec3(dot(n.xz, along), n.y, dot(n.xz, across));
+    vec3 share = pow(abs(m), vec3(4.0)); share = max(share / (share.x + share.y + share.z) - 0.06, 0.0); share /= share.x + share.y + share.z;
+    vec3 tilt = vec3(0.0), tone = vec3(0.0);
+    for (int side = 0; side < 3; side++)
+    {
+        float part = share[side];
+        if (part <= 0.0) continue;
+        vec2 p = side == 0 ? q.zy : side == 1 ? q.xz : q.xy; // looks along the wind, up, across it
+        vec3 a = turnedBand(p, vec2(0.80, 0.60), vec2(3.7, 9.2), footprint, 0.061), b = turnedBand(p, vec2(0.28, 0.96), vec2(-5.1, 1.4), footprint, 0.021);
+        vec3 c = turnedBand(p, vec2(0.63, 0.78), vec2(8.3, -2.6), footprint, 0.0072), d = turnedBand(p, vec2(-0.41, 0.91), vec2(1.7, 6.9), footprint, 0.0024);
+        float wide = smoothstep(0.17, 0.46, b.x), small = smoothstep(0.12, 0.42, c.x); // pits, two sizes
+        vec2 slope = 0.0098 * a.yz + 0.0052 * b.yz + 0.0023 * c.yz + 0.00075 * d.yz - 0.0100 * wide * b.yz - 0.0042 * small * c.yz;
+        if (SITE_STONE_FLUTES > 0.0 && side > 0)
+        {
+            vec3 f = turnedBand(p * vec2(0.17, 1.0), vec2(1.0, 0.0), vec2(6.1, 3.3), footprint, 0.026);
+            slope += SITE_STONE_FLUTES * 0.0042 * f.yz * vec2(0.17, 1.0);
+            tone.x += part * SITE_STONE_FLUTES * 0.10 * f.x;
+        }
+        tilt += part * (side == 0 ? vec3(0.0, slope.y, slope.x) : side == 1 ? vec3(slope.x, 0.0, slope.y) : vec3(slope, 0.0));
+        tone += part * vec3(0.36 * a.x + 0.34 * b.x + 0.26 * c.x + 0.20 * d.x, max(0.8 * wide, small), -a.x - 0.7 * b.x);
+    }
+    tilt -= m * dot(tilt, m);
+    vec3 turned = normalize(m - SITE_STONE_GRAIN * tilt);
+    return RockFace(vec3(turned.x * along.x + turned.z * across.x, turned.y, turned.x * along.y + turned.z * across.y), tone);
+}
+
 // The face of a stone, mesh or not: rough, dusty on its flat top.
 vec3 stoneFace(vec3 at, vec3 n, vec3 own, float footprint, vec3 toSun, vec3 view, float visibility, float sky, float coat)
 {
+    if (SITE_STONE_GRAIN > 0.0)
+    {
+        RockFace face = rockFace(at, n, footprint);
+        // Some stones carry more dust than others, and it stays in the hollows of their tops.
+        float laden = 0.80 + 0.9 * turnedBand(at.xz, vec2(0.60, 0.80), vec2(2.9, 6.3), 0.0, 0.83).x;
+        float settled = clamp(coat * laden * smoothstep(0.55, 0.95, n.y + 0.22 * face.tone.z) * (0.55 + 0.9 * face.tone.z + 0.5 * face.tone.y), 0.0, 0.85) * step(0.001, SITE_DUST);
+        vec3 bare = own * (1.0 + SITE_STONE_GRAIN * face.tone.x) * (1.0 - 0.10 * SITE_STONE_GRAIN * face.tone.y);
+        vec3 whole = mix(bare, mix(SITE_SAND * 1.15, SITE_DUSTY, SITE_TINT) * (1.0 + 0.4 * face.tone.x), settled);
+        vec3 worn = normalize(mix(face.normal, n, 0.45 * settled)); // the sky sees most of it too: in the shade a pit is a hollow, not a stain
+        return siteLit(whole, normalize(mix(n, worn, 0.8)), worn, toSun, view, visibility, 1.0 - 0.30 * SITE_STONE_GRAIN * face.tone.y, mix(SITE_SAND, SITE_ROCK, 0.3), 0.45 * (1.0 - settled));
+    }
     bool flatTop = abs(n.y) > 0.6;
     vec2 side = flatTop ? at.xz : vec2(at.x + at.z, at.y * 1.7);
     vec3 a = turnedBand(side, vec2(0.80, 0.60), vec2(3.7, 9.2), footprint, 0.045), b = turnedBand(side, vec2(0.28, 0.96), vec2(-5.1, 1.4), footprint, 0.013);
@@ -72,7 +120,7 @@ vec3 siteGround(vec3 n, vec3 toSun, float visibility, float sky)
     vec2 p = vPos.xz, dx = dFdx(p), dy = dFdy(p);
     SiteRead s = readSite(p);
     vec2 slope = SITE_STEP >= 1 ? largeRipples(p, s) : vec2(0.0);
-    Slabs rock = SITE_STEP >= 2 ? brokenRock(p, dx, dy, s, toSun) : Slabs(s.rock, s.rock, 1.0, vec2(0.0), 1.0, 1.0);
+    Slabs rock = SITE_STEP >= 2 ? brokenRock(p, dx, dy, s, toSun, Beds(vPos.y, -n.xz / max(n.y, 0.2))) : Slabs(s.rock, s.rock, 1.0, vec2(0.0), 1.0, 1.0);
     vec3 sand = sandColor(s), stone = rockColor(s) * rock.tone;
     // The photo already mixes slabs and the sand between them: brighten the slabs so the mean stays what was read.
     // One factor for the three colours, or thin edges would turn orange.
@@ -130,7 +178,14 @@ vec3 siteGround(vec3 n, vec3 toSun, float visibility, float sky)
     visibility *= rock.lit;
     if (SITE_STEP >= 4)
     {
-        vec2 stones = stoneShade(p, n, toSun, max(length(dx), length(dy)));
+        vec4 tail;
+        vec2 stones = stoneShade(p, n, toSun, max(length(dx), length(dy)), tail);
+        // Fine sand behind the stone covers slabs and crumbs alike.
+        slope = mix(slope, 0.35 * slope, tail.w) + tail.xy * step(1e-5, tail.w); rock.slope *= 1.0 - tail.w;
+        material = mix(material, hueOf(dot(sand, weigh) * 1.12, 0.75), 0.75 * tail.w);
+        // Coarse grey grains gather at the foot of the larger stones: PUBLISHED (Bell et al. 2022), 1 to 2 mm. How far and how thick is INVENTED.
+        float skirt = SITE_STONE_SKIRT * smoothstep(0.02, 0.30, 1.0 - stones.y) * clamp(0.75 + 1.1 * turnedBand(p, vec2(0.37, 0.93), vec2(5.5, 0.7), max(length(dx), length(dy)), 0.036).x, 0.0, 1.0);
+        material = mix(material, mix(SITE_BARE, vec3(dot(SITE_BARE, weigh)), 0.30) * (0.92 + 0.5 * turnedBand(p, vec2(0.81, 0.59), vec2(1.9, -7.3), max(length(dx), length(dy)), 0.0032).x), 0.45 * skirt);
         visibility = min(visibility, stones.x);
         rock.open *= stones.y;
     }
