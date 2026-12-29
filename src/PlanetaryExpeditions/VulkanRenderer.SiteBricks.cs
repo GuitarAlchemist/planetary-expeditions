@@ -51,9 +51,12 @@ internal sealed unsafe partial class VulkanRenderer
         siteLayout = device.CreatePipelineLayout([shadowSetLayout, siteSetLayout],
             [new VkPushConstantRange { StageFlags = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, Size = ByteSize.Of<TerrainPush>() }], null);
         (siteGround, siteStonesLook) = SiteLooks(CompileSite(site.Glsl));
-        if (site.Stones.Length > 0) siteStones = Upload(site.Stones);
+        // Ledges, then dunes, follow the stones in one buffer: the shadow map draws all, the picture gives the dunes the ground's look.
+        if (site.Stones.Length > 0) siteStones = site.Dunes.Length + site.Ledges.Length == 0 ? Upload(site.Stones) : Upload([.. site.Stones, .. site.Ledges, .. site.Dunes]) with { Dunes = site.Dunes.Length };
         siteReady = true;
         Console.WriteLine($"SITE BRICKS {site.Id}: ground read in orbital photos, {site.Stones.Length / 3} triangles of invented stones; terrain mesh, contact and walking unchanged.");
+        if (site.Dunes.Length > 0) Console.WriteLine($"SITE BRICKS {site.Id}: {site.Dunes.Length / 3} triangles of small dunes, for the eye only; nothing touches them.");
+        if (site.Ledges.Length > 0) Console.WriteLine($"SITE BRICKS {site.Id}: {site.Ledges.Length / 3} triangles of ledges, for the eye only; nothing touches them.");
     }
 
     /// <summary>The two fragment shaders for these settings. Touches no Vulkan object, so it can run beside the frames.</summary>
@@ -95,12 +98,22 @@ internal sealed unsafe partial class VulkanRenderer
         if (siteStones is not null && ReferenceEquals(part, mesh))
         {
             cb.BindPipeline(VkPipelineBindPoint.Graphics, siteStonesLook);
-            Draw(cb, siteStones);
+            DrawSiteStones(cb, push, siteStones);
         }
         cb.BindPipeline(VkPipelineBindPoint.Graphics, pipeline);
         cb.BindDescriptorSets(VkPipelineBindPoint.Graphics, layout, 0, [shadowSet], []);
         cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&push, sizeof(TerrainPush)));
         return true;
+    }
+
+    /// <summary>The stones with the look already bound, then the dunes with the ground's.</summary>
+    private void DrawSiteStones(CommandBuffer cb, TerrainPush push, GpuMesh stones)
+    {
+        cb.BindVertexBuffer(0, stones.Buffer);
+        cb.Draw(stones.Count - stones.Dunes, 1, 0, 0);
+        if (stones.Dunes == 0) return;
+        BindSite(cb, push, siteGround); // a dune is ground: same shader, same maps, read by place
+        cb.Draw(stones.Dunes, 1, stones.Count - stones.Dunes, 0);
     }
 
     private void BindSite(CommandBuffer cb, TerrainPush push, VkPipeline look)

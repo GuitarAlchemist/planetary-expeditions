@@ -29,6 +29,7 @@ internal static class SitesCheck
         {
             foreach (var entry in SiteCatalog.All) if (entry.Load(Path.Combine(args[0], entry.Folder)).Bricks is { } site) SiteShaders.Check(entry.Id, site, Path.GetFullPath(args[3]), Check);
             SiteShaders.Check("jezero", SiteBricks.Load(args[2], TerrainTile.Load(args[1]).SamplesSha256), Path.GetFullPath(args[3]), Check);
+            DunesCheck.Ledges(args[0], Check);
         }
 
         Console.WriteLine($"{(_failed == 0 ? "PASS" : "FAIL")} {_passed} of {_passed + _failed} checks of the places{(args.Length > 0 ? "" : "; the measured places need their folder")}.");
@@ -199,6 +200,7 @@ internal static class SitesCheck
         Check("a wheel stops at a stone of the bricks", with.Blocked == RoverBlock.Rock && with.Rock!.Value.Rock.Id == goal.Rock.Id, $"{with.Reason()}, {goal.Middle.Z - with.Position.Z:F2} m before its middle");
         Check("without the list the same way goes through it", without.Blocked == RoverBlock.None && without.Position.Z >= goal.Middle.Z);
         var straight = Go(stones, new(3, ground(3, 0)!.Value, 0), 200);
+        DunesCheck.Run(bricks, terrain, ground, site, Check);
         Console.WriteLine($"     going straight from beside the landing point, the first stone of the bricks in the way is {straight.Position.Z:F1} m on");
     }
 

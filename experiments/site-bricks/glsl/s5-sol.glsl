@@ -55,6 +55,16 @@ RockFace rockFace(vec3 at, vec3 n, float footprint)
     return RockFace(vec3(turned.x * along.x + turned.z * across.x, turned.y, turned.x * along.y + turned.z * across.y), tone);
 }
 
+// The soil around a stone, as the ground draws it over a couple of metres: what a stone's sides look on.
+vec3 soilAround(vec2 p)
+{
+    if (SITE_BOUNCE <= 0.0) return mix(SITE_SAND, SITE_ROCK, 0.3);
+    SiteRead s; vec4 read = textureLod(siteTone, SITE_AT(p / (2.0 * SITE_HALF) + 0.5), 3.0);
+    s.inside = 1.0; s.hollow = 0.0; s.tone = read.r; s.rock = read.g;
+    vec3 c = mix(sandColor(s), rockColor(s), s.rock);
+    return mix(c, hueOf(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.6 + 0.45 * dustOf(s.tone)), SITE_TINT);
+}
+
 // The face of a stone, mesh or not: rough, dusty on its flat top.
 vec3 stoneFace(vec3 at, vec3 n, vec3 own, float footprint, vec3 toSun, vec3 view, float visibility, float sky, float coat)
 {
@@ -67,7 +77,7 @@ vec3 stoneFace(vec3 at, vec3 n, vec3 own, float footprint, vec3 toSun, vec3 view
         vec3 bare = own * (1.0 + SITE_STONE_GRAIN * face.tone.x) * (1.0 - 0.10 * SITE_STONE_GRAIN * face.tone.y);
         vec3 whole = mix(bare, mix(SITE_SAND * 1.15, SITE_DUSTY, SITE_TINT) * (1.0 + 0.4 * face.tone.x), settled);
         vec3 worn = normalize(mix(face.normal, n, 0.45 * settled)); // the sky sees most of it too: in the shade a pit is a hollow, not a stain
-        return siteLit(whole, normalize(mix(n, worn, 0.8)), worn, toSun, view, visibility, 1.0 - 0.30 * SITE_STONE_GRAIN * face.tone.y, mix(SITE_SAND, SITE_ROCK, 0.3), 0.45 * (1.0 - settled));
+        return siteLit(whole, normalize(mix(n, worn, 0.8)), worn, toSun, view, visibility, 1.0 - 0.30 * SITE_STONE_GRAIN * face.tone.y, soilAround(at.xz), 0.45 * (1.0 - settled));
     }
     bool flatTop = abs(n.y) > 0.6;
     vec2 side = flatTop ? at.xz : vec2(at.x + at.z, at.y * 1.7);
@@ -83,7 +93,7 @@ vec3 stoneFace(vec3 at, vec3 n, vec3 own, float footprint, vec3 toSun, vec3 view
         fine = SITE_FINE * (0.16 * c.x + 0.12 * d.x);
     }
     vec3 material = mix(own * (1.0 + 0.35 * a.x + 0.30 * b.x + fine), mix(SITE_SAND * 1.25, SITE_DUSTY, SITE_TINT) * (1.0 + 0.5 * fine), dust);
-    return siteLit(material, n, n, toSun, view, visibility, 1.0, mix(SITE_SAND, SITE_ROCK, 0.3), 1.0 - dust);
+    return siteLit(material, n, n, toSun, view, visibility, 1.0, soilAround(at.xz), 1.0 - dust);
 }
 
 // SITE_STONE_FADE: a stone near the size of a pixel flickers when the camera moves. It takes the light of the ground
@@ -97,7 +107,7 @@ vec3 standingStone(vec3 n, vec3 toSun, float visibility, float sky)
     float pixels = width / max(min(across.x, across.y), 1e-4);
     if (SITE_STONE_FADE <= 0.0 || pixels > 8.0) return lit;
     SiteRead s = readSite(vPos.xz);
-    vec3 around = SITE_GAIN * mix(sandColor(s), rockColor(s), s.rock) * siteLight(vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), toSun, 1.0, 1.0, 1.0, vec3(0.0));
+    vec3 around = SITE_GAIN * mix(sandColor(s), rockColor(s), s.rock) * siteLight(vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), toSun, mix(1.0, visibility, SITE_FOOT_SKY), 1.0, 1.0, vec3(0.0)); // in the shade, the ground a far stone melts into is in the shade too
     return mix(around, lit, smoothstep(2.5, 8.0, pixels));
 }
 

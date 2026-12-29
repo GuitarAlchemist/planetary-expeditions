@@ -161,7 +161,7 @@ internal sealed unsafe partial class VulkanRenderer
         if (siteReady && siteStones is not null)
         {
             BindSite(cb, push, siteStonesLook);
-            Draw(cb, siteStones);
+            DrawSiteStones(cb, push, siteStones);
         }
 
         cb.BindPipeline(VkPipelineBindPoint.Graphics, place.Look);

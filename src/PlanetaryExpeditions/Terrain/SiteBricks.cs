@@ -19,6 +19,9 @@ internal sealed class SiteBricks
     private const int ShapeFloats = 7;
     private const int PlaceFloats = 13;
     private const int MostStoneVertices = 6_000_000;
+    private const int DuneFloats = 6;
+    private const int LedgeFloats = 9;
+    private const int MostDuneVertices = 1_500_000;
     // The only constants a site may set. A name outside this list is refused, so a site file never carries code.
     private static readonly string[] Numbers = ["SITE_ROCK_TONE", "SITE_GAIN", "SITE_HALF", "SITE_FAR_HALF", "SITE_RIPPLE_SCALE", "SITE_SLAB_SCALE",
         "SITE_SAND_LEVEL", "SITE_SLAB_LIFT", "SITE_DUST", "SITE_TINT", "SITE_SMALL_RIPPLES", "SITE_SLAB_CONTRAST", "SITE_STONE_HALF", "SITE_HOLLOW", "SITE_RIPPLE_REACH", "SITE_SHARP_FAR",
@@ -26,7 +29,7 @@ internal sealed class SiteBricks
         "SITE_SKY_LIGHT", "SITE_ROUGH", "SITE_SHEEN", "SITE_PEBBLES", "SITE_PEBBLE_SHARE", "SITE_PEBBLE_FROM"];
     // Newer settings. A folder that does not name them keeps the picture it had.
     private static readonly string[] Newer = ["SITE_STONE_GRAIN", "SITE_STONE_FLUTES", "SITE_FLUTES_TOWARDS", "SITE_STONE_SKIRT", "SITE_STONE_TAIL", "SITE_TAIL_TOWARDS",
-        "SITE_BEDS", "SITE_BED_DIP", "SITE_BED_TOWARDS"];
+        "SITE_BEDS", "SITE_BED_DIP", "SITE_BED_TOWARDS", "SITE_GRAVEL", "SITE_CHIPS", "SITE_BOUNCE", "SITE_FOOT_SKY"];
     private static readonly string[] Colors = ["SITE_SAND", "SITE_ROCK", "SITE_BARE", "SITE_DUSTY"];
     private static readonly string[] Steps = ["soil-color", "large-ripples", "slabs", "small-ripples", "stones", "far-soil"];
 
@@ -41,6 +44,10 @@ internal sealed class SiteBricks
     public required Map Far { get; init; }
     public required Map StoneCells { get; init; }
     public required Vertex[] Stones { get; init; }
+    /// <summary>Small dunes, drawn over the terrain and never part of it: for the eye only. Empty for a folder without them.</summary>
+    public Vertex[] Dunes { get; private init; } = [];
+    /// <summary>Ledges of bedrock, broken in blocks: drawn with the stones' own look, for the eye only, and never among the stones. Empty for a folder without them.</summary>
+    public Vertex[] Ledges { get; private init; } = [];
 
     internal sealed record Map(int Size, byte[] Texels, int Layers = 1);
 
@@ -77,7 +84,9 @@ internal sealed class SiteBricks
         var stones = last < Array.IndexOf(Steps, "stones") ? [] : Stand(
             Floats(Bytes("stone-shapes.f32"), ShapeFloats), [.. root.GetProperty("shapes").EnumerateArray().Select(e => e.GetInt32())],
             Floats(Bytes("stones.f32"), PlaceFloats), root.GetProperty("soil").EnumerateArray().Select(Number).ToArray());
-        return new SiteBricks { Id = Text("id"), Kept = Keep(root), Glsl = glsl, Near = Texture("near.rgba16f"), Far = Texture("far.rgba16f"), StoneCells = Texture("stones.rgba16f"), Stones = stones };
+        return new SiteBricks { Id = Text("id"), Kept = Keep(root), Glsl = glsl, Near = Texture("near.rgba16f"), Far = Texture("far.rgba16f"), StoneCells = Texture("stones.rgba16f"), Stones = stones,
+            Dunes = files.TryGetProperty("dunes.f32", out _) && stones.Length > 0 ? Heap(Floats(Bytes("dunes.f32"), DuneFloats), null) : [],
+            Ledges = files.TryGetProperty("ledges.f32", out _) && stones.Length > 0 ? Heap(Floats(Bytes("ledges.f32"), LedgeFloats), 6) : [] };
     }
 
     /// <summary>
@@ -130,6 +139,25 @@ internal sealed class SiteBricks
         if (last < 0) throw new InvalidDataException($"site bricks: unknown step; use one of {string.Join(", ", Steps)}");
         glsl.Append(CultureInfo.InvariantCulture, $"#define SITE_STEP {last}\n");
         return glsl.ToString();
+    }
+
+    /// <summary>
+    /// Small dunes: whole triangles, each corner its east, north and height, then the way it faces (east, up, north). They wear the ground's own color,
+    /// so the ground's shader draws them. Ledges bring their own, with the width of the block in the red as the stones have it. Kept apart from the stones: what reads the stones to touch them never meets a dune.
+    /// </summary>
+    private static Vertex[] Heap(float[] corners, int? colorAt)
+    {
+        var each = colorAt is { } end ? end + 3 : DuneFloats;
+        var mesh = new Vertex[corners.Length / each];
+        if (mesh.Length % 3 != 0) throw new InvalidDataException("site bricks: the dunes are not whole triangles");
+        if (mesh.Length > MostDuneVertices) throw new InvalidDataException("site bricks: too many dunes");
+        for (var v = 0; v < mesh.Length; v++)
+        {
+            var c = corners.AsSpan(v * each, each);
+            if (c[4] <= 0f) throw new InvalidDataException("site bricks: a dune faces down");
+            mesh[v] = new Vertex(Geometry.World(c[0], c[1], c[2]), Vector3.Normalize(new Vector3(c[3], c[4], -c[5])), colorAt is { } at ? new Vector3(c[at], c[at + 1], c[at + 2]) : PebbleLayout.GroundColor);
+        }
+        return mesh;
     }
 
     private static float[] Floats(byte[] bytes, int each)

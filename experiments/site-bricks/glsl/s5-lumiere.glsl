@@ -20,6 +20,18 @@ vec2 siteShare(float up)
     return flat_ * vec2(beam, max(all_ - beam, 0.0)) / max(all_, beam);
 }
 
+// SITE_BOUNCE  0: the soil sends back a fixed third of its light to a face in the shade. 1: worked out. A face turned from the sun looks on
+//   the strip of its own shade, as wide as the sun is low, then on sunlit soil: the share of each is the plain geometry of a long wall on flat
+//   ground. Under a high sun most of what it sees is lit. The soil's colour is then the one drawn there, not the site's two ends mixed.
+float soilLit(vec3 n, vec3 toSun, float visibility, vec2 share)
+{
+    float shut = mix(0.35, 1.0, visibility);
+    if (SITE_BOUNCE <= 0.0) return shut;
+    float level = max(length(toSun.xz), 1e-4), wide = max(-dot(n.xz / max(length(n.xz), 1e-3), toSun.xz / level), 0.0) * level / max(toSun.y, 0.03);
+    float dark = 1.0 + wide - sqrt(1.0 + wide * wide), own = 1.0 - dark * share.x / max(share.x + share.y, 1e-4);
+    return mix(shut, max(own, shut), SITE_BOUNCE * (1.0 - smoothstep(-0.10, 0.15, dot(n, toSun))));
+}
+
 // wide: the surface as the sky sees it. n: the same with its finest grain, for the sun. open: share of the sky it sees. ground: colour of the soil around, which sends light back up.
 vec3 siteLight(vec3 wide, vec3 n, vec3 toSun, float visibility, float rough, float open, vec3 ground)
 {
@@ -31,7 +43,7 @@ vec3 siteLight(vec3 wide, vec3 n, vec3 toSun, float visibility, float rough, flo
     vec2 towards = toSun.xz / max(length(toSun.xz), 1e-4);
     float side = 1.0 + 0.25 * dot(wide.xz, towards); // the sky is brighter on the sun's side; nothing on flat ground
     vec3 fromSky = share.y * skyColour * up * side * open;
-    vec3 fromGround = (1.0 - up) * ground * (share.x + share.y) * mix(0.35, 1.0, visibility) * open;
+    vec3 fromGround = (1.0 - up) * ground * (share.x + share.y) * soilLit(wide, toSun, visibility, share) * open;
     return mix(vec3((0.05 + 0.10 * up) * open + 1.1 * facing), fromSky + fromGround + share.x / max(toSun.y, 0.03) * beamColour * facing, SITE_SKY_LIGHT);
 }
 

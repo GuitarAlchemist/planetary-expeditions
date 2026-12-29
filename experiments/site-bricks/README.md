@@ -92,3 +92,51 @@ Three settings, 0 when a folder does not name them: older folders keep their pic
 
 PUBLISHED at the delta front of Jezero: thin planar layers, caps of 5 to 15 cm that resist (Broz et al. 2024, doi 10.1029/2024JE008520; Stack et al.
 2023, NTRS 20230000582), going down 5 to 8 degrees to the south-east. INVENTED: where each layer ends, its exact thickness, its ragged edge.
+
+## Gravel and chips
+
+Two settings, 0 when a folder does not name them: older folders keep their picture to the byte. Recipes: `graphs/mars-gravel.json`, and `graphs/mars-gravel-and-beds.json` with the beds.
+
+- `SITE_GRAVEL`: stones 1 to 4.5 cm wide near the eye, tried against the eye's and the sun's rays like the small stones above. 1 is what the
+  law of sizes gives when it is carried on below what was counted: a SUPPOSITION. `SITE_CHIPS`: more of them around the wide stones. INVENTED.
+- Each kind leaves before it is a few pixels wide, so it does not flicker. Light only: no depth, no contact, no wheel feels them.
+- Up to three more kinds tried for each ground pixel near the eye. Cost on a graphics card: not measured.
+
+## Small dunes
+
+One more file, `dunes.f32`. A folder that does not name it keeps its picture to the byte. No shader and no setting was added.
+
+- Triangles over the terrain, in the ground's color, so the ground's shader draws them: outline, shade in the shadow map, small stones half
+  buried. Their slope comes from the near map (blue), on the ground and on the dune alike, so no line shows at the foot.
+- For the eye only. The stones' list never holds a dune: no wheel, foot or landing meets one, so a rover drives through them.
+- MEASURED: where each crest is, its length, width and direction, seen alike in three orbital photos. A fourth photo, not used, agrees better with
+  the ground after than before (0.49 against 0.15). ESTIMATED: heights, from the light, times 0.6. SUPPOSED: the profile, a crest and two flanks that
+  soften at the foot, and the fine ripples on it. Memory: 40 MB at Jezero. Cost on a graphics card: not measured.
+
+## Ledges
+
+One more file, `ledges.f32`. A folder that does not name it keeps its picture to the byte. No shader and no setting was added.
+
+- Layers of bedrock that resist, broken in blocks, standing out of a slope along the lines where the layer cuts the relief. Drawn with the stones' own
+  look, so a steep face has its grain; their color and the width of the block come with each corner. They follow the stones in one buffer.
+- For the eye only, like the small dunes: never in the stones' list, nothing touches them.
+- MEASURED: slope (1 m relief) and share of rock (photo), which say where there can be any. PUBLISHED at the delta front of Jezero: layers of 5 to 15 cm
+  that resist, going down 5 to 8 degrees to the south-east. INVENTED: every block, its exact thickness, its breaks. Cost on a graphics card: not measured.
+
+Their blocks are closed shapes with ragged outlines, broken on every side. Chips lie in front of them, and low banks of sand (`dunes.f32`) cover their foot: INVENTED.
+
+## Light on faces in the shade
+
+`SITE_BOUNCE`, 0 when a folder does not name it: older folders keep their picture to the byte. Recipes: `graphs/mars-lit-shade.json`, `graphs/mars-lit-shade-and-beds.json`.
+
+- 1: a face turned from the sun looks on the strip of its own shade, then on sunlit soil. The share of each is the plain geometry of a long wall on flat
+  ground, so it follows the height of the sun; before, a fixed third. The soil sends back the color drawn around the stone, read in the near map.
+- WORKED OUT, not measured. Flat ground does not change. It holds for the stones, the small stones and the ledges. Cost: one more read of a map for each pixel of stone.
+
+## Small stones in the shade
+
+`SITE_FOOT_SKY`, 0 when a folder does not name it: older folders keep their picture to the byte. Recipes: `graphs/mars-foot-sky.json`, `graphs/mars-foot-sky-and-beds.json`.
+
+- 0: the sky lost at the foot of a small stone was a round patch as wide as its uncut egg. The stone, cut on four sides, is narrower: in the shade a dark ring showed around it.
+- 1: the patch follows the stone's own outline, half the sky at the foot at most, gone within half a width. WORKED OUT, not measured.
+- 1 also: a far stone that melts into the ground takes the ground's shade too; before, it melted into sunlit ground, a pale speck in the shade.

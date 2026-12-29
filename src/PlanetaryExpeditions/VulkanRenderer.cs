@@ -881,7 +881,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     }
 
     /// <summary>A mesh in memory the GPU can read. The renderer frees it once it is drawn.</summary>
-    internal sealed record GpuMesh(VkBuffer Buffer, VkDeviceMemory Memory, int Count, PebbleLod? Lod = null, int? Painted = null);
+    internal sealed record GpuMesh(VkBuffer Buffer, VkDeviceMemory Memory, int Count, PebbleLod? Lod = null, int? Painted = null, int Dunes = 0);
 
     /// <summary>The first GPU, discrete ones first, with a queue family that draws and presents to the window.</summary>
     private static (PhysicalDevice Gpu, int Family) PickGpu(Instance instance, VkSurfaceKHR surface)

@@ -6,6 +6,11 @@
 //   SITE_PEBBLE_SHARE  share of the ground under stones, the same as the mesh's.
 //   SITE_START         east, south: where one arrives, the middle of the zone the mesh fills.
 //   SITE_PEBBLE_FROM   metres from there where the mesh stops holding the small ones.
+//   SITE_GRAVEL        0: none, as before. Gravel 1 to 4.5 cm wide near the eye, everywhere, times what the law of sizes gives when
+//                      it is carried on below what was counted: that is a SUPPOSITION. How many is CHOSEN by the look.
+//   SITE_CHIPS         0: gravel as it falls. 1: it gathers around the wide stones, as if they had shed it. INVENTED.
+//   SITE_FOOT_SKY      0: the sky lost at a small stone's foot is a round patch, wider than the stone: a dark ring in the shade. 1: it
+//                      follows the stone's own outline and fades as the sky does beside a low bump. WORKED OUT, not measured.
 struct Pebbles { float cover; vec3 normal; vec3 face; float tone; float lit; float open; };
 
 // Same answer on every graphics card: whole numbers only.
@@ -18,10 +23,30 @@ vec4 pebbleDice(ivec2 cell, uint salt)
 
 struct Egg { vec2 middle; float width; float turn; vec2 thin; float tone; vec3 cuts; };
 
+// Side of the cells, metres, and the narrowest stone of each kind; the widest is twice that.
+vec2 pebbleKind(int kind) { return kind == 0 ? vec2(0.45, 0.045) : kind == 1 ? vec2(0.95, 0.10) : kind == 2 ? vec2(0.19, 0.022) : kind == 3 ? vec2(0.10, 0.011) : vec2(0.074, 0.013); }
+
+// How near a wide stone of the mesh stands, 0 far, 1 at its foot.
+float nearStone(vec2 at)
+{
+    if (SITE_STONE_HALF <= 0.0 || max(abs(at.x), abs(at.y)) > SITE_STONE_HALF - 2.0) return 0.0;
+    float cell = 2.0 * SITE_STONE_HALF / float(textureSize(siteStones, 0).x), most = 0.0;
+    ivec2 home = ivec2(floor((at + SITE_STONE_HALF) / cell - 0.5));
+    for (int i = 0; i < 4; i++)
+    {
+        ivec2 o = home + ivec2(i & 1, i >> 1);
+        vec4 stone = texelFetch(siteStones, ivec3(o, 0), 0);
+        if (stone.z < 0.10) continue;
+        float away = length((vec2(o) + 0.5) * cell - SITE_STONE_HALF + stone.xy - at) / stone.z;
+        most = max(most, smoothstep(0.10, 0.20, stone.z) * (1.0 - smoothstep(0.55, 1.9, away)) * (1.0 - smoothstep(0.30 * cell, 0.49 * cell, away * stone.z)));
+    }
+    return most;
+}
+
 // One stone at most in each cell. Few in open sand, more among slabs, in clumps.
 bool pebbleIn(ivec2 cell, int kind, float rock, out Egg egg)
 {
-    float side = kind == 0 ? 0.45 : 0.95, least = kind == 0 ? 0.045 : 0.10, most = 2.0 * least;
+    vec2 size = pebbleKind(kind); float side = size.x, least = size.y, most = 2.0 * least;
     vec4 a = pebbleDice(cell, uint(kind) * 2u + 11u), b = pebbleDice(cell, uint(kind) * 2u + 12u);
     vec2 at = (vec2(cell) + 0.5) * side;
     float clump = 0.5 + 1.5 * turnedBand(at, vec2(0.62, 0.78), vec2(3.1, 5.9), 0.0, 9.0).x + turnedBand(at, vec2(-0.36, 0.93), vec2(-2.7, 8.3), 0.0, 3.1).x;
@@ -31,7 +56,25 @@ bool pebbleIn(ivec2 cell, int kind, float rock, out Egg egg)
     float missing = max(smoothstep(0.0, 1.0, (start * 0.0055 - egg.width) / 0.02), smoothstep(SITE_PEBBLE_FROM - 5.0, SITE_PEBBLE_FROM, max(abs(at.x), abs(at.y))));
     egg.middle = (vec2(cell) + 0.5 + 0.6 * (a.xy - 0.5)) * side;
     egg.turn = 6.2832 * b.x; egg.thin = vec2(0.62 + 0.33 * b.y, 0.55 + 0.40 * b.z); egg.tone = b.w; egg.cuts = pebbleDice(cell, uint(kind) + 31u).xyz;
-    return a.w < SITE_PEBBLES * missing * law * clamp(2.2 * clump - 0.2, 0.08, 2.4) * (0.35 + 0.9 * rock);
+    if (kind < 2) return a.w < SITE_PEBBLES * missing * law * clamp(2.2 * clump - 0.2, 0.08, 2.4) * (0.35 + 0.9 * rock);
+    if (kind == 4) return a.w < 0.85 * SITE_CHIPS * nearStone(egg.middle); // chips only
+    float small = SITE_GRAVEL * SITE_PEBBLE_SHARE * (kind == 2 ? 142.0 : 303.0) * side * side * clamp(3.4 * clump - 1.0 + 2.6 * turnedBand(egg.middle, vec2(0.91, 0.42), vec2(4.7, -6.1), 0.0, 0.8).x, 0.05, 3.4);
+    if (a.w < small) return true;
+    return SITE_CHIPS > 0.0 && a.w < 0.7 * SITE_CHIPS && a.w < small + 0.7 * SITE_CHIPS * nearStone(egg.middle);
+}
+
+// Share of the sky a small stone hides from the ground at p, half of it at its foot. Its cuts count: many stones are far narrower than their egg.
+float skyHidden(Egg egg, vec2 p)
+{
+    vec2 c = vec2(cos(egg.turn), sin(egg.turn)), d = p - egg.middle;
+    vec2 o = vec2(dot(d, c), dot(d, vec2(-c.y, c.x))) / (0.5 * egg.width * vec2(1.0, egg.thin.x));
+    float out_ = length(o);
+    for (int k = 0; k < 4; k++)
+    {
+        float round_ = 6.2832 * (0.25 * float(k) + 0.22 * egg.cuts.x + 0.05 * float(k * k)), up = 0.12 + 0.75 * fract(egg.cuts.y * 7.0 + 0.37 * float(k)), deep = 0.60 + 0.27 * fract(egg.cuts.z * 5.0 + 0.61 * float(k));
+        out_ = max(out_, (dot(o, vec2(cos(round_), sin(round_))) * sqrt(1.0 - up * up) + 0.22 * up) / deep);
+    }
+    return min(0.56 * egg.thin.y, 0.46) * exp(-3.6 * max(out_ - 1.0, 0.0));
 }
 
 // Ray from the ground at p, straight up part "climb" for each metre along "along". Returns how deep it goes into the egg,
@@ -68,15 +111,15 @@ Pebbles pebbles(vec2 p, vec3 n, vec3 view, vec3 toSun, float rock, float across)
 {
     Pebbles o = Pebbles(0.0, n, vec3(0.0), 1.0, 1.0, 1.0);
     if (SITE_PEBBLES <= 0.0 || across > 0.06) return o;
-    float best = 0.0;
+    float best = 0.0; int kinds = SITE_GRAVEL > 0.0 ? SITE_CHIPS > 0.0 && across < 0.0075 && nearStone(p) > 0.0 ? 5 : 4 : 2;
     for (int pass = 0; pass < 2; pass++)
     {
         // First what the eye sees, then the shade on what it sees.
         vec3 ray = pass == 0 ? view : toSun; float climb = dot(ray, n) / max(n.y, 0.3), flat_ = max(length(ray.xz), 1e-4);
         if (climb <= 0.01) { if (pass == 1) o.lit = 1.0; continue; }
-        for (int kind = 0; kind < 2; kind++)
+        for (int kind = 0; kind < kinds; kind++)
         {
-            float side = kind == 0 ? 0.45 : 0.95, tall = kind == 0 ? 0.045 : 0.09, small = kind == 0 ? 0.045 : 0.10;
+            vec2 size = pebbleKind(kind); float side = size.x, small = size.y, tall = kind == 1 ? 0.09 : small;
             if (across > 0.6 * small) continue;
             float reach = min(tall / climb * flat_, 2.5 * side);
             vec2 to = ray.xz / flat_; ivec2 last = ivec2(-1000000);
@@ -94,7 +137,7 @@ Pebbles pebbles(vec2 p, vec3 n, vec3 view, vec3 toSun, float rock, float across)
                     float cover = seen * smoothstep(0.0, soft, deep);
                     if (cover > best) { best = cover; o.cover = cover; o.normal = normalize(at); o.face = vec3(p.x + ray.x * far, climb * far, p.y + ray.z * far); o.tone = egg.tone; }
                     vec2 away = p - egg.middle;
-                    o.open = min(o.open, 1.0 - 0.55 * seen * (1.0 - smoothstep(0.42, 0.75, length(away) / egg.width)));
+                    o.open = min(o.open, 1.0 - seen * (SITE_FOOT_SKY > 0.0 ? skyHidden(egg, p) : 0.55 * (1.0 - smoothstep(0.42, 0.75, length(away) / egg.width))));
                 }
                 else o.lit = min(o.lit, 1.0 - seen * smoothstep(0.0, clamp(3.0 * soft, 0.12, 0.8), deep));
             }
