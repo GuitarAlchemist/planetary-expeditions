@@ -1,3 +1,4 @@
+using System.Numerics;
 using PlanetaryExpeditions;
 
 /// <summary>The small dunes of a site folder that has some: where they lie, that no wheel can meet one, and what is refused.</summary>
@@ -53,6 +54,36 @@ internal static class DunesCheck
 
         check("jezero-delta: every ledge wears the look of rock", site.Ledges.All(v => v.Color.X > 2), "");
     }
+
+    /// <summary>Gale: the ripples lie on the dune, no stone stands on the slip face, and the mountain's own grid is needed.</summary>
+    public static void Gale(string places, Action<string, bool, string> check)
+    {
+        var entry = SiteCatalog.All.First(e => e.Id == "gale-namib");
+        var folder = Path.Combine(places, entry.Folder);
+        var scene = entry.Load(folder);
+        if (scene.Bricks is not { } site) return;
+        Func<float, float, float?> ground = TerrainTile.Load(Path.Combine(folder, "gale-namib.json")).DrawnHeight;
+        var above = site.Dunes.Select(v => v.Position.Y - ground(v.Position.X, -v.Position.Z)!.Value).ToArray();
+        check("gale-namib: the ripples lie on the dune, 40 cm high at most", above.Min() > -.06f && above.Max() is > .1f and < .4f, $"{above.Min() * 100:F0} to {above.Max() * 100:F0} cm");
+        var steep = site.Stones.Count(v => MathF.Abs(v.Position.X) < 300 && MathF.Abs(v.Position.Z) < 300 && Slope(ground, v.Position.X, -v.Position.Z) > .45f);
+        check("gale-namib: no stone on the slip face", steep < site.Stones.Length / 1000, $"{steep} corners of {site.Stones.Length}");
+        var farthest = scene.Around!.Max(v => MathF.Max(MathF.Abs(v.Position.X), MathF.Abs(v.Position.Z)));
+        check("gale-namib: the ground around reaches the crater's rim", farthest > 50_000, $"{farthest / 1000:F0} km");
+        var copy = Directory.CreateTempSubdirectory("gale").FullName;
+        try
+        {
+            foreach (var file in Directory.GetFiles(folder).Where(f => !f.Contains("loin", StringComparison.Ordinal))) File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
+            Directory.CreateSymbolicLink(Path.Combine(copy, "briques"), Path.GetFullPath(Path.Combine(folder, "briques")));
+            var refused = false;
+            try { entry.Load(copy); }
+            catch (IOException) { refused = true; }
+            check("gale-namib: without the mountain's grid the place is refused", refused, "");
+        }
+        finally { File.Delete(Path.Combine(copy, "briques")); Directory.Delete(copy, true); }
+    }
+
+    private static float Slope(Func<float, float, float?> ground, float east, float north) => new Vector2(
+        (ground(east + 4, north) - ground(east - 4, north) ?? 0) / 8, (ground(east, north + 4) - ground(east, north - 4) ?? 0) / 8).Length();
 
     private static bool Refused(string folder, TerrainTile terrain)
     {

@@ -9,7 +9,7 @@ internal readonly record struct SiteRow(string Name, string Note, bool Enabled, 
 /// <summary>The list of places over the picture. It knows rows and a selection; it opens nothing by itself.</summary>
 internal sealed class SiteMenu
 {
-    private const int RowHeight = 46, Margin = 22, TitleHeight = 48, FootHeight = 74;
+    private const int TallestRow = 46, ShortestRow = 34, Margin = 22, TitleHeight = 48, FootHeight = 74;
     private static readonly Vector3 Panel = new(.020f, .018f, .016f), Chosen = new(.16f, .115f, .055f), Gilt = new(.86f, .70f, .42f);
     private static readonly Vector3 Ink = new(.97f, .94f, .87f), Quiet = new(.55f, .50f, .43f), Off = new(.24f, .22f, .20f);
 
@@ -35,9 +35,12 @@ internal sealed class SiteMenu
 
     public void Point(int row) => Selected = row;
 
+    // Twelve rows stand at full height on a picture 720 pixels high; more of them draw closer together.
+    private static int RowHeight((int Width, int Height) size, int rows) => Math.Clamp((size.Height - 8 - TitleHeight - FootHeight) / Math.Max(rows, 1), ShortestRow, TallestRow);
+
     public static HudRect Frame((int Width, int Height) size, int rows)
     {
-        var (width, height) = (Math.Min(620, size.Width - 20), TitleHeight + (rows * RowHeight) + FootHeight);
+        var (width, height) = (Math.Min(620, size.Width - 20), TitleHeight + (rows * RowHeight(size, rows)) + FootHeight);
         return new((size.Width - width) / 2, Math.Max(4, (size.Height - height) / 2), width, height);
     }
 
@@ -45,7 +48,7 @@ internal sealed class SiteMenu
     public static int RowAt((int Width, int Height) size, int rows, Vector2 pixel)
     {
         var frame = Frame(size, rows);
-        var row = (int)MathF.Floor((pixel.Y - frame.Y - TitleHeight) / RowHeight);
+        var row = (int)MathF.Floor((pixel.Y - frame.Y - TitleHeight) / RowHeight(size, rows));
         return frame.Contains(pixel) && pixel.Y >= frame.Y + TitleHeight && row < rows ? row : -1;
     }
 
@@ -55,20 +58,21 @@ internal sealed class SiteMenu
         var mesh = new List<Vertex>();
         var frame = Frame(size, rows.Count);
         var left = frame.X + Margin;
+        var tall = RowHeight(size, rows.Count);
         Say(title, left, frame.Y + (TitleHeight / 2), Gilt, Panel, 20);
         for (var i = 0; i < rows.Count; i++)
         {
-            var (row, y) = (rows[i], frame.Y + TitleHeight + (i * RowHeight));
+            var (row, y) = (rows[i], frame.Y + TitleHeight + (i * tall));
             var behind = i == Selected ? Chosen : Panel;
-            Say($"{i + 1}", left, y + 15, row.Enabled ? Gilt : Off, behind, 17);
-            Say(row.Name, left + 28, y + 15, row.Enabled ? Ink : Off, behind, 17);
-            Say(row.Note, left + 28, y + 34, row.Here ? Gilt : Quiet, behind, 13);
+            Say($"{i + 1}", left, y + (tall / 3), row.Enabled ? Gilt : Off, behind, 17);
+            Say(row.Name, left + 28, y + (tall / 3), row.Enabled ? Ink : Off, behind, 17);
+            Say(row.Note, left + 28, y + tall - 12, row.Here ? Gilt : Quiet, behind, 13);
         }
 
-        var foot = frame.Y + TitleHeight + (rows.Count * RowHeight);
+        var foot = frame.Y + TitleHeight + (rows.Count * tall);
         Say(status, left, foot + 24, Gilt, Panel, 14);
         Say(keys, left, foot + 50, Quiet, Panel, 13);
-        if (Selected >= 0 && Selected < rows.Count) Box(frame.X + 6, frame.Y + TitleHeight + (Selected * RowHeight), frame.Width - 12, RowHeight, Chosen);
+        if (Selected >= 0 && Selected < rows.Count) Box(frame.X + 6, frame.Y + TitleHeight + (Selected * tall), frame.Width - 12, tall, Chosen);
         Box(frame.X, frame.Y, frame.Width, frame.Height, Panel);
         Box(frame.X - 2, frame.Y - 2, frame.Width + 4, frame.Height + 4, Gilt * .5f);
         return [.. mesh];

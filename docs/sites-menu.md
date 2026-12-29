@@ -20,6 +20,11 @@ scene: **F5**, the list of places. Without it nothing is read, no key is taken a
 | Argyre, Galle crater | camera, 5 m clear | camera only; cliff from a grid of 2 m; cracks, light and dark of the ground from the HiRISE photo at 28 cm; bumps under 4 m, noise of the survey, smoothed for the eye only; hue, depth of the cracks, stones, crust and fine grain assumed; the refused false hill stays refused |
 | Meridiani, Eagle crater | low camera, 1.6 m clear | camera only here; hues and albedos published for this very place, stones and grain invented |
 | Arctic plain, Phoenix | low camera, 1.6 m clear | camera only here; the published grid is polar and kept: true north lies at azimuth 126; hues assumed |
+| Chryse Planitia, Viking 1 | low camera, 1.6 m clear of the relief, over the rocks | camera only; places of the large rocks, light and dark read from orbit; one rock in three shows in one photo only; hues assumed from Pathfinder's; shapes, small stones and grain invented; the lander is not drawn |
+| Utopia Planitia, Viking 2 | the same | the same, with 14,427 large rocks: the largest quarter is sure, half of the others less so |
+| Ares Vallis, Pathfinder | the same | the same; hues worked out from ratios published for this very place |
+| Gusev crater, Spirit | the same | the same; few large rocks, the nearest 114 m away; no colour ratio found for this place, hues assumed |
+| Gale crater, Namib dune | low camera, 1.6 m clear | camera only here; the skyline is not settled against NASA's panorama and nothing was moved to fit it; hour of the sun assumed |
 
 With `PLANETARY_JEZERO_PLACES=1` and the globe on, the list also opens the map of the 29 places. It is a map to read.
 
@@ -28,9 +33,9 @@ With `PLANETARY_JEZERO_PLACES=1` and the globe on, the list also opens the map o
 1. Put its files in a folder of their own under the folder of the places.
 2. In `Sites/SiteCatalog.cs`, add one line to `All` and a function that reads the files, checks them and returns a `SiteScene`:
    triangles near and around, an `ISiteView`, a sun, and four lines of words. Throw when anything is not as known.
-3. Nothing else changes: the list, the keys, the way back, the memory and the checks go by the list. The list holds twelve lines on a picture 720 pixels high, the map included; the digits go to nine.
+3. Nothing else changes: the list, the keys, the way back, the memory and the checks go by the list. Twelve lines stand at full height on a picture 720 pixels high, the map included; more draw closer together, up to seventeen; the digits go to nine.
 
-`SiteViews.cs` has three eyes: `PlaceView` (the sealed camera profiles), `TileView` (a low camera over any tile) and
+`SiteViews.cs` has three eyes: `PlaceView` (the sealed camera profiles), `TileView` (a low camera over any tile; with `StoneTops`, over its rocks too) and
 `StandingView` (turns, never moves). `SiteLook` has three lights: `Plain`, `ThinAir`, `Bricks`.
 
 ## How it works

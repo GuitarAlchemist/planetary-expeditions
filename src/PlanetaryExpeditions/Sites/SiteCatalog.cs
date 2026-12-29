@@ -34,12 +34,27 @@ internal static class SiteCatalog
             ("camera only: not for walking yet", "caméra seule : marche pas encore ouverte ici"), Eagle),
         new("phoenix", "phoenix", ("Arctic plain, Phoenix", "Plaine arctique, Phoenix"), SiteAccess.CameraOnly,
             ("camera only: not for walking yet", "caméra seule : marche pas encore ouverte ici"), Phoenix),
+        new("viking1", "viking1", ("Chryse Planitia, Viking 1", "Chryse Planitia, Viking 1"), SiteAccess.CameraOnly,
+            ("camera only: not for walking yet", "caméra seule : marche pas encore ouverte ici"), Viking1),
+        new("viking2", "viking2", ("Utopia Planitia, Viking 2", "Utopia Planitia, Viking 2"), SiteAccess.CameraOnly,
+            ("camera only: not for walking yet", "caméra seule : marche pas encore ouverte ici"), Viking2),
+        new("pathfinder", "pathfinder", ("Ares Vallis, Pathfinder", "Ares Vallis, Pathfinder"), SiteAccess.CameraOnly,
+            ("camera only: not for walking yet", "caméra seule : marche pas encore ouverte ici"), Pathfinder),
+        new("spirit", "spirit", ("Gusev crater, Spirit", "Cratère Gusev, Spirit"), SiteAccess.CameraOnly,
+            ("camera only: not for walking yet", "caméra seule : marche pas encore ouverte ici"), Spirit),
+        new("gale-namib", "gale-namib", ("Gale crater, Namib dune", "Cratère Gale, dune Namib"), SiteAccess.CameraOnly,
+            ("camera only: not for walking yet", "caméra seule : marche pas encore ouverte ici"), Gale),
     ];
 
     // The bricks were made for these very samples.
     private const string DeltaSamples = "ff5ea8e8e4795660139d675b68d83344b3febfd7daccf81a893ed1ace75c8e6f";
     private const string EagleSamples = "bd421893b5d8c6435d44d10eaff4ceef7ed35759ce59a8a5b1c956ad1fa0ac93";
     private const string PhoenixSamples = "8bbd805cf6292a27b654670050df246bf18763b96ea7bacd88eef442421b654f";
+    private const string Viking1Samples = "c9357bf06af921060086199139060ac4003d22d10308f760f241dbec0902ee0e";
+    private const string Viking2Samples = "bf18eaa9a98a7be3e3263a7e835a61c1d2e4b190bcef3f7611e5b1c6f28415cb";
+    private const string PathfinderSamples = "2a9231e39ef9a4e2a1f0e251e929dfacd743d932ae8c1f7b0bc3355bd1a637ed";
+    private const string SpiritSamples = "8b19b46b8e1358d34bab7ec9d9c725912608b1dd802c0621a9f8bac06013d6b9";
+    private const string GaleSamples = "6ee07944cdec6eb3e590241c0e8c9d84601fc225fa7c903feb2ff194b839b962";
     private const string HellasSamples = "76838e5dc5c6706a014b7af4e547a499469d0723dc9dc0b3f6ffb4e232aa712c";
     private const string ArgyreSamples = "fc273b07aaf9653f134ff5ef9fefeeb671f410caf1dbc1b21e48ca8b702843c7";
 
@@ -87,6 +102,9 @@ internal static class SiteCatalog
         using var site = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(bricks, "site.json")));
         return site.RootElement.TryGetProperty("drawnGround"u8, out _);
     }
+
+    // Metres a low camera keeps over the rocks around it.
+    internal const float LowOver = .4f;
 
     // Boulders of one to seven metres throw their shadows farther than the 60 m that small stones need: sharp near the ground, the whole square from high up.
     private static float BoulderShadows(float above, float whole) => above < 25 ? 110 : above < 60 ? 200 : whole;
@@ -201,21 +219,58 @@ internal static class SiteCatalog
         french => french ? "PUBLIÉ : part des pierres. LU D'ORBITE : polygones. SUPPOSÉ : teintes, grain" : "PUBLISHED: share of stones. READ FROM ORBIT: polygons. ASSUMED: hues, grain",
         french => french ? "RELIEF RÉEL : HiRISE à 1 m, grille polaire ; la bosse au départ est l'atterrisseur" : "REAL RELIEF: HiRISE, 1 m, polar grid; the hump at the start is the lander itself");
 
+    /// <summary>From where Viking 1 stands. Its rocks were found in one orbital photo at 25 cm; two in three also show a shadow in the second one, at 1 m (one in twenty by chance).</summary>
+    private static SiteScene Viking1(string folder) => Landing(folder, "viking1", Viking1Samples, -3646.88, (
+        "1565a742dec9b4e8c79befa124bbbee0c6a718777b1e730a25fbbe126e280244", "f6db4624f5ae4cfc2931b01af8f77e4df6ae2e83f2fde2b87c3092595ac564d5"), new(262, 32), new(0, 0), 1.7f, 60,
+        french => french ? "LU D'ORBITE : gros blocs, clair et sombre. SUPPOSÉ : teintes. INVENTÉ : le reste" : "READ FROM ORBIT: large rocks, light and dark. ASSUMED: hues. INVENTED: the rest",
+        french => french ? "RELIEF RÉEL : HiRISE à 1 m, puis 4 m ; MOLA au loin. Atterrisseur non dessiné" : "REAL RELIEF: HiRISE, 1 m then 4 m; MOLA far away. Lander not drawn", boulders: true);
+
+    /// <summary>From where Viking 2 stands, on a plain strewn with rocks: 14,427 of them placed from orbital photos. Nine in ten of the largest quarter show their shadow in both, half of all of them do.</summary>
+    private static SiteScene Viking2(string folder) => Landing(folder, "viking2", Viking2Samples, -4492.20, (
+        "de308e9585204f865f95c9be2fbd3569444dd3e00a73e88ec44dccfb35c48b10", "586df9dc6dcebea03411ac94097f50690eee02fe9a232145003d8072cb26404b"), new(246, 30), new(0, 0), 1.7f, 20,
+        french => french ? "LU D'ORBITE : gros blocs, clair et sombre. SUPPOSÉ : teintes. INVENTÉ : le reste" : "READ FROM ORBIT: large rocks, light and dark. ASSUMED: hues. INVENTED: the rest",
+        french => french ? "RELIEF RÉEL : HiRISE à 1 m, puis 4 m ; MOLA au loin. Atterrisseur non dessiné" : "REAL RELIEF: HiRISE, 1 m then 4 m; MOLA far away. Lander not drawn", boulders: true);
+
+    /// <summary>From where Pathfinder stands, towards the Twin Peaks, about a kilometre away.</summary>
+    private static SiteScene Pathfinder(string folder) => Landing(folder, "pathfinder", PathfinderSamples, -3678.23, (
+        "11a19bfaaefd670b84f912872acd245c026833ef397fa144fd20a6792b62b72d", "77a3b28aa6ebd108cac3bc048e427a91062c0227c31247926748aad072150610"), new(282, 34), new(0, 0), 1.7f, 245,
+        french => french ? "LU D'ORBITE : gros blocs, clair et sombre. PUBLIÉ : teintes. INVENTÉ : le reste" : "READ FROM ORBIT: large rocks, light and dark. PUBLISHED: hues. INVENTED: the rest",
+        french => french ? "RELIEF RÉEL : HiRISE à 1 m, puis 4 m ; MOLA au loin. Atterrisseur non dessiné" : "REAL RELIEF: HiRISE, 1 m then 4 m; MOLA far away. Lander not drawn", boulders: true);
+
+    /// <summary>From where Spirit landed, towards the Columbia Hills, two to three kilometres away. Few large rocks here: the nearest seen from orbit stands 114 m away.</summary>
+    private static SiteScene Spirit(string folder) => Landing(folder, "spirit", SpiritSamples, -1944.94, (
+        "8775423b343c981702aa68f91c3285b88b4aa20e6926aeb82616dc5199dc6ef6", "67e2ed75286d10fcc3ceca7e3c6834c6a844de5b293e9b376524d4058870fb21"), new(298, 34), new(0, 0), 1.7f, 112,
+        french => french ? "LU D'ORBITE : gros blocs, clair et sombre. SUPPOSÉ : teintes. INVENTÉ : le reste" : "READ FROM ORBIT: large rocks, light and dark. ASSUMED: hues. INVENTED: the rest",
+        french => french ? "RELIEF RÉEL : HiRISE à 1 m, puis 4 m ; MOLA au loin. Atterrisseur non dessiné" : "REAL RELIEF: HiRISE, 1 m then 4 m; MOLA far away. Lander not drawn", boulders: true);
+
+    /// <summary>
+    /// Where Curiosity stood on sol 1197, at the point published for its camera (Newman et al. 2017), facing the dune. The skyline is NOT
+    /// settled against NASA's panorama: the true placing beats the false ones by too little, so nothing was moved to make it fit.
+    /// </summary>
+    private static SiteScene Gale(string folder) => Landing(folder, "gale-namib", GaleSamples, -4419.91, ("ef68374025d88e2a536752d22ffe901f2ef919419cd60fbe5efa40a331c5d3f6", "74084534ab6f6a73e0719db45b9abdaffb0160dd399fae5c5072649b38728ca7"), new(303, 31), new(0, 0), 2f, 20,
+        french => french ? "LU D'ORBITE : sable, roche, rides. INVENTÉ : dalles, pierres, bleu" : "READ FROM ORBIT: sand, rock, ripples. INVENTED: slabs, stones, blue",
+        french => french ? "RELIEF RÉEL : HiRISE à 1 m, puis plus large ; HRSC et MOLA au loin" : "REAL RELIEF: HiRISE, 1 m, then coarser; HRSC and MOLA far away",
+        beyond: "d75fd9147b5031676861f8ecd0941fa7fc2cc8283c542b592fc1191a9083bf60");
+
     /// <summary>A landing place with bricks: the measured tile, then 4 m and 40 m grids to the horizon, and a camera at a lander's height.</summary>
-    private static SiteScene Landing(string folder, string id, string samples, double elevation, (string Tour, string Horizon) far, LightingSettings sun, Vector2 start, float eyeHeight, float bearing, Func<bool, string> look, Func<bool, string> relief)
+    /// <param name="boulders">Real rocks stand here, some taller than the eye: the camera goes over them, and their shadows reach farther.</param>
+    /// <param name="beyond">The samples of a third, still wider grid, "loin", where a mountain or a rim stands behind the horizon's.</param>
+    private static SiteScene Landing(string folder, string id, string samples, double elevation, (string Tour, string Horizon) far, LightingSettings sun, Vector2 start, float eyeHeight, float bearing, Func<bool, string> look, Func<bool, string> relief, bool boulders = false, string? beyond = null)
     {
         var tile = Tile(Path.Combine(folder, id + ".json"), samples);
         var bricks = Path.Combine(folder, "briques");
+        var site = SiteBricks.Load(bricks, samples);
         var mesh = tile.RegionalNativeGroundMesh();
         var (low, high) = (new Vector2(mesh.Min(v => v.Position.X), -mesh.Max(v => v.Position.Z)), new Vector2(mesh.Max(v => v.Position.X), -mesh.Min(v => v.Position.Z)));
         var up = tile.DrawnHeight(start.X, start.Y) ?? throw new InvalidDataException("no relief at the start");
         var (sin, cos) = MathF.SinCos(float.DegreesToRadians(bearing));
-        var view = new TileView(tile.DrawnHeight, low, high, Geometry.World(start.X, start.Y, up + eyeHeight), Geometry.World(sin, cos, -.12f), ceiling: 30, fieldOfView: float.DegreesToRadians(43));
+        var view = new TileView(tile.DrawnHeight, low, high, Geometry.World(start.X, start.Y, up + eyeHeight), Geometry.World(sin, cos, -.12f), ceiling: 30, fieldOfView: float.DegreesToRadians(43), over: boulders ? new StoneTops(site.Stones, LowOver).Clear : null, farthest: beyond is null ? 25_000 : 100_000);
         return new()
         {
-            Id = id, Near = mesh, Around = [.. Tile(Path.Combine(folder, "tour.json"), far.Tour).BuildDistantMesh(2), .. Tile(Path.Combine(folder, "horizon.json"), far.Horizon).BuildDistantMesh(1)],
-            View = view, Sun = sun, Shadow = (eye, texels) => FollowingShadow(eye, sun, texels),
-            Look = SiteLook.Bricks, Bricks = SiteBricks.Load(bricks, samples), BricksFolder = bricks,
+            Id = id, Near = mesh, Around = [.. Tile(Path.Combine(folder, "tour.json"), far.Tour).BuildDistantMesh(2), .. Tile(Path.Combine(folder, "horizon.json"), far.Horizon).BuildDistantMesh(1),
+                .. beyond is null ? [] : Tile(Path.Combine(folder, "loin.json"), beyond).BuildDistantMesh(1)],
+            View = view, Sun = sun, Shadow = (eye, texels) => FollowingShadow(eye, sun, texels, boulders ? 80 : 60),
+            Look = SiteLook.Bricks, Bricks = site, BricksFolder = bricks,
             Lines = french => [Where(id, french, elevation + view.Eye.Y), Air(french, view.AboveRelief, view.Stopped), look(french), relief(french)],
         };
     }

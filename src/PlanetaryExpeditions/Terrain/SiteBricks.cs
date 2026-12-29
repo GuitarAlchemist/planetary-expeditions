@@ -29,7 +29,7 @@ internal sealed class SiteBricks
         "SITE_SKY_LIGHT", "SITE_ROUGH", "SITE_SHEEN", "SITE_PEBBLES", "SITE_PEBBLE_SHARE", "SITE_PEBBLE_FROM"];
     // Newer settings. A folder that does not name them keeps the picture it had.
     private static readonly string[] Newer = ["SITE_STONE_GRAIN", "SITE_STONE_FLUTES", "SITE_FLUTES_TOWARDS", "SITE_STONE_SKIRT", "SITE_STONE_TAIL", "SITE_TAIL_TOWARDS",
-        "SITE_BEDS", "SITE_BED_DIP", "SITE_BED_TOWARDS", "SITE_GRAVEL", "SITE_CHIPS", "SITE_BOUNCE", "SITE_FOOT_SKY"];
+        "SITE_BEDS", "SITE_BED_DIP", "SITE_BED_TOWARDS", "SITE_GRAVEL", "SITE_CHIPS", "SITE_BOUNCE", "SITE_CLEAN_SAND", "SITE_FOOT_SKY"];
     private static readonly string[] Colors = ["SITE_SAND", "SITE_ROCK", "SITE_BARE", "SITE_DUSTY"];
     private static readonly string[] Steps = ["soil-color", "large-ripples", "slabs", "small-ripples", "stones", "far-soil"];
 

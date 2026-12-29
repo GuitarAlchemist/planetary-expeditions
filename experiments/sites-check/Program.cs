@@ -32,6 +32,7 @@ internal static class SitesCheck
             foreach (var entry in SiteCatalog.All) if (entry.Load(Path.Combine(args[0], entry.Folder)).Bricks is { } site) SiteShaders.Check(entry.Id, site, Path.GetFullPath(args[3]), Check);
             SiteShaders.Check("jezero", SiteBricks.Load(args[2], TerrainTile.Load(args[1]).SamplesSha256), Path.GetFullPath(args[3]), Check);
             DunesCheck.Ledges(args[0], Check);
+            DunesCheck.Gale(args[0], Check);
         }
 
         Console.WriteLine($"{(_failed == 0 ? "PASS" : "FAIL")} {_passed} of {_passed + _failed} checks of the places{(args.Length > 0 ? "" : "; the measured places need their folder")}.");
@@ -50,6 +51,7 @@ internal static class SitesCheck
         Check("no place is on the list twice", all.Select(e => e.Id).Distinct().Count() == all.Count && all.Select(e => e.Folder).Distinct().Count() == all.Count, $"{all.Count} places beside Jezero");
         Check("each says its name and its limit in both languages", all.All(e => new[] { e.Name.En, e.Name.Fr, e.Limit.En, e.Limit.Fr }.All(t => !string.IsNullOrWhiteSpace(t))));
         Check("each limit is told as it was decided", all.All(e => e.Access == SiteAccess.LookOnly ? e.Limit.Fr.Contains("regarder seulement") : e.Limit.Fr.Contains("caméra seule")));
+        LandersCheck.List(Check);
     }
 
     // Read in the sources: what a person presses must mean one thing.
@@ -132,6 +134,12 @@ internal static class SitesCheck
         if (entry.Access == SiteAccess.LookOnly) Check($"{entry.Id}: nothing moves the eye", view.Eye == start && moved == 0);
         else Check($"{entry.Id}: flies and stays clear of the relief", moved > 100 && lowest >= (scene.View is TileView ? TileView.Clearance : 5) - .001f, $"{moved / 1000:F1} km, lowest {lowest:F2} m");
         if (entry.Id == "olympus-pangboche" && scene.Bricks is { } boulders) Boulders(scene, boulders, folder);
+        if (LandersCheck.Places.Contains(entry.Id))
+        {
+            LandersCheck.Place(scene, Check);
+            LandersCheck.Damaged(entry, places, Check);
+        }
+
         view.Reset();
         Check($"{entry.Id}: goes back to its first view", view.Eye == start);
         if (entry.Folder.Length > 0) Check($"{entry.Id}: a missing folder is refused", Refused(() => entry.Load(folder + "-absent")));

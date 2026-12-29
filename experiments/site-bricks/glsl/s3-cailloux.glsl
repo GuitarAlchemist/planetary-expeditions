@@ -11,6 +11,7 @@
 //   SITE_CHIPS         0: gravel as it falls. 1: it gathers around the wide stones, as if they had shed it. INVENTED.
 //   SITE_FOOT_SKY      0: the sky lost at a small stone's foot is a round patch, wider than the stone: a dark ring in the shade. 1: it
 //                      follows the stone's own outline and fades as the sky does beside a low bump. WORKED OUT, not measured.
+//   SITE_CLEAN_SAND    0: sand carries stones and gravel, as before. 1: none where the picture from orbit shows loose sand, as on a dune the wind moves.
 struct Pebbles { float cover; vec3 normal; vec3 face; float tone; float lit; float open; };
 
 // Same answer on every graphics card: whole numbers only.
@@ -56,6 +57,7 @@ bool pebbleIn(ivec2 cell, int kind, float rock, out Egg egg)
     float missing = max(smoothstep(0.0, 1.0, (start * 0.0055 - egg.width) / 0.02), smoothstep(SITE_PEBBLE_FROM - 5.0, SITE_PEBBLE_FROM, max(abs(at.x), abs(at.y))));
     egg.middle = (vec2(cell) + 0.5 + 0.6 * (a.xy - 0.5)) * side;
     egg.turn = 6.2832 * b.x; egg.thin = vec2(0.62 + 0.33 * b.y, 0.55 + 0.40 * b.z); egg.tone = b.w; egg.cuts = pebbleDice(cell, uint(kind) + 31u).xyz;
+    if (SITE_CLEAN_SAND > 0.0 && b.w * 0.999 < SITE_CLEAN_SAND * (1.0 - smoothstep(0.15, 0.60, rock))) return false;
     if (kind < 2) return a.w < SITE_PEBBLES * missing * law * clamp(2.2 * clump - 0.2, 0.08, 2.4) * (0.35 + 0.9 * rock);
     if (kind == 4) return a.w < 0.85 * SITE_CHIPS * nearStone(egg.middle); // chips only
     float small = SITE_GRAVEL * SITE_PEBBLE_SHARE * (kind == 2 ? 142.0 : 303.0) * side * side * clamp(3.4 * clump - 1.0 + 2.6 * turnedBand(egg.middle, vec2(0.91, 0.42), vec2(4.7, -6.1), 0.0, 0.8).x, 0.05, 3.4);

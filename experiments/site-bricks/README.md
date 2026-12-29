@@ -140,3 +140,10 @@ Their blocks are closed shapes with ragged outlines, broken on every side. Chips
 - 0: the sky lost at the foot of a small stone was a round patch as wide as its uncut egg. The stone, cut on four sides, is narrower: in the shade a dark ring showed around it.
 - 1: the patch follows the stone's own outline, half the sky at the foot at most, gone within half a width. WORKED OUT, not measured.
 - 1 also: a far stone that melts into the ground takes the ground's shade too; before, it melted into sunlit ground, a pale speck in the shade.
+
+## A sea of sand
+
+`SITE_CLEAN_SAND`, 0 when a folder does not name it: older folders keep their picture to the byte. Recipe: `graphs/mars-sand-sea.json`.
+
+- 1: no stone and no gravel where the picture from orbit shows loose sand. The wind moves the dunes of Gale: a pebble on their slope would be wrong.
+- The large ripples of a dune may come as relief too, in `dunes.f32`: their place READ from orbit, their height and slopes PUBLISHED for that dune (Ewing et al. 2017), the profile of each one ASSUMED. For the eye only.

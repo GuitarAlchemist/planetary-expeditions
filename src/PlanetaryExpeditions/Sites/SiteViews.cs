@@ -115,14 +115,18 @@ internal sealed class TileView : ISiteView
     private readonly Func<float, float, float?> _relief;
     private readonly Vector3 _eye, _direction;
     private readonly Vector2 _low, _high;
-    private readonly float _ceiling, _fieldOfView;
+    private readonly float _ceiling, _fieldOfView, _farthest;
+    private readonly Func<Vector3, bool>? _over;
 
     /// <param name="relief">The drawn relief, by east and north.</param>
     /// <param name="low">West and south end of the tile.</param>
     /// <param name="high">East and north end of the tile.</param>
     /// <param name="ceiling">Metres above the anchor.</param>
-    public TileView(Func<float, float, float?> relief, Vector2 low, Vector2 high, Vector3 eye, Vector3 direction, float ceiling, float fieldOfView)
+    /// <param name="over">Where rocks stand: whether an eye is clear of them. Absent: only the relief counts.</param>
+    /// <param name="farthest">Metres to the end of what is drawn around the tile. Beyond 25 km nothing nearer than 10 m is drawn there, so that depth keeps enough steps.</param>
+    public TileView(Func<float, float, float?> relief, Vector2 low, Vector2 high, Vector3 eye, Vector3 direction, float ceiling, float fieldOfView, Func<Vector3, bool>? over = null, float farthest = 25_000)
     {
+        (_over, _farthest) = (over, farthest);
         (_relief, _low, _high, _eye, _direction, _ceiling, _fieldOfView) = (relief, low, high, eye, Vector3.Normalize(direction), ceiling, fieldOfView);
         Reset();
         if (!Free(eye)) throw new InvalidDataException("the opening view is not in the open air of the tile");
@@ -162,6 +166,13 @@ internal sealed class TileView : ISiteView
                 Stopped = false;
                 return;
             }
+
+            // A rock in the way and not the relief: over it.
+            if (_over is not null && part == way && Clear(Eye, Eye + (Vector3.UnitY * way.Length())) && !_over(Eye + way))
+            {
+                Eye += Vector3.UnitY * way.Length();
+                return;
+            }
         }
 
         Stopped = true;
@@ -169,7 +180,7 @@ internal sealed class TileView : ISiteView
 
     public Matrix4x4 Near((int Width, int Height) size) => SiteViews.Projection(Eye, Direction, _fieldOfView, size, 0.1f, 1000);
 
-    public Matrix4x4 Around((int Width, int Height) size) => SiteViews.Projection(Eye, Direction, _fieldOfView, size, 0.1f, 25_000);
+    public Matrix4x4 Around((int Width, int Height) size) => SiteViews.Projection(Eye, Direction, _fieldOfView, size, _farthest > 25_000 ? 10 : 0.1f, _farthest);
 
     public bool Free(Vector3 eye)
     {
@@ -182,7 +193,7 @@ internal sealed class TileView : ISiteView
             if (!(eye.Y - _relief(east + (sin / 2), north + (cos / 2)) >= (i == 0 ? Clearance : Clearance / 2))) return false;
         }
 
-        return true;
+        return _over?.Invoke(eye) ?? true;
     }
 
     private Vector3 Lifted(Vector3 way) => _relief(Eye.X + way.X, -(Eye.Z + way.Z)) is { } there && there + Clearance + 0.01f - Eye.Y is > 0 and var rise && rise <= 2 * new Vector2(way.X, way.Z).Length()
