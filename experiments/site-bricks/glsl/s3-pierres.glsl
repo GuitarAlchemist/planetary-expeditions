@@ -13,9 +13,19 @@
 layout(set=1,binding=2) uniform sampler2DArray siteStones;
 const int SITE_SHAPE_TEXELS = 48;
 
+// One cell of the map. Past its edge no stone stands: Vulkan does not say what a read there would give, and the shade looks up to
+// seven cells ahead, towards the sun. Every read of a cell goes through here.
+vec4 stoneCell(ivec3 at)
+{
+    return any(lessThan(at, ivec3(0))) || any(greaterThanEqual(at, textureSize(siteStones, 0))) ? vec4(0.0) : texelFetch(siteStones, at, 0);
+}
+
 vec2 stoneShape(int shape, vec2 q, float reach)
 {
-    int across = textureSize(siteStones, 0).x / SITE_SHAPE_TEXELS;
+    ivec3 size = textureSize(siteStones, 0);
+    int across = size.x / SITE_SHAPE_TEXELS;
+    // A shape that is on no layer: no height, all of the sky. Inside, the clamp below keeps all four reads in the shape's own square.
+    if (across < 1 || shape < 0 || 6 + shape / (across * across) >= size.z) return vec2(0.0, 1.0);
     vec2 at = clamp((q / reach * 0.5 + 0.5) * float(SITE_SHAPE_TEXELS) - 0.5, vec2(0.0), vec2(float(SITE_SHAPE_TEXELS) - 1.001)), f = fract(at);
     ivec3 o = ivec3(ivec2(shape % across, (shape / across) % across) * SITE_SHAPE_TEXELS + ivec2(at), 6 + shape / (across * across));
     return mix(mix(texelFetch(siteStones, o, 0).xy, texelFetch(siteStones, o + ivec3(1, 0, 0), 0).xy, f.x),
@@ -79,7 +89,7 @@ vec2 stoneShade(vec2 p, vec3 n, vec3 toSun, float footprint, out vec4 tail)
             ivec2 at = home + ivec2(i % 3 - 1, i / 3 - 1);
             for (int k = 0; k < int(SITE_STONE_SLOTS); k++)
             {
-                vec4 stone = texelFetch(siteStones, ivec3(at, 2 * k), 0);
+                vec4 stone = stoneCell(ivec3(at, 2 * k));
                 if (stone.z <= 0.0) break;
                 vec2 away = (vec2(at) + 0.5) * cell - SITE_STONE_HALF + stone.xy - p;
                 float near = dot(away, away), side = away.x * towards.y - away.y * towards.x;
@@ -89,7 +99,7 @@ vec2 stoneShade(vec2 p, vec3 n, vec3 toSun, float footprint, out vec4 tail)
                     if (one.z * stone.z > tail.z) tail = vec4(one.xy, one.z * stone.z, one.w);
                 }
                 if (abs(side) > 1.2 * stone.z && near > 1.44 * stone.z * stone.z) continue;
-                vec4 turn = texelFetch(siteStones, ivec3(at, 2 * k + 1), 0);
+                vec4 turn = stoneCell(ivec3(at, 2 * k + 1));
                 vec2 q = -vec2(away.x, -away.y) / stone.z, sun = vec2(towards.x, -towards.y); // east, north
                 q = vec2(q.x * turn.x + q.y * turn.y, q.y * turn.x - q.x * turn.y);
                 sun = vec2(sun.x * turn.x + sun.y * turn.y, sun.y * turn.x - sun.x * turn.y);

@@ -79,11 +79,15 @@ internal sealed class SiteBricks
             return new Map(size, texels, layers);
         }
 
-        var glsl = Settings(root, out var last);
+        var (glsl, constants) = (Settings(root, out var last), root.GetProperty("constants"));
         var stones = last < Array.IndexOf(Steps, "stones") ? [] : Stand(
             Floats(Bytes("stone-shapes.f32"), ShapeFloats), [.. root.GetProperty("shapes").EnumerateArray().Select(e => e.GetInt32())],
             Floats(Bytes("stones.f32"), PlaceFloats), root.GetProperty("soil").EnumerateArray().Select(Number).ToArray());
-        return new SiteBricks { Id = Text("id"), Kept = Keep(root), Glsl = glsl, Near = Texture("near.rgba16f"), Far = Texture("far.rgba16f"), StoneCells = Texture("stones.rgba16f"), Stones = stones,
+        // The shaders look for three stones a cell at most, in the first six layers, and for a stone's shape in a square of 48 texels after them.
+        var (cells, shapes) = (Texture("stones.rgba16f"), root.GetProperty("shapes").GetArrayLength() - 1);
+        if (constants.GetProperty("SITE_STONE_SLOTS").GetSingle() is not (1 or 2 or 3) || cells.Size / 48 is var across && cells.Layers < 6 + ((shapes + (across * across) - 1) / (across * across)))
+            throw new InvalidDataException("site bricks: the map of stones does not hold the shapes it names");
+        return new SiteBricks { Id = Text("id"), Kept = Keep(root), Glsl = glsl, Near = Texture("near.rgba16f"), Far = Texture("far.rgba16f"), StoneCells = cells, Stones = stones,
             Dunes = files.TryGetProperty("dunes.f32", out _) && stones.Length > 0 ? Heap(Floats(Bytes("dunes.f32"), DuneFloats), null) : [],
             Ledges = files.TryGetProperty("ledges.f32", out _) && stones.Length > 0 ? Heap(Floats(Bytes("ledges.f32"), LedgeFloats), 6) : [] };
     }

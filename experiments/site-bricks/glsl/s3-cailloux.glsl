@@ -36,7 +36,7 @@ float nearStone(vec2 at)
     for (int i = 0; i < 4; i++)
     {
         ivec2 o = home + ivec2(i & 1, i >> 1);
-        vec4 stone = texelFetch(siteStones, ivec3(o, 0), 0);
+        vec4 stone = stoneCell(ivec3(o, 0));
         if (stone.z < 0.10) continue;
         float away = length((vec2(o) + 0.5) * cell - SITE_STONE_HALF + stone.xy - at) / stone.z;
         most = max(most, smoothstep(0.10, 0.20, stone.z) * (1.0 - smoothstep(0.55, 1.9, away)) * (1.0 - smoothstep(0.30 * cell, 0.49 * cell, away * stone.z)));
