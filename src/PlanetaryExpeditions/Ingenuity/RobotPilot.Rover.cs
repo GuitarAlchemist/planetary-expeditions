@@ -21,12 +21,27 @@ internal sealed partial class RobotPilot
         Func<Vector3>? helicopter = flight is not null ? () => flight.Position : heliVisible ? () => parkedHeli.Position : null;
         try
         {
-            return new RoverDrive(rover.Position, wheelContacts, ground, helicopter, Underside);
+            return new RoverDrive(rover.Position, wheelContacts, ground, helicopter, Underside) { Suspension = RoverSuspension.Enabled ? Suspension : null };
         }
         catch (InvalidDataException e)
         {
             Console.WriteLine($"ROVER driving unavailable: {e.Message}");
             return null;
+        }
+    }
+
+    private RoverSuspension? _suspension;
+    private bool _suspensionRead;
+
+    internal RoverSuspension? Suspension
+    {
+        get
+        {
+            if (_suspensionRead) return _suspension;
+            (_suspensionRead, _suspension) = (true, RoverSuspension.From([.. roverBody.Select(v => v.Position)], [.. wheels.Select(v => v.Position)]));
+            Console.WriteLine(_suspension is null ? "ROVER suspension unknown in this model: rocks stop it."
+                : $"ROVER suspension: rockers and bogies in {_suspension.Runs.Length} runs of triangles; wheels go over rocks up to {RoverSuspension.Highest * 100:F0} cm. Illustrative: no weight or grip.");
+            return _suspension;
         }
     }
 

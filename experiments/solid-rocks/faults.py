@@ -8,6 +8,8 @@ build = sys.argv[sys.argv.index("--build") + 1] if "--build" in sys.argv else No
 only = [int(i) for i in sys.argv[sys.argv.index("--only") + 1].split(",")] if "--only" in sys.argv else None
 A = "src/PlanetaryExpeditions/"
 R, D, P, T = A + "Terrain/Rocks/SolidRocks.cs", A + "Ingenuity/RoverDrive.cs", A + "Ingenuity/RobotPilot.Rover.cs", A + "Terrain/TerrainTile.cs"
+F, G, W, H = A + "Ingenuity/DroneFlight.Rocks.cs", A + "Ingenuity/DroneFlight.cs", A + "Exploration/WalkCamera.cs", A + "Ingenuity/RobotPilot.Drone.cs"
+C, S = A + "Ingenuity/RoverDrive.Climb.cs", A + "Ingenuity/RoverSuspension.cs"
 faults = [
     ("the list misses the first stones", T, "mesh.Skip(firstRockVertex)", "mesh.Skip(firstRockVertex + 6000)"),
     ("the buried part counts as height", R, "if (ground(p.X, -p.Z) is { } g) height = MathF.Max(height, p.Y - g);", "height = high.Y - low.Y;"),
@@ -29,6 +31,47 @@ faults = [
     ("the reason is lost when the rover slides on", D, "        Rock = rock; // of", "        // of"),
     ("the belly is left out", P, "parts[0].AddRange(roverBody.Select(v => v.Position));", "parts[0].AddRange(wheels.Select(v => v.Position + Vector3.UnitY));"),
     ("a tilt is ignored", R, "up = new(stand.M21, stand.M22, stand.M23)", "up = Vector3.UnitY"),
+    ("the drone lands without looking down", F, "|| CanStand(here, out _)) return here;", "|| true) return here;"),
+    ("the clear place it goes to is not clear", F, "< Radius * Radius && CanStand(place, out _)", "< Radius * Radius"),
+    ("the drone flies through rocks", F, "        rock = _rocks!.Deepest(Underside, stand, Rocky, leaving);", "        rock = Mode is FlightMode.Manual or FlightMode.Survey ? null : _rocks!.Deepest(Underside, stand, Rocky, leaving);"),
+    ("it goes down on a rock while it moves on", F, "Y = Math.Max(next.Y, Position.Y) };\n            var upright", "Y = next.Y };\n            var upright"),
+    ("a turn into a rock is taken", F, "if (InTheWay(next, Yaw, out _) != MotionLimit.None) Yaw = yawBefore;", ""),
+    ("the automatic flight waits at a rock for ever", F, "Mode == FlightMode.Survey ? Math.Max", "Mode == FlightMode.Parked ? Math.Max"),
+    ("the drone lands where nobody looked for rocks", F, "return MotionLimit.UnknownRocks;", "break;"),
+    ("a drone parked in a rock cannot leave", F, "is { } hit) _leaving.Add(hit.Rock.Id);", "is { } hit && _leaving.Add(hit.Rock.Id) && !_leaving.Remove(hit.Rock.Id)) break;"),
+    ("a rock once left stays open to the drone", F, "if (_leaving.Count > 0) _leaving.RemoveWhere", "if (_leaving.Count > 99) _leaving.RemoveWhere"),
+    ("the drone's front and rear are swapped for rocks", F, "Matrix4x4.CreateRotationY(MathF.PI - yaw)", "Matrix4x4.CreateRotationY(MathF.PI + yaw)"),
+    ("the drone's legs are left out", H, "return new([..heliBody.Select(", "return new([..heliBody.Take(1).Select("),
+    ("a planned route ignores rocks", G, "limit=\"ROCKS\";break;", "limit=\"ROCKS\";"),
+    ("the walker looks only where a step ends", W, "Math.Max(1, (int)MathF.Ceiling(Vector2.Distance(from, to) / LookEvery))", "1"),
+    ("the walker stops at every stone", W, "StepOver = .30f", "StepOver = .10f"),
+    ("the walker does not go around", W, "if (_past is { } past) yield return past;", ""),
+    ("the walker slides into the next rock", W, "BodyRadius + Skin - near.Distance", "BodyRadius + .1f - near.Distance"),
+    ("a walker in a rock is stuck", W, "if (inside.Contains(near.Rock.Id)) continue;", ""),
+    ("on ground with its own contact rocks are forgotten", W, "to != from && Clear(to.X, -to.Y) &&", "to != from &&"),
+    ("only corners of a rock stop the walker", R, "Math.Clamp(Vector2.Dot(to, ab) / ab.LengthSquared(), 0, 1)", "0"),
+    ("the inside of a wide top is open", R, "return count > 0 && !(left && right) ? at : nearest;", "return nearest;"),
+    ("it only goes over rocks of 30 cm", S, "Highest = .40f", "Highest = .30f"),
+    ("it goes over rocks of 60 cm", S, "Highest = .40f", "Highest = .60f"),
+    ("a mission's obstacle is gone over", C, "is { } wall)", "is { Rock.Name: null } wall)"),
+    ("a wheel jumps up a rock", C, "ClimbRate = .5f", "ClimbRate = 30f"),
+    ("a wheel stays up after the rock", C, "SinkRate = 1f", "SinkRate = 0f"),
+    ("it climbs until it tips over", C, "if (!level && Vector3", "if (!level && lifts.Length == 0 && Vector3"),
+    ("the body goes through what the wheels do not touch", C, "Rock = Suspension.Struck(shape, pose, _rocks!, _leaving);", "Rock = null;"),
+    ("the arms stay with the body", C, "_fromParked * (arm * _pose)", "_fromParked * (_shape.Body * _pose)"),
+    ("the two rockers turn the same way", S, "side == 0 ? joints[3] : -joints[3]", "joints[3]"),
+    ("a bogie turns around the wrong point", S, "new(0, Bogie.X, Bogie.Y)) * arms", "new(0, 0, 0)) * arms"),
+    ("a leap looks only where it ends", C, "if (looks > 1) return Leap(from, to, turn, heading, looks);", ""),
+    ("half of a refused leap is taken", C, "            (_pose, Heading, _lifts, _shape, Motion, Arms) = (pose, start, lifts, shape, motion, arms);\n", ""),
+    ("a wheel hangs in the air when the keys are let go", C, "if (_shape is null || _rocks is null) return;", "return;"),
+    ("turning on the spot it jumps up a rock", C, "LargestSideStep = LargestGap", "LargestSideStep = 1f"),
+    ("rockers and bogies are mixed up", S, "+ (rocker ? 0 : 1);", "+ (rocker ? 1 : 0);"),
+    ("the front wheels go with the bogies", S, "+ (axle == 2 ? 0 : 1);", "+ (axle == 0 ? 0 : 1);"),
+    ("only the middle of the tread feels rocks", S, "_radii[wheel], HalfWidth, Felt, leaving)", "_radii[wheel], .02f, Felt, leaving)"),
+    ("unknown counts as free for the arms", C, "return RoverBlock.UnknownRocks;", "break;"),
+    ("with the rocks gone it stays up", D, "if (_rocks is null) OnEvenGround();", ""),
+    ("a rover put into a rock is lifted by it", D, ": Intruder(_leaving)) is", ": null) is"),
+    ("a wheel that sinks forgets the others", C, "needed.Where((lift, i) => lift < least[i]).Any() ? Rest(pose, least).Lifts : needed;", "[.. needed.Select((lift, i) => MathF.Max(lift, least[i]))];"),
 ]
 
 def run(slot, jobs):

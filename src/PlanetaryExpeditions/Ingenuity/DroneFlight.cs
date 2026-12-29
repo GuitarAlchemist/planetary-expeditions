@@ -4,7 +4,7 @@ namespace PlanetaryExpeditions;
 
 // Pick-up, handover and chase/onboard interaction adapted from Observatory's virtual drone (learn 89abc5f0).
 // This is deterministic animation for the game, not a model of Mars rotorcraft flight.
-internal sealed class DroneFlight
+internal sealed partial class DroneFlight
 {
     internal const float HandoverSeconds = 1.2f;
     internal const float Radius = 35f;
@@ -40,7 +40,7 @@ internal sealed class DroneFlight
     public bool Onboard { get; private set; }
     public FlightMode Mode { get; private set; }
     public bool Active => Mode != FlightMode.Parked;
-    [Flags] internal enum MotionLimit { None=0, UnknownCurrentGround=1, Radius=2, RoverKeepOut=4, UnknownNextGround=8, Floor=16, Ceiling=32 }
+    [Flags] internal enum MotionLimit { None=0, UnknownCurrentGround=1, Radius=2, RoverKeepOut=4, UnknownNextGround=8, Floor=16, Ceiling=32, Rock=64, UnknownRocks=128 }
     internal MotionLimit LastMotionLimit {get;private set;}
 
     internal enum FlightMode { Parked, Survey, Manual, Landing }
@@ -85,6 +85,8 @@ internal sealed class DroneFlight
         _chaseEye = null;
         ResetOnboardLook();
         Onboard = false;
+        (Rock, _clearPlace) = (null, null);
+        NoteRocksItStandsIn();
         Mode = FlightMode.Survey;
         return true;
     }
@@ -96,6 +98,21 @@ internal sealed class DroneFlight
         {
             Console.WriteLine("DRONE landing refused above rover: move clear first.");
             return false;
+        }
+        if (PlaceToLand() is not { } place)
+        {
+            if (!CanStand(new(Position.X, Position.Z), out var under)) Rock = under;
+            LastMotionLimit |= Rock is null ? MotionLimit.UnknownRocks : MotionLimit.Rock;
+            _sinceRock = -2.5f; // three seconds to read it
+            Console.WriteLine($"DRONE landing refused: no place clear of rocks within {LandingReach:F0} m; move on first.");
+            return false;
+        }
+        _clearPlace = place == new Vector2(Position.X, Position.Z) ? null : place;
+        if (_clearPlace is not null)
+        {
+            CanStand(new(Position.X, Position.Z), out var under);
+            Rock = under;
+            Console.WriteLine($"DRONE landing {Vector2.Distance(place, new(Position.X, Position.Z)):F2} m aside: {Reason()}.");
         }
         _takingOff = false;
         Mode = FlightMode.Landing;
@@ -144,11 +161,15 @@ internal sealed class DroneFlight
     private void Tick(float dt, Stick stick,bool holdManual)
     {
         LastMotionLimit=MotionLimit.None;
+        // Shown a little longer than it lasts: at a rock the craft comes to rest in many small steps.
+        if (_clearPlace is null && (_sinceRock += dt) > .5f) Rock = null;
+        var yawBefore = Yaw;
         if (Height(Position) is not { } floor){LastMotionLimit=MotionLimit.UnknownCurrentGround;return;}
         RotorTime += dt;
         if (Mode == FlightMode.Landing)
         {
             _velocity = Vector3.Zero;
+            if (_clearPlace is { } aside) { MoveAside(aside, dt); return; }
             var y = Math.Max(floor+.006f, Position.Y - .95f*dt);
             Position = Position with { Y = y };
             if (y <= floor + .0061f)
@@ -235,7 +256,7 @@ internal sealed class DroneFlight
             LastMotionLimit|=proposed.Y<min?MotionLimit.Floor:MotionLimit.Ceiling;
             _velocity = _velocity with { Y=0 };
         }
-        Position = proposed with { Y=Math.Clamp(proposed.Y,min,ground+Ceiling) };
+        MoveAmongRocks(proposed with { Y=Math.Clamp(proposed.Y,min,ground+Ceiling) }, yawBefore, ground+Ceiling, dt);
     }
 
     private bool InsideRoverFootprint(Vector3 position)=>Vector2.DistanceSquared(new(position.X,position.Z),_rover)<_roverKeepOut*_roverKeepOut;
@@ -313,6 +334,7 @@ internal sealed class DroneFlight
             if(within&&!escape){limit="ROVER_KEEP_OUT";break;}
             if(!within)escape=false;
             if(Height(new(point.X,Position.Y,point.Y)) is not {} floor||Position.Y-floor<Clearance+.10f){limit="GROUND_SUPPORT_OR_CLEARANCE";break;}
+            if(_rocks is not null&&Underside is not null&&At(new(point.X,Position.Y,point.Y),float.DegreesToRadians(heading),_leaving,out _)!=MotionLimit.None){limit="ROCKS";break;}
             available=d;
         }
         // Never end a bounded route above the rover, where automatic landing would be refused.

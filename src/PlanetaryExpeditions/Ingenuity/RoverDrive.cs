@@ -8,10 +8,10 @@ internal enum RoverBlock { None, UnknownGround, UnevenGround, TooSteep, Helicopt
 /// <summary>
 /// Drives the virtual Perseverance slowly over the measured ground. The state only changes in fixed ticks, so the same
 /// sticks always give the same route. A step that would leave a wheel or the belly without known ground is not taken.
-/// Nor is one that would put a rock inside a wheel or the body: the rover stops there, it does not climb.
-/// This is an illustration, about ten times faster than the real rover. It has no wheel, suspension or slip model.
+/// Nor is one that would put a rock inside a wheel or the body: with its arms it goes over the rock if it can, else it stops.
+/// This is an illustration, about ten times faster than the real rover. Weight, grip and slip are not in it, and the wheels are not seen to turn.
 /// </summary>
-internal sealed class RoverDrive
+internal sealed partial class RoverDrive
 {
     public const double TickSeconds = 1.0 / 60;
     public const float Speed = .5f; // metres per second
@@ -80,8 +80,9 @@ internal sealed class RoverDrive
             _rocks = _obstacles.Count == 0 ? value : _obstacles.Aggregate(value ?? SolidRocks.From([], Ground), (all, one) => all.With(one.Name, one.Shape));
             _leaving.Clear();
             Rock = null;
+            if (_rocks is null) OnEvenGround();
             if (_rocks is null || _underside is null) return;
-            while (_rocks.Deepest(_underside, _pose, Rocky, _leaving) is { } hit) _leaving.Add(hit.Rock.Id);
+            while ((Suspension is null ? _rocks.Deepest(_underside, _pose, Rocky, _leaving) : Intruder(_leaving)) is { } hit) _leaving.Add(hit.Rock.Id);
         }
     }
 
@@ -123,8 +124,8 @@ internal sealed class RoverDrive
             _ => "roches inconnues",
         };
         // Part 0 is the body; then the right and the left wheels, each from the rear one to the front one.
-        string[] parts = french ? ["châssis", "roue ar. D", "roue mil. D", "roue av. D", "roue ar. G", "roue mil. G", "roue av. G"]
-            : ["body", "rear right wheel", "middle right wheel", "front right wheel", "rear left wheel", "middle left wheel", "front left wheel"];
+        string[] parts = french ? ["châssis", "roue ar. D", "roue mil. D", "roue av. D", "roue ar. G", "roue mil. G", "roue av. G", "suspension"]
+            : ["body", "rear right wheel", "middle right wheel", "front right wheel", "rear left wheel", "middle left wheel", "front left wheel", "suspension"];
         return $"{hit.Rock.Name ?? $"{(french ? "roche" : "rock")} {MathF.Round(hit.Rock.Height * 100)} cm"}, {(hit.Part < parts.Length ? parts[hit.Part] : "?")}";
     }
 
@@ -163,7 +164,11 @@ internal sealed class RoverDrive
         Ticks++;
         (Blocked, Rock) = (RoverBlock.None, null);
         int forward = Math.Sign(stick.Forward), turn = Math.Sign(stick.Turn);
-        if (forward == 0 && turn == 0) return;
+        if (forward == 0 && turn == 0)
+        {
+            SettleWheels();
+            return;
+        }
 
         Blocked = TryStep(forward, turn);
         var rock = Rock;
@@ -171,6 +176,7 @@ internal sealed class RoverDrive
         if (Blocked != RoverBlock.None && forward != 0 && turn != 0 && TryStep(0, turn) != RoverBlock.None)
             TryStep(forward, 0);
         Rock = rock; // of the move that was asked for, as Blocked is
+        if (Blocked != RoverBlock.None) SettleWheels();
     }
 
     /// <summary>Turns the chase camera around the rover. It never steers.</summary>
@@ -258,6 +264,7 @@ internal sealed class RoverDrive
     /// <summary>Goes there if the whole way is free, however long it is. Refused, it changes nothing but the reason.</summary>
     internal RoverBlock Move(Vector2 to, float heading)
     {
+        if (Suspension is not null && _rocks is not null && _underside is not null) return Climb(to, heading);
         Rock = null;
         var from = new Vector2(Position.X, Position.Z);
         var turn = MathF.IEEERemainder(heading - Heading, MathF.Tau);

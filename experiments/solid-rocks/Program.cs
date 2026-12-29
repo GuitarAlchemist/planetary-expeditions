@@ -5,10 +5,11 @@ using PlanetaryExpeditions;
 using PlanetaryExpeditions.SceneReload;
 
 /// <summary>
-/// Rocks that stop the rover. Without arguments: invented stones on flat ground, no asset needed. With the robots' folder
-/// and a terrain tile: the app's own rover, wheels, ground and stones. No window or GPU.
+/// Rocks that stop the rover, the drone and the walker. Without arguments: invented stones on flat ground, no asset needed. With the robots' folder
+/// and a terrain tile: the app's own rover, wheels, ground and stones; with the bricks' folder for that tile, their stones too.
+/// No window or GPU.
 /// </summary>
-internal static class SolidRocksCheck
+internal static partial class SolidRocksCheck
 {
     private static readonly RoverDrive.Stick Ahead = new(1, 0), Back = new(-1, 0), Right = new(0, 1), Left = new(0, -1);
     private static int _passed, _failed;
@@ -16,9 +17,26 @@ internal static class SolidRocksCheck
     private static int Main(string[] args)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        if (args is ["--ride", _, _, ..])
+        {
+            Ride(args[1], args[2], args[3..]);
+            return 0;
+        }
+
         Invented();
-        if (args.Length == 2) Engine(args[0], args[1]);
-        Console.WriteLine($"{(_failed == 0 ? "PASS" : "FAIL")} {_passed} of {_passed + _failed} solid-rock checks{(args.Length == 2 ? "" : "; the engine's own rocks need the robots' folder and a terrain tile")}.");
+        InventedFlight();
+        InventedWalk();
+        InventedClimb();
+        if (args.Length is 2 or 3)
+        {
+            Environment.SetEnvironmentVariable("PLANETARY_ROBOT_ASSETS", Path.GetFullPath(args[0])); // as in the app: no diagnostic post and labels among the stones
+            Engine(args[0], args[1]);
+            EngineFlightAndWalk(args[0], args[1]);
+            EngineClimb(args[0], args[1]);
+            if (args.Length == 3) Bricks(args[0], args[1], args[2]);
+        }
+
+        Console.WriteLine($"{(_failed == 0 ? "PASS" : "FAIL")} {_passed} of {_passed + _failed} solid-rock checks{(args.Length > 1 ? "" : "; the engine's own rocks need the robots' folder and a terrain tile")}.");
         return _failed == 0 ? 0 : 1;
     }
 
@@ -192,6 +210,8 @@ internal static class SolidRocksCheck
 
     private static void Engine(string assets, string terrain)
     {
+        // What stops it with its suspension left out, as it was. The arms have their own checks.
+        Environment.SetEnvironmentVariable(RoverSuspension.Variable, "0");
         var tile = TerrainTile.Load(terrain);
         var stage = tile.GroundLevelStage();
         var ground = stage.Ground!;

@@ -31,8 +31,11 @@
     <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RobotPilot.Drone.cs" Link="App\RobotPilot.Drone.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RobotPilot.Rover.cs" Link="App\RobotPilot.Rover.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RoverDrive.cs" Link="App\RoverDrive.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RoverDrive.Climb.cs" Link="App\RoverDrive.Climb.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RoverSuspension.cs" Link="App\RoverSuspension.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\FlightCameraEase.cs" Link="App\FlightCameraEase.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\DroneFlight.cs" Link="App\DroneFlight.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\DroneFlight.Rocks.cs" Link="App\DroneFlight.Rocks.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\ExploreWheel.cs" Link="App\ExploreWheel.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\ExploreThumbnail.cs" Link="App\ExploreThumbnail.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Telescope\VirtualTelescopeControl.cs" Link="App\VirtualTelescopeControl.cs" />

@@ -80,23 +80,23 @@ internal sealed unsafe partial class VulkanRenderer
         cb.BindVertexBuffer(0,rover.Buffer);
         if(materialBody is not null)
         {
-            if(materialMetal is null)cb.Draw(RoverBodyMaterials.FirstVertex,1,0,0);
+            if(materialMetal is null)DrawRoverSpan(cb,layout,0,RoverBodyMaterials.FirstVertex,0);
             else DrawMetalsAndLegacy(cb,rover,push,metalBodyPrefixPlan);
             DrawSourceBody(cb,push);
             cb.BindVertexBuffer(0,rover.Buffer);
             var suffix=RoverBodyMaterials.FirstVertex+RoverBodyMaterials.BodyVertices;
-            if(materialMetal is null)cb.Draw(ordinaryEnd-suffix,1,suffix,0);
+            if(materialMetal is null)DrawRoverSpan(cb,layout,suffix,ordinaryEnd-suffix,suffix);
             else DrawMetalsAndLegacy(cb,rover,push,metalBodySuffixPlan);
         }
         else if(materialMetal is not null)DrawMetalsAndLegacy(cb,rover,push,metalFullPlan);
-        else cb.Draw(ordinaryEnd,1,0,0); // original wheel-only draw path
+        else DrawRoverSpan(cb,layout,0,ordinaryEnd,0); // original wheel-only draw path
         if(materialWheels is not { } wheel)return true;
         cb.BindPipeline(VkPipelineBindPoint.Graphics,wheelPipeline);
         cb.BindDescriptorSets(VkPipelineBindPoint.Graphics,wheelLayout,0,[shadowSet,wheelSet],[]);
         cb.PushConstants(wheelLayout,VkShaderStageFlags.VertexBit|VkShaderStageFlags.FragmentBit,offset:0,
             new ReadOnlySpan<byte>(&push,sizeof(TerrainPush)));
         cb.BindVertexBuffer(0,wheel.Buffer);
-        cb.Draw(wheel.Count,1,0,0);
+        DrawRoverSpan(cb,wheelLayout,0,wheel.Count,wheelBodyVertices);
         cb.BindPipeline(VkPipelineBindPoint.Graphics,pipeline);
         cb.BindDescriptorSets(VkPipelineBindPoint.Graphics,layout,0,[shadowSet],[]);
         cb.PushConstants(layout,VkShaderStageFlags.VertexBit|VkShaderStageFlags.FragmentBit,offset:0,

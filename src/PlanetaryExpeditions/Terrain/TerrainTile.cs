@@ -275,7 +275,7 @@ internal sealed class TerrainTile
 
         // Every stone is in the mesh and no label yet.
         var rocks = SolidRocks.Enabled ? SolidRocks.From([.. mesh.Skip(firstRockVertex).Select(v => v.Position)], Height) : null;
-        if (rocks is not null) Console.WriteLine($"SOLID ROCKS: {rocks.Rocks.Count} stones of {SolidRocks.LowestKept * 100:F0} cm or more listed for robots, {rocks.Rocks.Count(RoverDrive.Rocky.Stops)} of them stop the rover, {rocks.Scenery} lower ones are scenery.");
+        if (rocks is not null) Console.WriteLine($"SOLID ROCKS: {rocks.Rocks.Count} stones of {SolidRocks.LowestKept * 100:F0} cm or more listed for robots, {rocks.Rocks.Count(RoverDrive.Stops)} of them stop the rover, {rocks.Scenery} lower ones are scenery.");
 
         if (showDiagnosticLabels)
         {

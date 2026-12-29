@@ -517,6 +517,7 @@ internal static partial class Program
             var roverMesh=robots.RoverMesh();
             var heliMesh=robots.HelicopterMesh();
             renderer.SetPilotRobots(roverMesh,heliMesh);
+            renderer.RoverRuns=RoverSuspension.Enabled?robots.Suspension?.Runs:null;
             if(rangeEnabled&&heliMesh.Length>0)rangeHeli=new(heliMesh);
             if(rangeEnabled&&roverMesh.Length>0)rangeRover=new(roverMesh);
             if (Environment.GetEnvironmentVariable("PLANETARY_LOCAL_SOIL")=="1") renderer.SetLocalTerrainMaterial(robotAssets!);
@@ -716,9 +717,10 @@ internal static partial class Program
         PilotModes Modes() => new(explore.Open, cinema is not null, currentDestination is not null, telescope.Active,
             flight?.Active == true, drive?.Active == true, !(moonCamera ?? camera).Grounded);
         var plainTitle = stage.Title;
+        var rockStop = ""; // what stops the walker or the drone
         void ShowTitle() => window.Title = quit.Open ? "Quit? Enter: yes | Escape: no"
             : drive?.Active == true ? "Driving Perseverance | W/S drive, A/D turn, G or Escape: walk" + (drive.Blocked == RoverBlock.None ? "" : $" | stopped: {drive.Reason()}")
-            : plainTitle;
+            : plainTitle + (rockStop == "" ? "" : $" | stopped: {rockStop}");
         void EnterRover()
         {
             if (drive is null || !Modes().CanDrive || !drive.Enter(new(camera.Eye, camera.Target))) return;
@@ -812,7 +814,7 @@ internal static partial class Program
             previousTvHud=key;nextTvHudUpdate=now+.2;
             renderer.SetTvHud(hidden?null:TvHudSample.Create(width,height,world,mode,view.Eye,
                 telescope.Active?telescope.OpticalDirection:view.Direction,view.Ground?.Invoke(view.Eye.X,-view.Eye.Z),
-                world==TvHudWorld.Jezero?drive?.Position??robots?.CinemaAnchor:null) with {Arrival=arrivalTitle, RoverStop=mode==TvHudMode.Rover?drive?.Reason(RealText.Active?.IsFrench==true):null, Navigation=!hidden&&world==TvHudWorld.Jezero&&!telescope.Active&&mailbox?.ShowSol91Navigation==true&&tile?.GeographicAnchor is {} geo&&view.Ground is {} ground?TvNavSample.Create(view.Eye,geo,ground,ViewProjection(stage,view,(width,height))):null, FlightCompass=!hidden&&flight?.Active==true?TvCompassSample.Create(view.Eye,ViewProjection(stage,view,(width,height)),flight.Yaw,flight.HorizontalSpeedMps):null});
+                world==TvHudWorld.Jezero?drive?.Position??robots?.CinemaAnchor:null) with {Arrival=arrivalTitle, Stop=mode switch {TvHudMode.Rover=>drive?.Reason(RealText.Active?.IsFrench==true),TvHudMode.Flight=>flight?.Reason(RealText.Active?.IsFrench==true),TvHudMode.Walk=>view.Reason(RealText.Active?.IsFrench==true),_=>null}, Navigation=!hidden&&world==TvHudWorld.Jezero&&!telescope.Active&&mailbox?.ShowSol91Navigation==true&&tile?.GeographicAnchor is {} geo&&view.Ground is {} ground?TvNavSample.Create(view.Eye,geo,ground,ViewProjection(stage,view,(width,height))):null, FlightCompass=!hidden&&flight?.Active==true?TvCompassSample.Create(view.Eye,ViewProjection(stage,view,(width,height)),flight.Yaw,flight.HorizontalSpeedMps):null});
         }
         void PressEscape(GlfwWindow w)
         {
@@ -1067,14 +1069,22 @@ internal static partial class Program
         {
             var built = stage.BuildMesh(marker);
             renderer.SetMesh(built);
-            // The rover stops at the rocks of the very mesh that is on screen.
+            // Everyone stops at the rocks of the very mesh that is on screen.
+            var rocks = SiteStones.With(built.Rocks, stage.Ground);
+            camera.Rocks = rocks;
+            if (flight is not null) flight.Rocks = rocks;
             if (drive is null) return;
-            drive.Rocks = SiteStones.With(built.Rocks, stage.Ground);
+            drive.Rocks = rocks;
             if (built.Rocks is null) Console.WriteLine("ROVER rocks unknown: this mesh has no list of them, so it drives through any.");
         }
         if (Environment.GetEnvironmentVariable(RoverScriptVariable) is { Length: > 0 } roverScript)
         {
             RunRoverScript(renderer, stage, sun, camera, drive, roverScript, options, () => UpdateTvHud(0, camera));
+            return;
+        }
+        if (Environment.GetEnvironmentVariable(RockScriptVariable) is { Length: > 0 } rockScript)
+        {
+            RunRockScript(renderer, stage, sun, camera, robots, flight, rockScript, options, () => UpdateTvHud(0, camera));
             return;
         }
         if(FictionalRobots.Enabled(Environment.GetEnvironmentVariable(FictionalRobots.CaptureVariable))||
@@ -1330,7 +1340,7 @@ internal static partial class Program
                         var before = (drive.Blocked, drive.Rock?.Rock.Id, drive.Rock?.Part);
                         if(remoteRobots is not null)remoteRobots.UpdateRover(dt,roverControls!.Read(),RobotRemoteAllowed(),roverControls.IsInteracting);
                         else drive.Update(dt, roverControls!.Read());
-                        renderer.RoverMotion = drive.Motion;
+                        (renderer.RoverMotion, renderer.RoverArms) = (drive.Motion, drive.Arms);
                         var rig = drive.Camera(dt);
                         camera.SetView(rig.Eye, rig.Target);
                         if (before != (drive.Blocked, drive.Rock?.Rock.Id, drive.Rock?.Part))
@@ -1356,6 +1366,13 @@ internal static partial class Program
                         else StopCinema();
                     }
                     else if (!explore.Open) controls.Update(dt);
+                }
+                var stoppedBy = flight?.Active == true ? flight.Reason() : drive?.Active == true || telescope.Active || cinema is not null ? "" : camera.Reason();
+                if (stoppedBy != rockStop)
+                {
+                    rockStop = stoppedBy;
+                    if (rockStop != "") Console.WriteLine($"{(flight?.Active == true ? "DRONE" : "WALK")} stopped: {rockStop}");
+                    ShowTitle();
                 }
                 if (neighbor.IsPending)
                 {
@@ -1475,7 +1492,12 @@ internal static partial class Program
                         renderer.AddNeighbor(uploaded);
                         stage = sector is null ? joined.Extend(stage) : sector.Extend(joined.Extend(stage,allowCloseRockDetail:false), stage, joined.DrawnHeight);
                         camera.Ground = stage.Ground;
-                        if (flight is not null && stage.Ground is { } terrain) flight.Ground=terrain;
+                        if (stage.Ground is { } walked) camera.Rocks=camera.Rocks?.Over(walked);
+                        if (flight is not null && stage.Ground is { } terrain)
+                        {
+                            flight.Ground=terrain;
+                            flight.Rocks=flight.Rocks?.Over(terrain);
+                        }
                         if (drive is not null && stage.Ground is { } driven)
                         {
                             drive.Ground=driven;

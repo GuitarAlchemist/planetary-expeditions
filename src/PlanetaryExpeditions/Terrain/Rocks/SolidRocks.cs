@@ -37,6 +37,9 @@ internal sealed class SolidRocks
     /// <param name="Depth">How far the rock's top reaches into the robot, at the deepest place.</param>
     internal readonly record struct Hit(Rock Rock, int Part, Vector3 Place, float Depth);
 
+    /// <param name="Place">Its nearest point that is in the way, by the scene's x and z.</param>
+    internal readonly record struct Near(Rock Rock, Vector2 Place, float Distance);
+
     private readonly Vector3[] _corners;
     private readonly Dictionary<(int, int), int[]> _bins;
     private readonly Func<float, float, float?> _inspected;
@@ -200,6 +203,166 @@ internal sealed class SolidRocks
         if (highest <= robot.Lowest + Touch) return null;
         for (var i = 0; i < rock.Count; i += 3) robot.Under(_local[i], _local[i + 1], _local[i + 2], ref depth, ref place, ref part);
         return depth > Touch ? new(rock, part, Vector3.Transform(place, stand), depth) : null;
+    }
+
+    /// <summary>The rock with a part higher than <paramref name="above"/> over the feet nearest to them, if that is nearer than <paramref name="radius"/>.</summary>
+    /// <param name="inside">Rocks it already stood in, which it may leave.</param>
+    public Near? Nearest(Vector3 feet, float radius, float above, IReadOnlySet<int>? inside = null)
+    {
+        Vector2 at = new(feet.X, feet.Z);
+        var level = feet.Y + above;
+        Near? nearest = null;
+        for (var x = ToBin(at.X - radius); x <= ToBin(at.X + radius); x++)
+            for (var z = ToBin(at.Y - radius); z <= ToBin(at.Y + radius); z++)
+            {
+                if (!_bins.TryGetValue((x, z), out var bin)) continue;
+                foreach (var id in bin)
+                {
+                    var rock = Rocks[id];
+                    if (rock.High.Y <= level || rock.Height < above || rock.High.X < at.X - radius || rock.Low.X > at.X + radius || rock.High.Z < at.Y - radius || rock.Low.Z > at.Y + radius
+                        || inside?.Contains(id) == true) continue;
+                    for (var i = 0; i < rock.Count; i += 3)
+                    {
+                        var place = Above(_corners.AsSpan(rock.First + i, 3), level, at);
+                        var distance = Vector2.Distance(place, at);
+                        if (distance < (nearest?.Distance ?? radius)) nearest = new(rock, place, distance);
+                    }
+                }
+            }
+
+        return nearest;
+    }
+
+    /// <summary>The highest point of any rock right over or under a place, by the scene's x and z, or null if there is no rock.</summary>
+    public float? Top(float x, float z)
+    {
+        float? top = null;
+        if (!_bins.TryGetValue((ToBin(x), ToBin(z)), out var bin)) return null;
+        foreach (var id in bin)
+        {
+            var rock = Rocks[id];
+            if (x < rock.Low.X || x > rock.High.X || z < rock.Low.Z || z > rock.High.Z || rock.High.Y <= top) continue;
+            for (var i = rock.First; i < rock.First + rock.Count; i += 3)
+            {
+                Vector3 a = _corners[i], ab = _corners[i + 1] - a, ac = _corners[i + 2] - a;
+                var area = (ab.X * ac.Z) - (ab.Z * ac.X);
+                if (MathF.Abs(area) < 1e-9f) continue;
+                var (u, v) = ((((x - a.X) * ac.Z) - ((z - a.Z) * ac.X)) / area, ((ab.X * (z - a.Z)) - (ab.Z * (x - a.X))) / area);
+                if (u >= 0 && v >= 0 && u + v <= 1) top = MathF.Max(top ?? float.MinValue, a.Y + (u * ab.Y) + (v * ac.Y));
+            }
+        }
+
+        return top;
+    }
+
+    /// <summary>
+    /// How deep the rocks reach into a wheel, or how far they stay below it: negative then. That is how far the wheel has
+    /// to rise to roll over them. Null if there is none under or before it.
+    /// </summary>
+    /// <param name="wheel">From the wheel to the scene: its axle along x, its middle at 0.</param>
+    public Hit? Roll(Matrix4x4 wheel, float radius, float halfWidth, Limit limit, IReadOnlySet<int>? leaving = null)
+    {
+        Vector3 axle = new(wheel.M11, wheel.M12, wheel.M13), up = new(wheel.M21, wheel.M22, wheel.M23), fore = new(wheel.M31, wheel.M32, wheel.M33);
+        var middle = wheel.Translation;
+        var reach = radius + halfWidth; // more than any part of the wheel, however it leans
+        _question++;
+        Hit? deepest = null;
+        for (var x = ToBin(middle.X - reach); x <= ToBin(middle.X + reach); x++)
+            for (var z = ToBin(middle.Z - reach); z <= ToBin(middle.Z + reach); z++)
+            {
+                if (!_bins.TryGetValue((x, z), out var bin)) continue;
+                foreach (var id in bin)
+                {
+                    if (_seen[id] == _question) continue;
+                    _seen[id] = _question;
+                    var rock = Rocks[id];
+                    if (!limit.Stops(rock) || rock.High.X < middle.X - reach || rock.Low.X > middle.X + reach || rock.High.Z < middle.Z - reach || rock.Low.Z > middle.Z + reach
+                        || leaving?.Contains(id) == true) continue;
+                    if (_local.Length < rock.Count) _local = new Vector3[rock.Count];
+                    for (var i = 0; i < rock.Count; i++)
+                    {
+                        var d = _corners[rock.First + i] - middle;
+                        _local[i] = new(Vector3.Dot(d, axle), Vector3.Dot(d, up), Vector3.Dot(d, fore));
+                    }
+
+                    for (var i = 0; i < rock.Count; i += 3)
+                        if (Under(_local.AsSpan(i, 3), radius, halfWidth) is { } at && !(at.Depth <= deepest?.Depth))
+                            deepest = new(rock, 0, Vector3.Transform(at.Place, wheel), at.Depth);
+                }
+            }
+
+        return deepest;
+    }
+
+    // Where one triangle reaches highest over the wheel's lower rim. Along a straight edge that height is concave, and over
+    // a flat triangle its highest place lies on an edge, so the edges of the part in front of the tread are enough.
+    private static (Vector3 Place, float Depth)? Under(ReadOnlySpan<Vector3> triangle, float radius, float halfWidth)
+    {
+        Span<Vector3> part = stackalloc Vector3[9], next = stackalloc Vector3[9];
+        triangle.CopyTo(part);
+        var count = 3;
+        for (var side = 0; side < 4 && count > 0; side++)
+        {
+            var kept = 0;
+            for (var i = 0; i < count; i++)
+            {
+                Vector3 a = part[i], b = part[(i + 1) % count];
+                float inA = Inside(a, side), inB = Inside(b, side);
+                if (inA >= 0) next[kept++] = a;
+                if (inA >= 0 != inB >= 0) next[kept++] = Vector3.Lerp(a, b, inA / (inA - inB));
+            }
+
+            next[..kept].CopyTo(part);
+            count = kept;
+        }
+
+        (Vector3 Place, float Depth)? best = null;
+        for (var i = 0; i < count; i++)
+        {
+            Vector3 a = part[i], ab = part[(i + 1) % count] - a;
+            Try(a, ref best);
+            if (MathF.Abs(ab.Z) < 1e-6f) continue;
+            var rise = ab.Y / ab.Z;
+            var top = radius * rise / MathF.Sqrt(1 + (rise * rise));
+            Try(a + (ab * Math.Clamp((top - a.Z) / ab.Z, 0, 1)), ref best);
+        }
+
+        return best;
+
+        float Inside(Vector3 p, int side) => side switch { 0 => p.X + halfWidth, 1 => halfWidth - p.X, 2 => p.Z + radius, _ => radius - p.Z };
+
+        void Try(Vector3 p, ref (Vector3 Place, float Depth)? best)
+        {
+            var depth = p.Y + MathF.Sqrt(MathF.Max(0, (radius * radius) - (p.Z * p.Z)));
+            if (!(depth <= best?.Depth)) best = (p, depth);
+        }
+    }
+
+    // The point nearest to "at", seen from above, of the part of a triangle that is higher than the level.
+    private static Vector2 Above(ReadOnlySpan<Vector3> triangle, float level, Vector2 at)
+    {
+        Span<Vector2> part = stackalloc Vector2[4];
+        var count = 0;
+        for (var i = 0; i < 3; i++)
+        {
+            Vector3 a = triangle[i], b = triangle[(i + 1) % 3];
+            if (a.Y > level) part[count++] = new(a.X, a.Z);
+            if (a.Y > level == b.Y > level) continue;
+            var cut = Vector3.Lerp(a, b, (level - a.Y) / (b.Y - a.Y));
+            part[count++] = new(cut.X, cut.Z);
+        }
+
+        var (nearest, left, right) = (new Vector2(float.PositiveInfinity), false, false);
+        for (var i = 0; i < count; i++)
+        {
+            Vector2 a = part[i], ab = part[(i + 1) % count] - a, to = at - a;
+            var side = (ab.X * to.Y) - (ab.Y * to.X);
+            (left, right) = (left || side >= 0, right || side <= 0);
+            var place = a + (ab * (ab.LengthSquared() > 0 ? Math.Clamp(Vector2.Dot(to, ab) / ab.LengthSquared(), 0, 1) : 0));
+            if (!(Vector2.DistanceSquared(place, at) >= Vector2.DistanceSquared(nearest, at))) nearest = place;
+        }
+
+        return count > 0 && !(left && right) ? at : nearest;
     }
 
     private static int ToBin(float metres) => (int)MathF.Floor(metres / Bin);
