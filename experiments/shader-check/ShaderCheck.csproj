@@ -8,6 +8,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NuGetAudit>false</NuGetAudit>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- slang/body-pbr is a project of its own: none of its files, bin and obj included, belong here. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);slang/body-pbr/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <!-- The app's pinned GLSL compiler, already in its lock file. -->
