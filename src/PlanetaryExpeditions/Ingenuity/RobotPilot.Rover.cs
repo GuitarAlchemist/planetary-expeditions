@@ -21,12 +21,31 @@ internal sealed partial class RobotPilot
         Func<Vector3>? helicopter = flight is not null ? () => flight.Position : heliVisible ? () => parkedHeli.Position : null;
         try
         {
-            return new RoverDrive(rover.Position, wheelContacts, ground, helicopter);
+            return new RoverDrive(rover.Position, wheelContacts, ground, helicopter, Underside);
         }
         catch (InvalidDataException e)
         {
             Console.WriteLine($"ROVER driving unavailable: {e.Message}");
             return null;
         }
+    }
+
+    private RobotUnderside? _roverUnderside;
+
+    internal RobotUnderside Underside => _roverUnderside ??= RoverUnderside();
+
+    // Part 0 is the body with its arms; parts 1 to 6 are the wheels in the order of wheelContacts.
+    private RobotUnderside RoverUnderside()
+    {
+        List<Vector3>[] parts = [.. Enumerable.Range(0, 7).Select(_ => new List<Vector3>())];
+        parts[0].AddRange(roverBody.Select(v => v.Position));
+        for (var i = 0; i < wheels.Length; i += 3)
+        {
+            var middle = (wheels[i].Position + wheels[i + 1].Position + wheels[i + 2].Position) / 3;
+            var axle = middle.Z < -.55f ? 0 : middle.Z > .5f ? 2 : 1;
+            for (var k = 0; k < 3; k++) parts[1 + (middle.X < 0 ? 0 : 3) + axle].Add(wheels[i + k].Position);
+        }
+
+        return new([.. parts]);
     }
 }

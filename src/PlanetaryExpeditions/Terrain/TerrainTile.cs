@@ -273,6 +273,10 @@ internal sealed class TerrainTile
             Console.WriteLine($"GEOLOGY POCKETS: {pockets.Count} illustrative visual-only rocks, {pockets.Sum(p=>p.Count)/3} triangles; contact unchanged.");
         }
 
+        // Every stone is in the mesh and no label yet.
+        var rocks = SolidRocks.Enabled ? SolidRocks.From([.. mesh.Skip(firstRockVertex).Select(v => v.Position)], Height) : null;
+        if (rocks is not null) Console.WriteLine($"SOLID ROCKS: {rocks.Rocks.Count} stones of {SolidRocks.LowestKept * 100:F0} cm or more listed for robots, {rocks.Rocks.Count(RoverDrive.Rocky.Stops)} of them stop the rover, {rocks.Scenery} lower ones are scenery.");
+
         if (showDiagnosticLabels)
         {
             AddLabel(mesh, "JEZERO HIRISE TERRAIN", row: 0);
@@ -284,9 +288,9 @@ internal sealed class TerrainTile
         {
             // Behind everything else: a frame that refines nothing draws the mesh above, and only that.
             Console.WriteLine($"PEBBLE LOD: {fine.Stones.Count} blocks with {PebbleLod.Levels} finer levels, {fine.Mesh.Count / 3} triangles in store; at most {PebbleLod.TriangleBudget} more drawn per frame.");
-            return StageMesh.WithFiner(mesh, fine.Mesh, fine.Stones, PebbleLod.FixedLevel);
+            return StageMesh.WithFiner(mesh, fine.Mesh, fine.Stones, PebbleLod.FixedLevel, rocks);
         }
-        return new([.. mesh]);
+        return new([.. mesh]) { Rocks = rocks };
     }
 
     /// <summary>

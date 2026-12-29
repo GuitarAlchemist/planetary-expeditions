@@ -73,6 +73,7 @@
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\RegionalExpeditionStage.cs" Link="RegionalExpeditionStage.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\TerrainTile.cs" Link="App\TerrainTile.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/GeologyPockets.cs" Link="App/GeologyPockets.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/SolidRocks.cs" Link="App/SolidRocks.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/GeologyPocketMaterial.cs" Link="App/GeologyPocketMaterial.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Sol3Coupon.cs" Link="App\Sol3Coupon.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Sol3Coupon.Stereo.cs" Link="App\Sol3Coupon.Stereo.cs" />

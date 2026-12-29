@@ -10,5 +10,6 @@
     <Compile Include="../../src/PlanetaryExpeditions/Telescope/TelescopePilot.cs" Link="TelescopePilot.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Exploration/PilotModes.cs" Link="PilotModes.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Ingenuity/RoverDrive.cs" Link="RoverDrive.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/SolidRocks.cs" Link="SolidRocks.cs" />
   </ItemGroup>
 </Project>

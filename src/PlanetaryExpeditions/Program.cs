@@ -709,7 +709,7 @@ internal static partial class Program
             flight?.Active == true, drive?.Active == true, !(moonCamera ?? camera).Grounded);
         var plainTitle = stage.Title;
         void ShowTitle() => window.Title = quit.Open ? "Quit? Enter: yes | Escape: no"
-            : drive?.Active == true ? "Driving Perseverance | W/S drive, A/D turn, G or Escape: walk" + (drive.Blocked == RoverBlock.None ? "" : $" | stopped: {drive.Blocked}")
+            : drive?.Active == true ? "Driving Perseverance | W/S drive, A/D turn, G or Escape: walk" + (drive.Blocked == RoverBlock.None ? "" : $" | stopped: {drive.Reason()}")
             : plainTitle;
         void EnterRover()
         {
@@ -804,7 +804,7 @@ internal static partial class Program
             previousTvHud=key;nextTvHudUpdate=now+.2;
             renderer.SetTvHud(hidden?null:TvHudSample.Create(width,height,world,mode,view.Eye,
                 telescope.Active?telescope.OpticalDirection:view.Direction,view.Ground?.Invoke(view.Eye.X,-view.Eye.Z),
-                world==TvHudWorld.Jezero?drive?.Position??robots?.CinemaAnchor:null) with {Arrival=arrivalTitle, Navigation=!hidden&&world==TvHudWorld.Jezero&&!telescope.Active&&mailbox?.ShowSol91Navigation==true&&tile?.GeographicAnchor is {} geo&&view.Ground is {} ground?TvNavSample.Create(view.Eye,geo,ground,ViewProjection(stage,view,(width,height))):null, FlightCompass=!hidden&&flight?.Active==true?TvCompassSample.Create(view.Eye,ViewProjection(stage,view,(width,height)),flight.Yaw,flight.HorizontalSpeedMps):null});
+                world==TvHudWorld.Jezero?drive?.Position??robots?.CinemaAnchor:null) with {Arrival=arrivalTitle, RoverStop=mode==TvHudMode.Rover?drive?.Reason(RealText.Active?.IsFrench==true):null, Navigation=!hidden&&world==TvHudWorld.Jezero&&!telescope.Active&&mailbox?.ShowSol91Navigation==true&&tile?.GeographicAnchor is {} geo&&view.Ground is {} ground?TvNavSample.Create(view.Eye,geo,ground,ViewProjection(stage,view,(width,height))):null, FlightCompass=!hidden&&flight?.Active==true?TvCompassSample.Create(view.Eye,ViewProjection(stage,view,(width,height)),flight.Yaw,flight.HorizontalSpeedMps):null});
         }
         void PressEscape(GlfwWindow w)
         {
@@ -1041,7 +1041,21 @@ internal static partial class Program
         // The scene on screen. It changes only when a check applies a new one.
         var (sun, marker) = Active(reloader);
         renderer.RockToneGain = (float)reloader.ActiveScene!.RockToneGain;
-        renderer.SetMesh(stage.BuildMesh(marker));
+        ShowMesh();
+        void ShowMesh()
+        {
+            var built = stage.BuildMesh(marker);
+            renderer.SetMesh(built);
+            // The rover stops at the rocks of the very mesh that is on screen.
+            if (drive is null) return;
+            drive.Rocks = built.Rocks;
+            if (built.Rocks is null) Console.WriteLine("ROVER rocks unknown: this mesh has no list of them, so it drives through any.");
+        }
+        if (Environment.GetEnvironmentVariable(RoverScriptVariable) is { Length: > 0 } roverScript)
+        {
+            RunRoverScript(renderer, stage, sun, camera, drive, roverScript, options, () => UpdateTvHud(0, camera));
+            return;
+        }
         if(FictionalRobots.Enabled(Environment.GetEnvironmentVariable(FictionalRobots.CaptureVariable))||
             FictionalRobots.Enabled(Environment.GetEnvironmentVariable(FictionalRobotVideo.Variable)))
         {
@@ -1287,15 +1301,15 @@ internal static partial class Program
                     }
                     else if (drive?.Active == true)
                     {
-                        var before = drive.Blocked;
+                        var before = (drive.Blocked, drive.Rock?.Rock.Id, drive.Rock?.Part);
                         if(remoteRobots is not null)remoteRobots.UpdateRover(dt,roverControls!.Read(),RobotRemoteAllowed(),roverControls.IsInteracting);
                         else drive.Update(dt, roverControls!.Read());
                         renderer.RoverMotion = drive.Motion;
                         var rig = drive.Camera(dt);
                         camera.SetView(rig.Eye, rig.Target);
-                        if (before != drive.Blocked)
+                        if (before != (drive.Blocked, drive.Rock?.Rock.Id, drive.Rock?.Part))
                         {
-                            if (drive.Blocked != RoverBlock.None) Console.WriteLine($"ROVER stopped: {drive.Blocked} at {drive.Position}");
+                            if (drive.Blocked != RoverBlock.None) Console.WriteLine($"ROVER stopped: {drive.Reason()} at {drive.Position}{(drive.Rock is { } hit ? $", touching at {hit.Place}" : "")}");
                             ShowTitle();
                         }
                     }
@@ -1436,7 +1450,11 @@ internal static partial class Program
                         stage = sector is null ? joined.Extend(stage) : sector.Extend(joined.Extend(stage,allowCloseRockDetail:false), stage, joined.DrawnHeight);
                         camera.Ground = stage.Ground;
                         if (flight is not null && stage.Ground is { } terrain) flight.Ground=terrain;
-                        if (drive is not null && stage.Ground is { } driven) drive.Ground=driven;
+                        if (drive is not null && stage.Ground is { } driven)
+                        {
+                            drive.Ground=driven;
+                            drive.Rocks=drive.Rocks?.Over(driven); // the neighbor's own mesh is ground only
+                        }
                         neighborShown = true;
                         if(rangeEnabled)rangeNear=joined;
                         if (options.Hidden && Environment.GetEnvironmentVariable("PLANETARY_EXPLORE_SMOKE") == "1"
@@ -1560,7 +1578,7 @@ internal static partial class Program
                         renderer.RockToneGain = (float)reloader.ActiveScene!.RockToneGain;
                         if (marker != previousMarker)
                         {
-                            renderer.SetMesh(stage.BuildMesh(marker));
+                            ShowMesh();
                         }
                     }
 

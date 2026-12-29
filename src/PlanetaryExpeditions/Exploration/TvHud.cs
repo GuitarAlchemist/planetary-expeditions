@@ -7,7 +7,7 @@ internal enum TvHudMode { Walk, Rover, Flight, Telescope, Cinema }
 internal enum TvHudWorld { Jezero, Phobos, Deimos, Unregistered }
 
 /// <summary>Read-only simulated camera telemetry, rounded so a steady view reuses its mesh.</summary>
-internal readonly record struct TvHudSample(int Width,int Height,TvHudWorld World,TvHudMode Mode,int? Heading,int? Elevation,int? Agl,int? RoverDistance,bool Arrival=false,TvNavSample? Navigation=null,TvCompassSample? FlightCompass=null)
+internal readonly record struct TvHudSample(int Width,int Height,TvHudWorld World,TvHudMode Mode,int? Heading,int? Elevation,int? Agl,int? RoverDistance,bool Arrival=false,TvNavSample? Navigation=null,TvCompassSample? FlightCompass=null,string? RoverStop=null)
 {
     public static TvHudSample Create(int width,int height,TvHudWorld world,TvHudMode mode,Vector3 eye,Vector3 direction,float? ground,Vector3? rover)
     {
@@ -105,7 +105,7 @@ internal static class TvHud
         string heading=s.Heading is {} az?((french?new[]{"N","NE","E","SE","S","SO","O","NO"}:new[]{"N","NE","E","SE","S","SW","W","NW"})[((az+22)/45)%8]+" "+az.ToString("000",CultureInfo.InvariantCulture)+"°"):"--";
         string metrics=s.Mode==TvHudMode.Telescope?$"{(french?"Cap":"Head")} {heading}  {(french?"Él":"El")} {n(s.Elevation)}°":$"{(french?"Cap":"Head")} {heading}  {(french?"Ht cam":"Cam ht")} {n(s.Agl)} m";
         string detail=s.Mode==TvHudMode.Telescope?$"{(french?"Portée virtuelle":"Virtual range")} : {scopeRange??"--"}":s.World==TvHudWorld.Jezero?$"Perseverance : {n(s.RoverDistance)} m {(french?"au sol":"ground")}":(french?"Repère local simulé":"Simulated local frame");
-        if(s.Mode==TvHudMode.Rover)detail=french?"Caméra de conduite":"Driving camera";
+        if(s.Mode==TvHudMode.Rover)detail=s.RoverStop is {Length:>0} stop?(french?"Arrêt : ":"Stopped: ")+stop:french?"Caméra de conduite":"Driving camera";
         string controls=s.Mode switch {
             TvHudMode.Telescope=>french?"Molette : zoom / sortie":"Wheel: zoom / exit",
             TvHudMode.Rover=>french?"ZQSD / WASD · Esc : sortir":"WASD / arrows · Esc: exit",

@@ -50,15 +50,18 @@ internal sealed class StageMesh
     /// </summary>
     public int? Painted { get; }
 
+    /// <summary>The stones among the ordinary triangles, for robots to stop at. Null: nobody has looked for any.</summary>
+    public SolidRocks? Rocks { get; init; }
+
     /// <summary>A mesh without finer levels.</summary>
     public static implicit operator StageMesh(Vertex[] vertices) => new([.. vertices]);
 
     /// <summary>Puts finer levels, numbered from 0 as in <paramref name="finer"/>, behind the ordinary mesh.</summary>
-    public static StageMesh WithFiner(List<Vertex> ordinary, List<Vertex> finer, IEnumerable<LodStone> stones, int fixedLevel = 0)
+    public static StageMesh WithFiner(List<Vertex> ordinary, List<Vertex> finer, IEnumerable<LodStone> stones, int fixedLevel = 0, SolidRocks? rocks = null)
     {
         var end = ordinary.Count;
         return new([.. ordinary, .. finer], new(
-            [.. stones.Select(s => s with { Finer = [.. s.Finer.Select(r => r with { First = r.First + end })] })], end, fixedLevel));
+            [.. stones.Select(s => s with { Finer = [.. s.Finer.Select(r => r with { First = r.First + end })] })], end, fixedLevel)) { Rocks = rocks };
     }
 
     private static void Check(LodRanges lod, int length)
