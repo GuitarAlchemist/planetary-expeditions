@@ -40,9 +40,18 @@ With `PLANETARY_JEZERO_PLACES=1` and the globe on, the list also opens the map o
 
 ## How it works
 
-A place is read and checked away from the frames; the old one stays on screen until it is whole. A refusal is shown in the
+The list opens on the app's own Jezero only: its samples, frame and anchor must be the ones of the tile the app starts with.
+
+A place is read and checked away from the frames; the old one stays on screen until it is whole. Every file, the descriptions
+included, must have the length and SHA-256 written in `Sites/SitePins.cs`; it is held open while it is read, and links and
+junctions are refused. One place is read at a time: closing the list stops the reading between two files. A refusal is shown in the
 list, and one stays where one was. The place owns every buffer, texture and pipeline it adds (`VulkanRenderer.Sites.cs`), and
-leaving frees them. `PLANETARY_SITE_BRICKS_LIVE=1` follows the `site.json` of the place on screen, and Jezero's again on return.
+leaving frees them; a place that the card refuses halfway gives back what it had taken.
+
+While the list is open or one is away, nothing moves at Jezero: the walk, the robots, the telescope and the scene mailbox refuse at once.
+
+`PLANETARY_SITE_BRICKS_LIVE=1` follows the `site.json` of the place on screen, and Jezero's again on return. It is for trying settings:
+a changed file is no longer the known one, so the place is refused at the next visit until the file is put back or its pin is renewed.
 
 Rocks stop nobody unless asked: with nothing set, the robots and the walker move and look as they did before. Each change has its
 own switch, off until it is `1`, because none has been qualified on a real card yet:
@@ -99,8 +108,8 @@ PIA16800 (NASA/JPL-Caltech/MSSS), taken at Gale. NASA endorses none of this.
 ## Known limits
 
 - Seen only on Linux with software rendering. **Not verified:** Windows, a real graphics card, speed, 4K visits, places visited with the robots loaded.
-- A shader descriptor check failed in one Windows trial of the stones' shade (`site-bricks`). Its cause is not confirmed. In the GLSL the
-  textures read and bound agree (`sites-check` with `shaders`); the trial's exact message is still needed.
+- A shader descriptor check failed in one Windows trial of the stones' shade (`site-bricks`): it expected plain pictures where the app
+  binds three arrays. The shaders and what is bound agree, and `sites-check --shaders` now refuses the version with plain pictures.
 - Kept red, thresholds unchanged, among others: mean brightness of the delta's slabs seen from above, 8.9 % off the photo for 6 % allowed; shade missing at
   the foot of stones under a high sun (60 degrees), 23 to 44 % for 15 % allowed.
 - Kept red at the new places: Viking 1's photo lies 2.0 m east of the relief's slopes for 1.5 m allowed; the skyline of Gale is not settled; half of Viking 2's
@@ -112,5 +121,9 @@ PIA16800 (NASA/JPL-Caltech/MSSS), taken at Gale. NASA endorses none of this.
 
 - `dotnet run --project experiments/sites-check -c Release -- [PLACES [JEZERO.json BRICKS [SHADERS]]]`: no window. With the built app's
   `shaders` folder it also compiles the bricks' two shaders and compares the textures they read with those the renderer binds.
+- `... -- --shaders SHADERS`: the same comparison with made-up settings, without any place. The automatic checks run it.
+- `... -- --pins PLACES`: prints the length and SHA-256 of every file of the places, as `Sites/SitePins.cs` holds them.
 - `PLANETARY_SITES_TOUR=1` with `--capture-dir`: from every place to every other, once each way. A place must be the same
   picture wherever one comes from, and Jezero the picture it was. Writes `tour.jsonl` with the memory at each step.
+- `PLANETARY_SITES_TOUR=refusals` or `refusals:place,place`: fails each step of a place on the card in turn, and checks that Jezero comes
+  back as it was. Run it under the Vulkan validation layer, which names whatever is left alive.
