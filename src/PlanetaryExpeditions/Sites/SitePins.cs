@@ -172,7 +172,7 @@ internal static class SitePins
 
     /// <summary>Opens the files of one folder of a place, all or none. They stay open, and what is read is what was checked.</summary>
     /// <exception cref="InvalidDataException">A file is not the one the app knows, or the way there goes through a link.</exception>
-    public static PinnedFolder Open(string folder, string known) => new(Path.GetFullPath(folder), Folders[known]);
+    public static PinnedFolder Open(string folder, string known, CancellationToken stop = default) => new(Path.GetFullPath(folder), Folders[known], stop);
 
     /// <summary>The same for bricks whose folder a person names. It is known by its description.</summary>
     public static PinnedFolder OpenBricks(string folder)

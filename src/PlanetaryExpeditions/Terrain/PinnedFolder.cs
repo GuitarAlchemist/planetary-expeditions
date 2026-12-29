@@ -18,13 +18,17 @@ internal sealed class PinnedFolder : IDisposable
     private readonly List<FileStream> _open = [];
     private readonly Dictionary<string, byte[]> _bytes = [];
 
-    public PinnedFolder(string folder, IEnumerable<PinnedFile> files)
+    public PinnedFolder(string folder, IEnumerable<PinnedFile> files, CancellationToken stop = default)
     {
         _folder = folder;
         try
         {
             Straight(folder);
-            foreach (var file in files) _bytes.Add(file.Name, Read(file));
+            foreach (var file in files)
+            {
+                stop.ThrowIfCancellationRequested();
+                _bytes.Add(file.Name, Read(file));
+            }
         }
         catch
         {

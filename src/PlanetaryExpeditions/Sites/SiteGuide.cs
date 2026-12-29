@@ -27,7 +27,16 @@ internal sealed class SiteGuide : IDisposable
     private readonly HashSet<GlfwKey> _held = [];
     private readonly Dictionary<string, string> _refused = [];
     private SiteScene? _scene;
-    private (SiteEntry Entry, Task<SiteScene> Read)? _loading;
+
+    // One reader at a time. A visit that is given up is told to stop and stays here until it has: only then may the next one begin.
+    private sealed record Reading(SiteEntry Entry, Task<SiteScene> Read, CancellationTokenSource Stop)
+    {
+        public bool GivenUp { get; set; }
+    }
+
+    private Reading? _loading;
+    private SiteEntry? _next;
+
     private double2? _dragged;
     private Vector2 _look;
     private string _title = "", _status = "", _shownMenu = "", _shownWords = "";
@@ -138,11 +147,7 @@ internal sealed class SiteGuide : IDisposable
     /// </summary>
     public bool Frame(double now, float seconds)
     {
-        if (_loading is { Read.IsCompleted: true } done)
-        {
-            _loading = null;
-            Arrive(done.Entry, done.Read);
-        }
+        if (_loading is { Read.IsCompleted: true }) Finish();
 
         ShowMenu();
         if (_scene is not { } scene) return false;
@@ -172,15 +177,65 @@ internal sealed class SiteGuide : IDisposable
         int Axis(GlfwKey plus, GlfwKey minus) => (_held.Contains(plus) ? 1 : 0) - (_held.Contains(minus) ? 1 : 0);
     }
 
-    public void Dispose() => _renderer.CloseSites();
+    public void Dispose()
+    {
+        GiveUp();
+        try { _loading?.Read.Wait(TimeSpan.FromSeconds(10)); }
+        catch (AggregateException) { } // refused or stopped: nobody is waiting for it
+        _renderer.CloseSites();
+    }
 
-    /// <summary>Reads a place and goes there at once. For the tour, which has no frames to keep going.</summary>
+    // Reads beside the frames, or says what comes after the one that is still stopping.
+    private void Begin(SiteEntry entry)
+    {
+        if (_loading is { GivenUp: true })
+        {
+            _next = entry;
+            return;
+        }
+
+        var stop = new CancellationTokenSource();
+        _loading = new(entry, Task.Run(() => Read(entry, stop.Token)), stop);
+    }
+
+    private void Finish()
+    {
+        var done = _loading!;
+        _loading = null;
+        done.Stop.Dispose();
+        if (!done.GivenUp) Arrive(done.Entry, done.Read);
+        else
+        {
+            _ = done.Read.Exception; // seen: it was told to stop
+            if (_next is { } entry)
+            {
+                _next = null;
+                Begin(entry);
+            }
+        }
+    }
+
+    private void GiveUp()
+    {
+        _next = null;
+        if (_loading is not { GivenUp: false } reading) return;
+        reading.GivenUp = true;
+        reading.Stop.Cancel();
+        Console.WriteLine($"SITES {reading.Entry.Id}: given up while it was being read.");
+    }
+
+    /// <summary>Goes to a place as a person does from the list, and waits. For the tour, which has no frames to keep going.</summary>
     internal SiteScene Go(SiteEntry entry)
     {
-        var next = Read(entry);
-        Leave(silent: true);
-        Enter(next);
-        return next;
+        GiveUp();
+        Begin(entry);
+        while (_loading is { } reading)
+        {
+            ((IAsyncResult)reading.Read).AsyncWaitHandle.WaitOne();
+            Finish();
+        }
+
+        return _scene?.Id == entry.Id ? _scene : throw new InvalidOperationException($"{entry.Id} could not be opened: {_refused.GetValueOrDefault(entry.Id)}");
     }
 
     internal void Leave(bool silent = false)
@@ -228,7 +283,7 @@ internal sealed class SiteGuide : IDisposable
     internal void CloseMenu()
     {
         _menu.Close();
-        _loading = null; // what is still being read is dropped when it is ready
+        GiveUp();
         ShowMenu();
     }
 
@@ -257,7 +312,7 @@ internal sealed class SiteGuide : IDisposable
     private void Choose(int row)
     {
         var rows = Rows();
-        if (row < 0 || row >= rows.Count || !rows[row].Enabled || _loading is not null) return;
+        if (row < 0 || row >= rows.Count || !rows[row].Enabled || _loading is { GivenUp: false } || _next is not null) return;
         _menu.Point(row);
         if (row == 0 || row > SiteCatalog.All.Count)
         {
@@ -276,7 +331,7 @@ internal sealed class SiteGuide : IDisposable
 
         _refused.Remove(entry.Id);
         _status = _french ? $"Lecture et vérification : {entry.Name.Fr}..." : $"Reading and checking: {entry.Name.En}...";
-        _loading = (entry, Task.Run(() => Read(entry)));
+        Begin(entry);
     }
 
     private void Click(Vector2 at)
@@ -286,10 +341,11 @@ internal sealed class SiteGuide : IDisposable
         else if (!SiteMenu.Frame(_renderer.Size, Rows().Count).Contains(at)) CloseMenu();
     }
 
-    private SiteScene Read(SiteEntry entry)
+    private SiteScene Read(SiteEntry entry, CancellationToken stop)
     {
         var clock = Stopwatch.StartNew();
-        var scene = entry.Load(Path.Combine(_root, entry.Folder));
+        var scene = entry.Load(Path.Combine(_root, entry.Folder), stop);
+        stop.ThrowIfCancellationRequested();
         if (scene.Id != entry.Id) throw new InvalidDataException($"the place says it is {scene.Id}");
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"SITES {entry.Id}: read and checked in {clock.Elapsed.TotalMilliseconds:F0} ms, {scene.Near.Length / 3} triangles, {(scene.Around?.Length ?? 0) / 3} around, {(scene.Bricks?.Stones.Length ?? 0) / 3} of invented stones; {entry.Limit.En}."));
         return scene;

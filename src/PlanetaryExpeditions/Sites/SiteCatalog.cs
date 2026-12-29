@@ -9,8 +9,15 @@ namespace PlanetaryExpeditions;
 /// <summary>A place on the menu.</summary>
 /// <param name="Folder">Under the folder of the places. The place is offered only when it is there.</param>
 /// <param name="Limit">What was decided about it, shown on the menu: English, French.</param>
-/// <param name="Load">Reads and checks everything, away from the frames. It throws when anything is not as known.</param>
-internal sealed record SiteEntry(string Id, string Folder, (string En, string Fr) Name, SiteAccess Access, (string En, string Fr) Limit, Func<string, SiteScene> Load);
+/// <param name="Reader">See <see cref="Load"/>.</param>
+internal sealed record SiteEntry(string Id, string Folder, (string En, string Fr) Name, SiteAccess Access, (string En, string Fr) Limit, Func<string, CancellationToken, SiteScene> Reader)
+{
+    /// <summary>
+    /// Reads and checks everything, away from the frames. It throws when anything is not as known, and between two files when it is
+    /// told to stop: one file is the most it still reads then, or one folder at Candor.
+    /// </summary>
+    public SiteScene Load(string folder, CancellationToken stop = default) => Reader(folder, stop);
+}
 
 /// <summary>
 /// The one list of places. TO ADD A PLACE: one entry in <see cref="All"/>, and a function that returns its
@@ -63,7 +70,7 @@ internal static class SiteCatalog
     /// photos show: its tone, its hue, and the real boulders, one by one. Without them, the bare ground as before.
     /// Bricks laid on the quiet ground come with it: the noise of the survey is then smoothed for the eye.
     /// </summary>
-    private static SiteScene Pangboche(string folder)
+    private static SiteScene Pangboche(string folder, CancellationToken stop)
     {
         const string id = "olympus-pangboche";
         var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "olympus-pangboche-camera.json"));
@@ -75,7 +82,7 @@ internal static class SiteCatalog
         }
 
         Same(place.Place.Id, id);
-        using var held = SitePins.Open(bricks, "olympus-pangboche/briques");
+        using var held = SitePins.Open(bricks, "olympus-pangboche/briques", stop);
         var site = SiteBricks.Load(held, place.Place.Square.Sha256);
         var (quiet, near) = (LaidOnQuietGround(held), Mesh(place.BuildSquare()));
         if (quiet != Directory.Exists(Path.Combine(folder, QuietGround.Folder))) throw new InvalidDataException("the bricks of olympus-pangboche were not laid on this drawn ground");
@@ -114,17 +121,17 @@ internal static class SiteCatalog
     /// As at Hellas: the camera and the far relief of the sealed profile, and under it the whole measured tile, which the bricks were made
     /// for, drawn without the noise of its survey. The cliff is drawn from a grid of 2 m. Its shade is the sun of the HiRISE photo, 15:54 there.
     /// </summary>
-    private static SiteScene Argyre(string folder)
+    private static SiteScene Argyre(string folder, CancellationToken stop)
     {
         const string id = "argyre-galle";
         var sun = new LightingSettings(300, 21);
         var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "argyre-galle-2m-camera.json"));
         Same(place.Place.Id, CameraPlaceProfile.ArgyreFine.Id);
-        using var held = SitePins.Open(folder, id);
+        using var held = SitePins.Open(folder, id, stop);
         var tile = Tile(held, id, ArgyreSamples);
         SameSquare(held.Bytes(place.Place.Square.Name), 512, held.Bytes(id + ".f32"), 641, 64, ArgyreSamples);
         var bricks = Path.Combine(folder, "briques");
-        using var laid = SitePins.Open(bricks, id + "/briques");
+        using var laid = SitePins.Open(bricks, id + "/briques", stop);
         var camera = new PlaceCamera(place);
         return new()
         {
@@ -154,16 +161,17 @@ internal static class SiteCatalog
     }
 
     /// <summary>The camera and the far relief of the sealed profile; under it the whole measured tile, which the bricks were made for.</summary>
-    private static SiteScene Hellas(string folder)
+    private static SiteScene Hellas(string folder, CancellationToken stop)
     {
         const string id = "hellas-rubans";
         var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "hellas-rubans-2m-camera.json"));
         Same(place.Place.Id, CameraPlaceProfile.HellasFine.Id);
-        using var held = SitePins.Open(folder, id);
+        using var held = SitePins.Open(folder, id, stop);
         var tile = Tile(held, id, HellasSamples);
         SameSquare(held.Bytes(place.Place.Square.Name), 512, held.Bytes(id + ".f32"), 641, 64, HellasSamples);
         var bricks = Path.Combine(folder, "briques");
-        using var laid = SitePins.Open(bricks, id + "/briques");
+        using var laid = SitePins.Open(bricks, id + "/briques", stop);
+        stop.ThrowIfCancellationRequested();
         var camera = new PlaceCamera(place);
         var seam = FarSeam.Load(folder, place.Place);
         return new()
@@ -186,11 +194,11 @@ internal static class SiteCatalog
         };
     }
 
-    private static SiteScene Delta(string folder)
+    private static SiteScene Delta(string folder, CancellationToken stop)
     {
         const string id = "jezero-delta";
         var sun = new LightingSettings(166.8, 47.2);
-        using var held = SitePins.Open(folder, id);
+        using var held = SitePins.Open(folder, id, stop);
         var tile = Tile(held, "relief", DeltaSamples);
         var mesh = tile.RegionalNativeGroundMesh();
         var (low, high) = (new Vector2(mesh.Min(v => v.Position.X), -mesh.Max(v => v.Position.Z)), new Vector2(mesh.Max(v => v.Position.X), -mesh.Min(v => v.Position.Z)));
@@ -211,7 +219,7 @@ internal static class SiteCatalog
     }
 
     /// <summary>From where Opportunity's lander stood, towards the bright outcrop.</summary>
-    private static SiteScene Eagle(string folder) => Landing(folder, "opportunity-eagle", EagleSamples, -1386.36, (
+    private static SiteScene Eagle(string folder, CancellationToken stop) => Landing(folder, stop, "opportunity-eagle", EagleSamples, -1386.36, (
         "760eead8e9b83212c02706526bcd8e400abb460b9e0487f7327734eb889d3b33", "0148a6563c0968254081910ce6ddf6a9823722c9cca93e6996ad93a10de9a761"), new(250, 30), new(0, 0), 1.7f, 315,
         french => french ? "PUBLIÉ : teintes. LU D'ORBITE : roche claire. INVENTÉ : pierres, grain" : "PUBLISHED: hues. READ FROM ORBIT: bright rock. INVENTED: stones, grain",
         french => french ? "RELIEF RÉEL : HiRISE à 1 m, qui adoucit le cratère ; MOLA recalée au nord" : "REAL RELIEF: HiRISE, 1 m, which smooths the crater; MOLA brought to its level to the north");
@@ -220,31 +228,31 @@ internal static class SiteCatalog
     /// Beside Phoenix's lander, whose own hump is in the relief. The published grid is polar and kept as it is, so that no height
     /// is resampled: here "north" is the grid's, and true north lies at azimuth 126.
     /// </summary>
-    private static SiteScene Phoenix(string folder) => Landing(folder, "phoenix", PhoenixSamples, -4131.32, (
+    private static SiteScene Phoenix(string folder, CancellationToken stop) => Landing(folder, stop, "phoenix", PhoenixSamples, -4131.32, (
         "de37b967e87b82d15d75cba805c987b124765558d17a529ac90e97ed8ae7e9d5", "cf93041e7bddc68d49ed5ea4c25819a204d33a09685f49b630e3e12ea4171d99"), new(35, 20), new(-12, -9), 2f, 125.75f,
         french => french ? "PUBLIÉ : part des pierres. LU D'ORBITE : polygones. SUPPOSÉ : teintes, grain" : "PUBLISHED: share of stones. READ FROM ORBIT: polygons. ASSUMED: hues, grain",
         french => french ? "RELIEF RÉEL : HiRISE à 1 m, grille polaire ; la bosse au départ est l'atterrisseur" : "REAL RELIEF: HiRISE, 1 m, polar grid; the hump at the start is the lander itself");
 
     /// <summary>From where Viking 1 stands. Its rocks were found in one orbital photo at 25 cm; two in three also show a shadow in the second one, at 1 m (one in twenty by chance).</summary>
-    private static SiteScene Viking1(string folder) => Landing(folder, "viking1", Viking1Samples, -3646.88, (
+    private static SiteScene Viking1(string folder, CancellationToken stop) => Landing(folder, stop, "viking1", Viking1Samples, -3646.88, (
         "1565a742dec9b4e8c79befa124bbbee0c6a718777b1e730a25fbbe126e280244", "f6db4624f5ae4cfc2931b01af8f77e4df6ae2e83f2fde2b87c3092595ac564d5"), new(262, 32), new(0, 0), 1.7f, 60,
         french => french ? "LU D'ORBITE : gros blocs, clair et sombre. SUPPOSÉ : teintes. INVENTÉ : le reste" : "READ FROM ORBIT: large rocks, light and dark. ASSUMED: hues. INVENTED: the rest",
         french => french ? "RELIEF RÉEL : HiRISE à 1 m, puis 4 m ; MOLA au loin. Atterrisseur non dessiné" : "REAL RELIEF: HiRISE, 1 m then 4 m; MOLA far away. Lander not drawn", boulders: true);
 
     /// <summary>From where Viking 2 stands, on a plain strewn with rocks: 14,427 of them placed from orbital photos. Nine in ten of the largest quarter show their shadow in both, half of all of them do.</summary>
-    private static SiteScene Viking2(string folder) => Landing(folder, "viking2", Viking2Samples, -4492.20, (
+    private static SiteScene Viking2(string folder, CancellationToken stop) => Landing(folder, stop, "viking2", Viking2Samples, -4492.20, (
         "de308e9585204f865f95c9be2fbd3569444dd3e00a73e88ec44dccfb35c48b10", "586df9dc6dcebea03411ac94097f50690eee02fe9a232145003d8072cb26404b"), new(246, 30), new(0, 0), 1.7f, 20,
         french => french ? "LU D'ORBITE : gros blocs, clair et sombre. SUPPOSÉ : teintes. INVENTÉ : le reste" : "READ FROM ORBIT: large rocks, light and dark. ASSUMED: hues. INVENTED: the rest",
         french => french ? "RELIEF RÉEL : HiRISE à 1 m, puis 4 m ; MOLA au loin. Atterrisseur non dessiné" : "REAL RELIEF: HiRISE, 1 m then 4 m; MOLA far away. Lander not drawn", boulders: true);
 
     /// <summary>From where Pathfinder stands, towards the Twin Peaks, about a kilometre away.</summary>
-    private static SiteScene Pathfinder(string folder) => Landing(folder, "pathfinder", PathfinderSamples, -3678.23, (
+    private static SiteScene Pathfinder(string folder, CancellationToken stop) => Landing(folder, stop, "pathfinder", PathfinderSamples, -3678.23, (
         "11a19bfaaefd670b84f912872acd245c026833ef397fa144fd20a6792b62b72d", "77a3b28aa6ebd108cac3bc048e427a91062c0227c31247926748aad072150610"), new(282, 34), new(0, 0), 1.7f, 245,
         french => french ? "LU D'ORBITE : gros blocs, clair et sombre. PUBLIÉ : teintes. INVENTÉ : le reste" : "READ FROM ORBIT: large rocks, light and dark. PUBLISHED: hues. INVENTED: the rest",
         french => french ? "RELIEF RÉEL : HiRISE à 1 m, puis 4 m ; MOLA au loin. Atterrisseur non dessiné" : "REAL RELIEF: HiRISE, 1 m then 4 m; MOLA far away. Lander not drawn", boulders: true);
 
     /// <summary>From where Spirit landed, towards the Columbia Hills, two to three kilometres away. Few large rocks here: the nearest seen from orbit stands 114 m away.</summary>
-    private static SiteScene Spirit(string folder) => Landing(folder, "spirit", SpiritSamples, -1944.94, (
+    private static SiteScene Spirit(string folder, CancellationToken stop) => Landing(folder, stop, "spirit", SpiritSamples, -1944.94, (
         "8775423b343c981702aa68f91c3285b88b4aa20e6926aeb82616dc5199dc6ef6", "67e2ed75286d10fcc3ceca7e3c6834c6a844de5b293e9b376524d4058870fb21"), new(298, 34), new(0, 0), 1.7f, 112,
         french => french ? "LU D'ORBITE : gros blocs, clair et sombre. SUPPOSÉ : teintes. INVENTÉ : le reste" : "READ FROM ORBIT: large rocks, light and dark. ASSUMED: hues. INVENTED: the rest",
         french => french ? "RELIEF RÉEL : HiRISE à 1 m, puis 4 m ; MOLA au loin. Atterrisseur non dessiné" : "REAL RELIEF: HiRISE, 1 m then 4 m; MOLA far away. Lander not drawn", boulders: true);
@@ -253,7 +261,7 @@ internal static class SiteCatalog
     /// Where Curiosity stood on sol 1197, at the point published for its camera (Newman et al. 2017), facing the dune. The skyline is NOT
     /// settled against NASA's panorama: the true placing beats the false ones by too little, so nothing was moved to make it fit.
     /// </summary>
-    private static SiteScene Gale(string folder) => Landing(folder, "gale-namib", GaleSamples, -4419.91, ("ef68374025d88e2a536752d22ffe901f2ef919419cd60fbe5efa40a331c5d3f6", "74084534ab6f6a73e0719db45b9abdaffb0160dd399fae5c5072649b38728ca7"), new(303, 31), new(0, 0), 2f, 20,
+    private static SiteScene Gale(string folder, CancellationToken stop) => Landing(folder, stop, "gale-namib", GaleSamples, -4419.91, ("ef68374025d88e2a536752d22ffe901f2ef919419cd60fbe5efa40a331c5d3f6", "74084534ab6f6a73e0719db45b9abdaffb0160dd399fae5c5072649b38728ca7"), new(303, 31), new(0, 0), 2f, 20,
         french => french ? "LU D'ORBITE : sable, roche, rides. INVENTÉ : dalles, pierres, bleu" : "READ FROM ORBIT: sand, rock, ripples. INVENTED: slabs, stones, blue",
         french => french ? "RELIEF RÉEL : HiRISE à 1 m, puis plus large ; HRSC et MOLA au loin" : "REAL RELIEF: HiRISE, 1 m, then coarser; HRSC and MOLA far away",
         beyond: "d75fd9147b5031676861f8ecd0941fa7fc2cc8283c542b592fc1191a9083bf60");
@@ -261,12 +269,12 @@ internal static class SiteCatalog
     /// <summary>A landing place with bricks: the measured tile, then 4 m and 40 m grids to the horizon, and a camera at a lander's height.</summary>
     /// <param name="boulders">Real rocks stand here, some taller than the eye: the camera goes over them, and their shadows reach farther.</param>
     /// <param name="beyond">The samples of a third, still wider grid, "loin", where a mountain or a rim stands behind the horizon's.</param>
-    private static SiteScene Landing(string folder, string id, string samples, double elevation, (string Tour, string Horizon) far, LightingSettings sun, Vector2 start, float eyeHeight, float bearing, Func<bool, string> look, Func<bool, string> relief, bool boulders = false, string? beyond = null)
+    private static SiteScene Landing(string folder, CancellationToken stop, string id, string samples, double elevation, (string Tour, string Horizon) far, LightingSettings sun, Vector2 start, float eyeHeight, float bearing, Func<bool, string> look, Func<bool, string> relief, bool boulders = false, string? beyond = null)
     {
-        using var held = SitePins.Open(folder, id);
+        using var held = SitePins.Open(folder, id, stop);
         var tile = Tile(held, id, samples);
         var bricks = Path.Combine(folder, "briques");
-        using var laid = SitePins.Open(bricks, id + "/briques");
+        using var laid = SitePins.Open(bricks, id + "/briques", stop);
         var site = SiteBricks.Load(laid, samples);
         var mesh = tile.RegionalNativeGroundMesh();
         var (low, high) = (new Vector2(mesh.Min(v => v.Position.X), -mesh.Max(v => v.Position.Z)), new Vector2(mesh.Max(v => v.Position.X), -mesh.Min(v => v.Position.Z)));
@@ -283,11 +291,12 @@ internal static class SiteCatalog
         };
     }
 
-    private static SiteScene Candor(string folder)
+    private static SiteScene Candor(string folder, CancellationToken stop)
     {
         const string id = "valles-candor";
         var walk = new PlaceWalk(MeasuredPlace.Load(Path.GetFullPath(folder), MeasuredPlace.Candor));
         var sun = walk.Place.Sun;
+        stop.ThrowIfCancellationRequested();
         // The look of the picture study, when its folder lies beside the relief. The walk and its stop never see it.
         var dress = OrbitalDress.Candor(Path.GetFullPath(folder), walk.Measured);
         var foot = walk.Stage.Eye - new Vector3(0, walk.Stage.EyeHeight, 0);

@@ -743,10 +743,10 @@ internal static partial class Program
             ShowTitle();
         }
         var remoteRobots=mailbox is null?null:new VirtualRobotControl(drive,flight,EnterRover,LeaveRover);
-        bool RobotRemoteAllowed()=>mailbox is {Disabled:false,CinemaActive:false}&&currentDestination is null&&tile?.GeographicAnchor is not null&&stage.Contact is null&&!quit.Open&&!locationPopover.Open&&!explore.Open&&cinema is null&&!telescope.Active&&
+        bool RobotRemoteAllowed()=>sites?.Busy!=true&&mailbox is {Disabled:false,CinemaActive:false}&&currentDestination is null&&tile?.GeographicAnchor is not null&&stage.Contact is null&&!quit.Open&&!locationPopover.Open&&!explore.Open&&cinema is null&&!telescope.Active&&
             !controls.IsInteracting&&roverControls?.IsInteracting!=true&&droneControls?.IsInteracting!=true;
         var remoteScope=mailbox is not null&&telescopeEnabled?new VirtualTelescopeControl(telescope,OpenTelescope,LeaveTelescope,ScopeTarget):null;
-        bool ScopeRemoteAllowed()=>mailbox is {Disabled:false,CinemaActive:false}&&telescopeEnabled&&currentDestination is null&&tile?.GeographicAnchor is not null&&
+        bool ScopeRemoteAllowed()=>sites?.Busy!=true&&mailbox is {Disabled:false,CinemaActive:false}&&telescopeEnabled&&currentDestination is null&&tile?.GeographicAnchor is not null&&
             !quit.Open&&!locationPopover.Open&&!explore.Open&&cinema is null&&flight?.Active!=true&&drive?.Active!=true&&
             !controls.IsInteracting&&scopeControls?.IsInteracting!=true&&Seconds()>=scopeLocalUntil;
         (Vector3 Direction,string Provenance)? ScopeTarget(string target)
@@ -757,7 +757,7 @@ internal static partial class Program
             return body.Elevation>0?(body.Direction,$"loaded NASA/JPL sky fixture {moonDemo.Utc:O}; not live ephemeris or confirmed visibility"):null;
         }
         var remoteWorld=mailbox is not null&&destinationDemo?new VirtualWorldControl(SelectRemoteWorld,WorldObservation):null;
-        bool SelectRemoteWorld(string target)=>ChangeDestination(target switch {"phobos"=>MoonDestinationPilot.Destination.Phobos,"deimos"=>MoonDestinationPilot.Destination.Deimos,_=>(MoonDestinationPilot.Destination?)null},keepWindowTitle:true);
+        bool SelectRemoteWorld(string target)=>sites?.Busy!=true&&ChangeDestination(target switch {"phobos"=>MoonDestinationPilot.Destination.Phobos,"deimos"=>MoonDestinationPilot.Destination.Deimos,_=>(MoonDestinationPilot.Destination?)null},keepWindowTitle:true);
         VirtualWorldControl.Observation WorldObservation()=>currentDestination is {} moon?new(moon.ToString(),moonCamera!,$"NAIF measured shape {(moon==MoonDestinationPilot.Destination.Phobos?401:402)}; illustrative surface viewpoint and Mars direction, not surveyed station",moonShapeReceipts.GetValueOrDefault(moon)):
             new(tile?.GeographicAnchor is not null?"Mars":"UnregisteredScene",camera,"existing anchored scene camera; no new site invented");
         bool CastBadgeVisible()=>CastEntry.BadgeVisible(castEnabled,telescope.Active,explore.Open,currentDestination is not null,quit.Open,renderer.Size.Width,renderer.Size.Height);
@@ -1256,6 +1256,21 @@ internal static partial class Program
                     throw new InvalidDataException($"Location details capture failed: {name}.");
             }
         }
+        void PollMailbox(double now)
+        {
+            if(mailbox is not {Disabled:false})return;
+            bool canMove=sites?.Busy!=true&&!controls.IsInteracting&&!quit.Open&&!locationPopover.Open&&!explore.Open&&cinema is null&&
+                !telescope.Active&&flight?.Active!=true&&drive?.Active!=true&&savedWalk is null;
+            var world=sites?.Away==true?"UnregisteredScene":currentDestination?.ToString()??(tile?.GeographicAnchor is not null?"Mars":"UnregisteredScene");
+            if(now>=nextMailboxPoll)
+            {
+                nextMailboxPoll=now+CheckInterval;
+                var rover=currentDestination is null&&stage.Contact is null?drive?.Position??robots?.CinemaAnchor:null;
+                if(mailbox.Poll(moonCamera??camera,canMove,world,reloader.Revision,rover,flight?.Position??robots?.IngenuityAnchor,remoteRobots,RobotRemoteAllowed(),canMove&&currentDestination is null&&camera.Grounded,currentDestination is null&&tile?.GeographicAnchor is not null&&stage.Contact is null,remoteScope,ScopeRemoteAllowed(),canMove&&currentDestination is null&&camera.Grounded,remoteWorld,canMove&&(moonCamera??camera).Grounded,new SceneCommandMailbox.SceneContext(sun.Azimuth,sun.Elevation,ClusteredRocks.FractalSeed,ClusteredRocks.GravelLayoutSeed),tile?.GeographicAnchor) is {} commandReceipt)
+                    Console.WriteLine($"SCENE MAILBOX {commandReceipt.Id}: {commandReceipt.Status} ({commandReceipt.Reason})");
+            }
+            mailbox.AdvanceCinema(moonCamera??camera,(float)(now-lastFrame),canMove,world);
+        }
         void RunFrames()
         {
             while (!window.ShouldClose && clock.Elapsed.TotalSeconds < options.Seconds)
@@ -1268,23 +1283,12 @@ internal static partial class Program
                 if (quit.Expire(Seconds())) ShowTitle();
                 if (sites?.Frame(now, (float)(now - lastFrame)) == true)
                 {
+                    // Answered at once and refused, or it would move something at Jezero when one is back.
+                    PollMailbox(now);
                     lastFrame = now;
                     continue;
                 }
-                if(mailbox is {Disabled:false})
-                {
-                    bool canMove=!controls.IsInteracting&&!quit.Open&&!locationPopover.Open&&!explore.Open&&cinema is null&&
-                        !telescope.Active&&flight?.Active!=true&&drive?.Active!=true&&savedWalk is null;
-                    var world=currentDestination?.ToString()??(tile?.GeographicAnchor is not null?"Mars":"UnregisteredScene");
-                    if(now>=nextMailboxPoll)
-                    {
-                        nextMailboxPoll=now+CheckInterval;
-                        var rover=currentDestination is null&&stage.Contact is null?drive?.Position??robots?.CinemaAnchor:null;
-                        if(mailbox.Poll(moonCamera??camera,canMove,world,reloader.Revision,rover,flight?.Position??robots?.IngenuityAnchor,remoteRobots,RobotRemoteAllowed(),canMove&&currentDestination is null&&camera.Grounded,currentDestination is null&&tile?.GeographicAnchor is not null&&stage.Contact is null,remoteScope,ScopeRemoteAllowed(),canMove&&currentDestination is null&&camera.Grounded,remoteWorld,canMove&&(moonCamera??camera).Grounded,new SceneCommandMailbox.SceneContext(sun.Azimuth,sun.Elevation,ClusteredRocks.FractalSeed,ClusteredRocks.GravelLayoutSeed),tile?.GeographicAnchor) is {} commandReceipt)
-                            Console.WriteLine($"SCENE MAILBOX {commandReceipt.Id}: {commandReceipt.Status} ({commandReceipt.Reason})");
-                    }
-                    mailbox.AdvanceCinema(moonCamera??camera,(float)(now-lastFrame),canMove,currentDestination?.ToString()??(tile?.GeographicAnchor is not null?"Mars":"UnregisteredScene"));
-                }
+                PollMailbox(now);
                 if (destinationView is { } vista && moonCamera is { } station)
                 {
                     renderer.SetMarsHud(null);
