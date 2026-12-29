@@ -77,7 +77,7 @@ vec3 stoneFace(vec3 at, vec3 n, vec3 own, float footprint, vec3 toSun, vec3 view
         vec3 bare = own * (1.0 + SITE_STONE_GRAIN * face.tone.x) * (1.0 - 0.10 * SITE_STONE_GRAIN * face.tone.y);
         vec3 whole = mix(bare, mix(SITE_SAND * 1.15, SITE_DUSTY, SITE_TINT) * (1.0 + 0.4 * face.tone.x), settled);
         vec3 worn = normalize(mix(face.normal, n, 0.45 * settled)); // the sky sees most of it too: in the shade a pit is a hollow, not a stain
-        return siteLit(whole, normalize(mix(n, worn, 0.8)), worn, toSun, view, visibility, 1.0 - 0.30 * SITE_STONE_GRAIN * face.tone.y, soilAround(at.xz), 0.45 * (1.0 - settled));
+        return siteLit(whole, normalize(mix(n, worn, 0.8)), worn, toSun, view, visibility, 1.0 - 0.30 * SITE_STONE_GRAIN * face.tone.y, soilAround(at.xz), 0.45 * (1.0 - settled), -9.0);
     }
     bool flatTop = abs(n.y) > 0.6;
     vec2 side = flatTop ? at.xz : vec2(at.x + at.z, at.y * 1.7);
@@ -93,7 +93,7 @@ vec3 stoneFace(vec3 at, vec3 n, vec3 own, float footprint, vec3 toSun, vec3 view
         fine = SITE_FINE * (0.16 * c.x + 0.12 * d.x);
     }
     vec3 material = mix(own * (1.0 + 0.35 * a.x + 0.30 * b.x + fine), mix(SITE_SAND * 1.25, SITE_DUSTY, SITE_TINT) * (1.0 + 0.5 * fine), dust);
-    return siteLit(material, n, n, toSun, view, visibility, 1.0, soilAround(at.xz), 1.0 - dust);
+    return siteLit(material, n, n, toSun, view, visibility, 1.0, soilAround(at.xz), 1.0 - dust, -9.0);
 }
 
 // SITE_STONE_FADE: a stone near the size of a pixel flickers when the camera moves. It takes the light of the ground
@@ -107,7 +107,7 @@ vec3 standingStone(vec3 n, vec3 toSun, float visibility, float sky)
     float pixels = width / max(min(across.x, across.y), 1e-4);
     if (SITE_STONE_FADE <= 0.0 || pixels > 8.0) return lit;
     SiteRead s = readSite(vPos.xz);
-    vec3 around = SITE_GAIN * mix(sandColor(s), rockColor(s), s.rock) * siteLight(vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), toSun, mix(1.0, visibility, SITE_FOOT_SKY), 1.0, 1.0, vec3(0.0)); // in the shade, the ground a far stone melts into is in the shade too
+    vec3 around = SITE_GAIN * mix(sandColor(s), rockColor(s), s.rock) * siteLight(vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), toSun, mix(1.0, visibility, SITE_FOOT_SKY), 1.0, 1.0, vec3(0.0), -9.0); // in the shade, the ground a far stone melts into is in the shade too
     return mix(around, lit, smoothstep(2.5, 8.0, pixels));
 }
 
@@ -159,8 +159,9 @@ vec3 siteGround(vec3 n, vec3 toSun, float visibility, float sky)
         vec3 grit = turnedBand(p, vec2(0.67, 0.74), vec2(5.7, 1.3), print, 0.034), dust = turnedBand(p, vec2(-0.89, 0.45), vec2(2.1, 8.9), print, 0.012);
         vec3 rough = stripBand(p, vec2(0.94, -0.34), vec2(-3.9, 6.1), dx, dy, 0.19);
         float pits = rock.solid * smoothstep(0.20, 0.38, turnedBand(p, vec2(0.43, 0.90), vec2(8.7, 2.9), print, 0.055).x);
-        slope += (1.0 - rock.solid) * (0.0040 * grit.yz + 0.0018 * dust.yz) + rock.solid * (0.0065 * grit.yz + 0.0022 * dust.yz + 0.016 * rough.yz); // grains, crumbs and a worn, pitted rock, invented
-        sand = mix(sand, hueOf(dot(sand, weigh) * (1.0 - 0.13 * s.hollow + 0.22 * wide + 0.20 * hand + 0.16 * fine + 0.20 * grit.x + 0.16 * dust.x), soil), SITE_TINT);
+        float crumbs = 1.0 - SITE_CLEAN_SAND * (1.0 - smoothstep(0.15, 0.60, s.rock)); // sand the wind moves is sorted: no crumbs in it, only its ripples
+        slope += (1.0 - rock.solid) * crumbs * (0.0040 * grit.yz + 0.0018 * dust.yz) + rock.solid * (0.0065 * grit.yz + 0.0022 * dust.yz + 0.016 * rough.yz); // grains, crumbs and a worn, pitted rock, invented
+        sand = mix(sand, hueOf(dot(sand, weigh) * (1.0 - 0.13 * s.hollow + 0.22 * wide * crumbs + 0.20 * hand * crumbs + 0.16 * fine * crumbs + 0.20 * grit.x * crumbs + 0.16 * dust.x * crumbs), soil), SITE_TINT);
         stone = mix(stone, hueOf(dot(stone, weigh) * (1.0 + 0.30 * hand + 0.30 * fine + 0.34 * grit.x + 0.22 * dust.x + 0.30 * rough.x) * (1.0 - 0.30 * pits), coat), SITE_TINT);
     }
     vec3 material = mix(sand, stone, rock.solid);
@@ -199,16 +200,17 @@ vec3 siteGround(vec3 n, vec3 toSun, float visibility, float sky)
         visibility = min(visibility, stones.x);
         rock.open *= stones.y;
     }
+    float large = dot(n.xz, toSun.xz) / max(length(toSun.xz), 1e-4);
     vec3 normal = normalize(n - n.y * vec3(slope.x + rock.slope.x, 0.0, slope.y + rock.slope.y));
     if (SITE_STEP >= 4 && SITE_PEBBLES > 0.0)
     {
         float sunHere = visibility;
         Pebbles few = pebbles(p, n, siteView(), toSun, s.rock, min(length(dx), length(dy)));
         visibility *= few.lit; rock.open *= few.open;
-        vec3 soil = siteLit(material, SITE_SKY_LIGHT > 0.0 ? normal : n, normal, toSun, siteView(), visibility, rock.open, material, 0.0);
+        vec3 soil = siteLit(material, SITE_SKY_LIGHT > 0.0 ? normal : n, normal, toSun, siteView(), visibility, rock.open, material, 0.0, large);
         if (few.cover <= 0.0) return SITE_GAIN * soil;
         vec3 lit = stoneFace(few.face, few.normal, rockColor(s) * (0.62 + 0.55 * few.tone), close, toSun, siteView(), sunHere, 0.5 + 0.5 * few.normal.y, 0.35); // dust as pale as the soil around made a small stone look like a hollow
         return SITE_GAIN * mix(soil, lit, few.cover);
     }
-    return SITE_GAIN * siteLit(material, SITE_SKY_LIGHT > 0.0 ? normal : n, normal, toSun, siteView(), visibility, rock.open, material, 0.0);
+    return SITE_GAIN * siteLit(material, SITE_SKY_LIGHT > 0.0 ? normal : n, normal, toSun, siteView(), visibility, rock.open, material, 0.0, large);
 }

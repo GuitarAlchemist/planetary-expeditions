@@ -32,8 +32,13 @@ float soilLit(vec3 n, vec3 toSun, float visibility, vec2 share)
     return mix(shut, max(own, shut), SITE_BOUNCE * (1.0 - smoothstep(-0.10, 0.15, dot(n, toSun))));
 }
 
+// SITE_SKY_SIDE  0: the sky is a quarter brighter on the sun's side, as before. 1, for the ground's own small relief: as Mars's dust makes it. It
+//   sends light forward, so most of the sky's light comes from around the sun: in the shade a grain is still lit from one side. Worked out by
+//   single scattering (dust depth 0.5, forward 0.7, the 20 degrees around the sun hidden by what throws the shade), a quarter of the light taken
+//   as even for what is scattered more than once. exp(0.86 cos(sun) n) follows that sum within 0.1 up to 60 degrees of slope. Flat ground does not change,
+//   nor a hill's or a dune's own slope, given as "large": how far it leans towards the sun; -9 for a stone. Stones keep the older quarter: their far side would lose half its sky light, and no ground photo read here says by how much.
 // wide: the surface as the sky sees it. n: the same with its finest grain, for the sun. open: share of the sky it sees. ground: colour of the soil around, which sends light back up.
-vec3 siteLight(vec3 wide, vec3 n, vec3 toSun, float visibility, float rough, float open, vec3 ground)
+vec3 siteLight(vec3 wide, vec3 n, vec3 toSun, float visibility, float rough, float open, vec3 ground, float large)
 {
     float facing = rough * visibility * max(dot(n, toSun), 0.0);
     if (SITE_SKY_LIGHT <= 0.0) return vec3((0.05 + 0.10 * (0.5 + 0.5 * wide.y)) * open + 1.1 * facing);
@@ -42,6 +47,7 @@ vec3 siteLight(vec3 wide, vec3 n, vec3 toSun, float visibility, float rough, flo
     vec3 skyColour = mix(vec3(1.0), SITE_SKY_TINT, tint), beamColour = vec3(1.0) + (vec3(1.0) - skyColour) * share.y / max(share.x, 1e-4);
     vec2 towards = toSun.xz / max(length(toSun.xz), 1e-4);
     float side = 1.0 + 0.25 * dot(wide.xz, towards); // the sky is brighter on the sun's side; nothing on flat ground
+    if (SITE_SKY_SIDE > 0.0 && large > -2.0) side = mix(side, (1.0 + 0.25 * large) * exp(0.86 * length(toSun.xz) * (dot(wide.xz, towards) - large)), SITE_SKY_SIDE);
     vec3 fromSky = share.y * skyColour * up * side * open;
     vec3 fromGround = (1.0 - up) * ground * (share.x + share.y) * soilLit(wide, toSun, visibility, share) * open;
     return mix(vec3((0.05 + 0.10 * up) * open + 1.1 * facing), fromSky + fromGround + share.x / max(toSun.y, 0.03) * beamColour * facing, SITE_SKY_LIGHT);
@@ -61,10 +67,10 @@ float siteRough(vec3 n, vec3 toSun, vec3 view)
 // The whole of it: matt light on the material, and the faint sheen of bare rock beside it, never mixed into its colour.
 // bare: 0 under dust, which has none, 1 clean rock. At a low angle the grains hide most of it: a fifth of a smooth face's.
 // The ground's slabs lie under dust and get none: with it they looked wet.
-vec3 siteLit(vec3 material, vec3 wide, vec3 n, vec3 toSun, vec3 view, float visibility, float open, vec3 ground, float bare)
+vec3 siteLit(vec3 material, vec3 wide, vec3 n, vec3 toSun, vec3 view, float visibility, float open, vec3 ground, float bare, float large)
 {
     float rough = SITE_ROUGH > 0.0 ? siteRough(n, toSun, view) : 1.0;
-    vec3 lit = material * siteLight(wide, n, toSun, visibility, rough, open, ground);
+    vec3 lit = material * siteLight(wide, n, toSun, visibility, rough, open, ground, large);
     if (SITE_SHEEN <= 0.0 || bare <= 0.0) return lit;
     vec3 h = normalize(toSun + view);
     float ns = max(dot(n, toSun), 0.0), nv = max(dot(n, view), 0.05), nh = max(dot(n, h), 0.0), vh = max(dot(view, h), 0.0);

@@ -147,3 +147,12 @@ Their blocks are closed shapes with ragged outlines, broken on every side. Chips
 
 - 1: no stone and no gravel where the picture from orbit shows loose sand. The wind moves the dunes of Gale: a pebble on their slope would be wrong.
 - The large ripples of a dune may come as relief too, in `dunes.f32`: their place READ from orbit, their height and slopes PUBLISHED for that dune (Ewing et al. 2017), the profile of each one ASSUMED. For the eye only.
+
+## Grain of the ground in the shade
+
+`SITE_SKY_SIDE`, 0 when a folder does not name it: older folders keep their picture to the byte. Recipes: `graphs/mars-sky-side.json`, `graphs/mars-sky-side-and-beds.json`, `graphs/mars-sand-sea-sky-side.json` (Gale).
+
+- 0: the sky is a quarter brighter on the sun's side. In the shade the ground's grain almost went.
+- 1: worked out from the dust the engine already assumes, which sends light forward: `exp(0.86 cos(sun) n)`, within 0.1 of the sum up to 60 degrees of slope. For the ground's small relief only: flat ground, hillsides and stones keep the light they had.
+- WORKED OUT by single scattering, a quarter of the light ASSUMED even. Not measured.
+- With `SITE_CLEAN_SAND` and `SITE_TINT` together, sand the wind moves gets no crumbs, only its ripples.

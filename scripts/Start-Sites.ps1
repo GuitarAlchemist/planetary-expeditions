@@ -26,7 +26,7 @@ if ($Neighbor) { $arguments += @('--neighbor', $Neighbor) }
 if ($Tour) {
     'PLANETARY_SITE_BRICKS_LIVE', 'PLANETARY_MARS_GLOBE_HUD', 'PLANETARY_LOCATION_DETAILS', 'PLANETARY_JEZERO_PLACES' | ForEach-Object { $settings.Remove($_) }
     $settings.PLANETARY_SITES_TOUR = '1'
-    $arguments += @('--hidden', '--seconds', '1800', '--capture-dir', $Out)
+    $arguments += @('--hidden', '--seconds', '5400', '--capture-dir', $Out)
 }
 
 $before = @{}
