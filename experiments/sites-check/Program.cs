@@ -20,8 +20,10 @@ internal static class SitesCheck
         Keys();
         LowCamera();
         Registry();
+        SeamCheck.Rules(Check);
         if (args.Length > 0) foreach (var entry in SiteCatalog.All) Place(entry, args[0]);
         if (args.Length > 0) SiteDressCheck.Place(Path.Combine(args[0], "valles-candor"), args.Length > 3 ? args[3] : null, Check);
+        if (args.Length > 0) SeamCheck.Hellas(Path.Combine(args[0], "hellas-rubans"), Check);
         if (args.Length > 2) BricksStones(args[1], args[2]);
         if (args.Length > 3)
         {

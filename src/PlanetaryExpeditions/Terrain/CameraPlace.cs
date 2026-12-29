@@ -239,6 +239,10 @@ internal sealed partial class CameraPlace
         return [.. mesh];
     }
 
+    /// <summary>The same scenery with metres added to its posts, for the eye only. This place keeps its own heights.</summary>
+    public Vertex[] BuildAround(float[][] added) =>
+        new CameraPlace(Place, _tile, [.. _up.Select((up, level) => up.Zip(added[level], (measured, more) => measured + more).ToArray())]).BuildAround();
+
     private void AddFan(List<Vertex> mesh, int level, int column, int row, Func<int, int, bool> fine)
     {
         var ratio = (int)(_levels[level].PostMeters / _levels[level - 1].PostMeters);

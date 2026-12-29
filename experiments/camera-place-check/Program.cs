@@ -32,7 +32,7 @@ finally
 Check("the app opens Pangboche and nothing else", CameraPlace.Known is [{ Id: "olympus-pangboche" }], string.Join(", ", CameraPlace.Known.Select(k => k.Id)));
 foreach (var file in args)
 {
-    ImmutableArray<CameraPlaceProfile> measured = [CameraPlaceProfile.Pangboche, CameraPlaceProfile.Hellas, CameraPlaceProfile.Argyre, CameraPlaceProfile.ArgyreFine];
+    ImmutableArray<CameraPlaceProfile> measured = [CameraPlaceProfile.Pangboche, CameraPlaceProfile.Hellas, CameraPlaceProfile.Argyre, CameraPlaceProfile.ArgyreFine, CameraPlaceProfile.HellasFine];
     var id = CameraPlace.LoadForChecks(file, measured).Place.Id;
     Everything(id, file, measured);
     if (id != CameraPlaceProfile.Pangboche.Id) Check($"{id}: the app refuses it, on hold", Fails(() => CameraPlace.Load(file), "knows no camera-only place"), "only the checks know it");

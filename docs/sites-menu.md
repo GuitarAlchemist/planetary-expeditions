@@ -16,7 +16,7 @@ scene: **F5**, the list of places. Without it nothing is read, no key is taken a
 | Jezero, front of the delta | low camera, 1.6 m clear | walking not decided; the relief ends about 300 m away |
 | Valles Marineris, Candor | look around only | walking on hold: `StandingView` has no step to take |
 | Olympus Mons, Pangboche | camera, 5 m clear of the relief, 1 m over the boulders | camera only; with its bricks: boulders and hue read from orbit, their shape, the small stones and the grain invented; no dust drawn in the air |
-| Hellas, banded terrain | camera, 5 m clear | camera only; colour, stones and grain assumed; the step to the west is in the data |
+| Hellas, banded terrain | camera, 5 m clear | camera only; walls of the pit from a grid of 2 m; light and dark of the ground from the HiRISE photo at 51 cm; hue, stones, crust and fine grain assumed; with its folder `raccord`, the far relief is joined for the eye only (`FarSeam.cs`); without it, a false step of about 43 m stands to the west |
 | Argyre, Galle crater | camera, 5 m clear | camera only; cliff from a grid of 2 m; light and dark of the ground from the HiRISE photo at 28 cm; hue, stones, crust and fine grain assumed; the refused false hill stays refused |
 | Meridiani, Eagle crater | low camera, 1.6 m clear | camera only here; hues and albedos published for this very place, stones and grain invented |
 | Arctic plain, Phoenix | low camera, 1.6 m clear | camera only here; the published grid is polar and kept: true north lies at azimuth 126; hues assumed |
@@ -39,8 +39,9 @@ A place is read and checked away from the frames; the old one stays on screen un
 list, and one stays where one was. The place owns every buffer, texture and pipeline it adds (`VulkanRenderer.Sites.cs`), and
 leaving frees them. `PLANETARY_SITE_BRICKS_LIVE=1` follows the `site.json` of the place on screen, and Jezero's again on return.
 
-With the robots loaded, the bricks' own stones are added to the list the rover stops at (`SiteStones.cs`). There are many:
-one in the way every ten metres or so. `PLANETARY_ROCK_CONTACT=0` still turns all of it off.
+With the robots loaded, the bricks' own stones are added to the list the rover stops at (`SiteStones.cs`). Perseverance climbs
+those of 40 cm or less and stops at the others; `PLANETARY_ROVER_CLIMB=0` puts the earlier stop in front of a rock back.
+`PLANETARY_ROCK_CONTACT=0` still turns all of it off. The script opens Jezero with `jezero-arrivee-roches`, the thinner stones.
 
 ## Candor's look
 

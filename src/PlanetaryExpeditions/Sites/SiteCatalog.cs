@@ -124,22 +124,29 @@ internal static class SiteCatalog
     private static SiteScene Hellas(string folder)
     {
         const string id = "hellas-rubans";
-        var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "hellas-rubans-camera.json"));
-        Same(place.Place.Id, id);
+        var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "hellas-rubans-2m-camera.json"));
+        Same(place.Place.Id, CameraPlaceProfile.HellasFine.Id);
         var tile = Tile(Path.Combine(folder, "hellas-rubans.json"), HellasSamples);
         SameSquare(File.ReadAllBytes(Path.Combine(folder, place.Place.Square.Name)), 512, File.ReadAllBytes(Path.Combine(folder, "hellas-rubans.f32")), 641, 64, HellasSamples);
         var bricks = Path.Combine(folder, "briques");
         var camera = new PlaceCamera(place);
+        var seam = FarSeam.Load(folder, place.Place);
         return new()
         {
-            Id = id, Near = tile.RegionalNativeGroundMesh(), Around = place.BuildAround(), View = new PlaceView(camera), Sun = new(317, 25),
+            Id = id, Near = tile.RegionalNativeGroundMesh(), Around = seam is null ? place.BuildAround() : place.BuildAround(seam), View = new PlaceView(camera), Sun = new(317, 25),
             Shadow = (eye, texels) => FollowingShadow(eye, new(317, 25), texels),
             Look = SiteLook.Bricks, Bricks = SiteBricks.Load(bricks, HellasSamples), BricksFolder = bricks,
             Lines = french =>
             [
                 Where(id, french, place.Elevation(camera.Eye.X, -camera.Eye.Z, camera.Eye.Y)), Air(french, camera.AboveRelief, camera.Stopped),
-                french ? "SUPPOSÉ : couleur, pierres, grain. RÉEL : relief, taches claires et sombres" : "ASSUMED: color, stones, grain. REAL: relief, light and dark patches",
-                french ? "HiRISE à 1 m, puis 20 m ; MOLA au loin, marche vraie et fausse mêlées à l'ouest" : "HiRISE, 1 m then 20 m; MOLA far away, a step partly false to the west",
+                french ? "SUPPOSÉ : teinte, pierres, croûte, grain. RÉEL : relief, dessin du sol, contraste accentué" : "ASSUMED: hue, stones, crust, grain. REAL: relief, drawing of the ground, contrast raised",
+                (french, seam is null) switch
+                {
+                    (true, true) => "HiRISE à 1, 2 puis 20 m ; MOLA au loin, fausse marche d'environ 43 m à l'ouest",
+                    (false, true) => "HiRISE at 1, 2 then 20 m; MOLA far away, a false step of about 43 m to the west",
+                    (true, false) => "HiRISE à 1, 2 puis 20 m ; MOLA au loin, raccordée POUR L'OEIL sur 10 km",
+                    (false, false) => "HiRISE at 1, 2 then 20 m; MOLA far away, joined FOR THE EYE over 10 km",
+                },
             ],
         };
     }
