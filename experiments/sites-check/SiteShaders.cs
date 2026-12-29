@@ -1,3 +1,4 @@
+using System.Text.Json;
 using PlanetaryExpeditions;
 
 /// <summary>
@@ -8,18 +9,49 @@ internal static class SiteShaders
 {
     // What VulkanRenderer.SiteBricks.cs binds: the shadow map, then the three maps of the place. All combined image samplers.
     private static readonly string[] Bound = ["set 0 binding 0: 2D depth", "set 1 binding 0: 2D array", "set 1 binding 1: 2D array", "set 1 binding 2: 2D array"];
+    private static readonly (string Look, string Blend)[] Looks = [("ground", "siteSurface(litTerrain,n,toSun,visibility,sky)"), ("stones", "standingStone(n,toSun,visibility,sky)")];
 
-    public static void Check(string id, SiteBricks site, string shaders, Action<string, bool, string> check)
+    /// <summary>Needs the shaders alone: settings that nobody measured, once with every newer one absent and once with all of them.</summary>
+    public static void MadeUp(string shaders, Action<string, bool, string> check)
+    {
+        check("what is bound passes", Same(Bound), "");
+        foreach (var (what, read) in new (string, string[])[]
+        {
+            ("a shader that reads nothing", []), ("one that lacks a map", Bound[..^1]), ("one that names a map twice", [.. Bound, Bound[^1]]), ("one map twice in place of another", [.. Bound[..^1], Bound[^2]]),
+            ("one that reads a map more", [.. Bound, "set 1 binding 3: 2D array"]), ("a plain picture where an array is bound", [.. Bound[..^1], "set 1 binding 2: 2D"]), ("another set", [Bound[0], .. Bound[1..].Select(b => b.Replace("set 1", "set 2"))]),
+        }) check($"{what} is refused", !Same(read), string.Join("; ", read));
+
+        foreach (var (id, newer) in new[] { ("made up, older settings", false), ("made up, every setting", true) })
+        {
+            var constants = new Dictionary<string, object> { ["SITE_WIND"] = new[] { 1f, 0f }, ["SITE_START"] = new[] { 0f, 0f } };
+            foreach (var name in SiteBricks.Colors) constants[name] = new[] { .5f, .4f, .3f };
+            foreach (var name in SiteBricks.Numbers.Concat(newer ? SiteBricks.Newer : [])) constants[name] = 1f;
+            using var file = JsonDocument.Parse(JsonSerializer.Serialize(new { constants }));
+            var glsl = SiteBricks.Settings(file.RootElement, out _);
+            Check(id, glsl, shaders, check);
+            // The witness: the same bricks as the picture study compiles them, with plain pictures that the app never binds.
+            var study = glsl.Replace("#define SITE_IN_ENGINE\n", "", StringComparison.Ordinal);
+            foreach (var (look, blend) in Looks)
+            {
+                var read = Read(PilotShaderSources.SiteTerrain(shaders, study, blend, false));
+                check($"{id}: the {look} shader of the picture study is refused", study != glsl && !Same(read), string.Join("; ", read));
+            }
+        }
+    }
+
+    // The app compiles without optimizing, so both name all four, also the map of stones that a stone's own look never asks for.
+    // Vulkan would let a shader read less than is bound. This does not: the app's own never do, and a shader that lost a map would pass unseen.
+    private static bool Same(string[] read) => read.SequenceEqual(Bound, StringComparer.Ordinal);
+
+    public static void Check(string id, string glsl, string shaders, Action<string, bool, string> check)
     {
         foreach (var air in new[] { false, true })
         {
-            foreach (var (look, blend) in new[] { ("ground", "siteSurface(litTerrain,n,toSun,visibility,sky)"), ("stones", "standingStone(n,toSun,visibility,sky)") })
+            foreach (var (look, blend) in Looks)
             {
-                var code = PilotShaderSources.SiteTerrain(shaders, site.Glsl, blend, air);
+                var code = PilotShaderSources.SiteTerrain(shaders, glsl, blend, air);
                 var read = Read(code);
-                // The app compiles without optimizing, so both name all four, also the map of stones that a stone's own look never asks for.
-                // An optimizer may drop that one: Vulkan allows a layout that offers more than a shader reads, never less or another kind.
-                check($"{id}: the {look} shader reads what is bound{(air ? ", in the air of Mars" : "")}", read.All(Bound.Contains) && (look == "stones" || read.Length == Bound.Length), string.Join("; ", read));
+                check($"{id}: the {look} shader reads what is bound{(air ? ", in the air of Mars" : "")}", Same(read), string.Join("; ", read));
                 if (Environment.GetEnvironmentVariable("PLANETARY_SITE_SPIRV") is { Length: > 0 } folder) File.WriteAllBytes(Path.Combine(folder, $"{id}-{look}{(air ? "-air" : "")}.spv"), code);
             }
         }

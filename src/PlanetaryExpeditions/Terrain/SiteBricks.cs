@@ -22,14 +22,14 @@ internal sealed class SiteBricks
     private const int LedgeFloats = 9;
     private const int MostDuneVertices = 1_500_000;
     // The only constants a site may set. A name outside this list is refused, so a site file never carries code.
-    private static readonly string[] Numbers = ["SITE_ROCK_TONE", "SITE_GAIN", "SITE_HALF", "SITE_FAR_HALF", "SITE_RIPPLE_SCALE", "SITE_SLAB_SCALE",
+    internal static readonly string[] Numbers = ["SITE_ROCK_TONE", "SITE_GAIN", "SITE_HALF", "SITE_FAR_HALF", "SITE_RIPPLE_SCALE", "SITE_SLAB_SCALE",
         "SITE_SAND_LEVEL", "SITE_SLAB_LIFT", "SITE_DUST", "SITE_TINT", "SITE_SMALL_RIPPLES", "SITE_SLAB_CONTRAST", "SITE_STONE_HALF", "SITE_HOLLOW", "SITE_RIPPLE_REACH", "SITE_SHARP_FAR",
         "SITE_STONE_SLOTS", "SITE_STONE_FORM", "SITE_STONE_SKY", "SITE_FINE", "SITE_STONE_FADE",
         "SITE_SKY_LIGHT", "SITE_ROUGH", "SITE_SHEEN", "SITE_PEBBLES", "SITE_PEBBLE_SHARE", "SITE_PEBBLE_FROM"];
     // Newer settings. A folder that does not name them keeps the picture it had.
-    private static readonly string[] Newer = ["SITE_STONE_GRAIN", "SITE_STONE_FLUTES", "SITE_FLUTES_TOWARDS", "SITE_STONE_SKIRT", "SITE_STONE_TAIL", "SITE_TAIL_TOWARDS",
+    internal static readonly string[] Newer = ["SITE_STONE_GRAIN", "SITE_STONE_FLUTES", "SITE_FLUTES_TOWARDS", "SITE_STONE_SKIRT", "SITE_STONE_TAIL", "SITE_TAIL_TOWARDS",
         "SITE_BEDS", "SITE_BED_DIP", "SITE_BED_TOWARDS", "SITE_GRAVEL", "SITE_CHIPS", "SITE_BOUNCE", "SITE_CLEAN_SAND", "SITE_FOOT_SKY", "SITE_SKY_SIDE"];
-    private static readonly string[] Colors = ["SITE_SAND", "SITE_ROCK", "SITE_BARE", "SITE_DUSTY"];
+    internal static readonly string[] Colors = ["SITE_SAND", "SITE_ROCK", "SITE_BARE", "SITE_DUSTY"];
     private static readonly string[] Steps = ["soil-color", "large-ripples", "slabs", "small-ripples", "stones", "far-soil"];
 
     // Tied to the maps: they say what the files cover, so they only change with the files.
@@ -116,7 +116,8 @@ internal sealed class SiteBricks
         return float.IsFinite(value) && Math.Abs(value) < 1e5f ? value : throw new InvalidDataException("site bricks: a constant is out of range");
     }
 
-    private static string Settings(JsonElement root, out int last)
+    /// <summary>The settings of a place as the shaders read them. The constants alone are looked at, so a check can make some up.</summary>
+    internal static string Settings(JsonElement root, out int last)
     {
         var constants = root.GetProperty("constants");
         var allowed = Numbers.Concat(Newer).Concat(Colors).Append("SITE_WIND").Append("SITE_START").ToHashSet(StringComparer.Ordinal);

@@ -51,6 +51,8 @@ try {
     Invoke-DotNet run --project experiments/camera-place-check --no-build -c $Configuration
     # The list of places: its keys, its limits, its low camera; the measured places are local-only.
     Invoke-DotNet run --project experiments/sites-check --no-build -c $Configuration
+    # Its real shaders, compiled beside the renderer with made-up settings: every map read must be the one bound, and the wrong ones refused.
+    Invoke-DotNet run --project experiments/sites-check --no-build -c $Configuration -- --shaders $shaders
     # Made-up rocks: the rover, the drone and the walker stop, climb or go around; the NASA models and measured rocks are local-only.
     Invoke-DotNet run --project experiments/solid-rocks --no-build -c $Configuration
     Invoke-DotNet run --project experiments/demo-dsl --no-build -c $Configuration

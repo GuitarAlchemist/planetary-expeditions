@@ -23,6 +23,13 @@ internal static class SitesCheck
             return 0;
         }
 
+        // The real shaders with settings nobody measured, so that a machine without any place still reads them: --shaders <a built app's folder>.
+        if (args is ["--shaders", var built])
+        {
+            SiteShaders.MadeUp(Path.GetFullPath(built), Check);
+            return Done("the shaders of the places", 1);
+        }
+
         List();
         Keys();
         LowCamera();
@@ -39,8 +46,9 @@ internal static class SitesCheck
         if (args.Length > 2) BricksStones(args[1], args[2]);
         if (args.Length > 3)
         {
-            foreach (var entry in SiteCatalog.All) if (entry.Load(Path.Combine(args[0], entry.Folder)).Bricks is { } site) SiteShaders.Check(entry.Id, site, Path.GetFullPath(args[3]), Check);
-            SiteShaders.Check("jezero", SiteBricks.Load(args[2], TerrainTile.Load(args[1]).SamplesSha256), Path.GetFullPath(args[3]), Check);
+            foreach (var entry in SiteCatalog.All) if (entry.Load(Path.Combine(args[0], entry.Folder)).Bricks is { } site) SiteShaders.Check(entry.Id, site.Glsl, Path.GetFullPath(args[3]), Check);
+            SiteShaders.Check("jezero", SiteBricks.Load(args[2], TerrainTile.Load(args[1]).SamplesSha256).Glsl, Path.GetFullPath(args[3]), Check);
+            SiteShaders.MadeUp(Path.GetFullPath(args[3]), Check);
             DunesCheck.Ledges(args[0], Check);
             DunesCheck.Gale(args[0], Check);
         }
