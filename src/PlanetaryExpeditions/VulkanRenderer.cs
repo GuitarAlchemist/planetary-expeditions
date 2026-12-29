@@ -396,10 +396,12 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             throw new ArgumentException("A vertex buffer needs at least one vertex.", nameof(vertices));
 
         var size = new ByteSize(checked((nuint)vertices.Length * (nuint)sizeof(Vertex)));
+        CardStep?.Invoke("vertex buffer");
         var buffer = device.CreateBuffer(new VkBufferCreateInfo { Size = size, Usage = VkBufferUsageFlags.VertexBufferBit, SharingMode = VkSharingMode.Exclusive }, null);
         VkDeviceMemory? memory = null;
         try
         {
+            CardStep?.Invoke("vertex memory");
             var allocation = AllocateForVertices(buffer);
             memory = allocation;
             device.BindBufferMemory(buffer, allocation, memoryOffset: ByteSize.Zero);

@@ -27,17 +27,24 @@ internal sealed unsafe partial class VulkanRenderer
     private long SetSiteDress(SiteDress dress)
     {
         const int size = CloseShadow.MapSize;
+        CardStep?.Invoke("dress shader");
+        var code = dress.Fragment(ShaderSources.Folder); // before the card is asked for anything
         dressStones = Upload(dress.Stones.AsSpan());
         dressHills = Upload(dress.Hills.AsSpan());
         closeShadowCenter = dress.CloseShadow;
+        CardStep?.Invoke("dress shadow image");
         var image = device.CreateImage(DepthImage(size, size, VkImageUsageFlags.SampledBit), null);
         closeShadowImage = image;
+        CardStep?.Invoke("dress shadow memory");
         var memory = device.AllocateMemory(physical, image, VkMemoryPropertyFlags.DeviceLocalBit, null);
         closeShadowMemory = memory;
         device.BindImageMemory(image, memory, ByteSize.Zero);
+        CardStep?.Invoke("dress shadow view");
         var attachment = device.CreateImageView(View(image, DepthFormat, VkImageAspectFlags.DepthBit), null);
         closeShadowView = attachment;
+        CardStep?.Invoke("dress framebuffer");
         closeShadowFramebuffer = device.CreateFramebuffer(new VkFramebufferCreateInfo { RenderPass = shadowPass, AttachmentCount = 1, Attachments = &attachment, Width = size, Height = size, Layers = 1 }, null);
+        CardStep?.Invoke("dress sampler");
         var sampler = device.CreateSampler(new VkSamplerCreateInfo // texelFetch only: no filter, no comparison
         {
             AddressModeU = VkSamplerAddressMode.ClampToEdge, AddressModeV = VkSamplerAddressMode.ClampToEdge, AddressModeW = VkSamplerAddressMode.ClampToEdge, MaxAnisotropy = 1f,
@@ -51,16 +58,20 @@ internal sealed unsafe partial class VulkanRenderer
             dressPictures = [.. pictures];
         }
 
+        CardStep?.Invoke("dress set layout");
         dressSetLayout = device.CreateDescriptorSetLayout(new DescriptorSetLayoutEx.CreateInfo
         {
             Bindings = [.. Enumerable.Range(0, 1 + pictures.Count).Select(i => new VkDescriptorSetLayoutBinding { Binding = i, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit })],
         }, null);
+        CardStep?.Invoke("dress pool");
         dressPool = device.CreateDescriptorPool(new DescriptorPoolEx.CreateInfo { MaxSets = 1, PoolSizes = [new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1 + pictures.Count }] }, null);
+        CardStep?.Invoke("dress set");
         dressSet = device.AllocateDescriptorSet(dressPool, dressSetLayout);
         var info = new VkDescriptorImageInfo { Sampler = sampler, ImageView = attachment, ImageLayout = VkImageLayout.DepthStencilReadOnlyOptimal };
         device.UpdateDescriptorSets([new VkWriteDescriptorSet { DstSet = dressSet, DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &info }], []);
         if (pictures.Count > 0)
         {
+            CardStep?.Invoke("dress picture sampler");
             var smooth = device.CreateSampler(new VkSamplerCreateInfo
             {
                 MagFilter = VkFilter.Linear, MinFilter = VkFilter.Linear, MipmapMode = VkSamplerMipmapMode.Linear,
@@ -74,11 +85,13 @@ internal sealed unsafe partial class VulkanRenderer
             }
         }
 
+        CardStep?.Invoke("dress pipeline layout");
         var made = device.CreatePipelineLayout([shadowSetLayout, dressSetLayout],
             [new VkPushConstantRange { StageFlags = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, Size = ByteSize.Of<TerrainPush>() }], null);
         dressLayout = made;
-        var fragment = Shader(device, dress.Fragment(ShaderSources.Folder));
-        try { dressLook = Pipeline(device, made, renderPass, vertexModule, fragment); }
+        CardStep?.Invoke("dress shader module");
+        var fragment = Shader(device, code);
+        try { CardStep?.Invoke("dress pipeline"); dressLook = Pipeline(device, made, renderPass, vertexModule, fragment); }
         finally { device.DestroyShaderModule(fragment, null); }
         return ((long)dressStones.Count + dressHills.Count) * sizeof(Vertex) + ((long)size * size * 4) + dress.Pictures.Sum(p => (long)p.Texels.Length);
     }

@@ -11,8 +11,8 @@ namespace PlanetaryExpeditions;
 internal sealed unsafe partial class VulkanRenderer
 {
     // What the site bricks hold for one place. The renderer has room for one, so Jezero's waits here.
-    private readonly record struct BricksKept(MaterialTexture[] Textures, VkSampler Sampler, DescriptorSetLayoutEx? SetLayout, DescriptorPoolEx? Pool, VkDescriptorSet Set, VkPipelineLayout Layout,
-        VkPipeline Ground, VkPipeline Stones, GpuMesh? StoneMesh, bool Ready, SiteBricksTuner? Tuner, bool LocalSoil, float RockTone, bool Shadows);
+    private readonly record struct BricksKept(MaterialTexture?[] Textures, VkSampler? Sampler, DescriptorSetLayoutEx? SetLayout, DescriptorPoolEx? Pool, VkDescriptorSet Set, VkPipelineLayout? Layout,
+        VkPipeline? Ground, VkPipeline? Stones, GpuMesh? StoneMesh, bool Ready, SiteBricksTuner? Tuner, bool LocalSoil, float RockTone, bool Shadows);
 
     private sealed record Visited(GpuMesh Near, GpuMesh? Around, GpuMesh Sky, VkPipeline Look, BricksKept Jezero)
     {
@@ -38,7 +38,8 @@ internal sealed unsafe partial class VulkanRenderer
         if (visited is not null) throw new InvalidOperationException("leave the first place before the next one");
         device.WaitIdle();
         var kept = new BricksKept([.. siteTextures], siteSampler, siteSetLayout, sitePool, siteSet, siteLayout, siteGround, siteStonesLook, siteStones, siteReady, SiteTuner, texturedTerrainReady, RockToneGain, Shadows);
-        (siteReady, siteStones, SiteTuner, texturedTerrainReady) = (false, null, null, false);
+        ForgetSiteBricks(); // Jezero's are kept above: a place that fails half way must not free or lose them
+        (SiteTuner, texturedTerrainReady) = (null, false);
         (RockToneGain, Shadows, dustyPlace) = (1, true, scene.Look == SiteLook.Bricks && !scene.ClearAir);
         GpuMesh? near = null, around = null, sky = null;
         VkPipeline? look = null;
@@ -48,13 +49,14 @@ internal sealed unsafe partial class VulkanRenderer
             if (scene.Around is { } beyond) around = Upload(beyond.AsSpan());
             var toSun = Geometry.SunDirection(scene.Sun);
             sky = Upload(DaySkyGradient.Vertices(DaySkyGradient.Sample(toSun.Y)));
+            CardStep?.Invoke("place shader");
             var fragment = Shader(device, scene.Look switch
             {
                 _ when scene.Look == SiteLook.Plain || scene.ClearAir => ShaderSources.Compile(Path.Combine(ShaderSources.Folder, "terrain.frag"), Brutal.ShaderCApi.ShaderKind.FragmentShader),
                 SiteLook.ThinAir => PlaceAir.Fragment(ShaderSources.Folder, scene.AnchorElevation),
                 _ => PilotShaderSources.Terrain(ShaderSources.Folder, dust: false, grain: false, atmosphere: true),
             });
-            try { look = Pipeline(device, layout, renderPass, vertexModule, fragment); }
+            try { CardStep?.Invoke("place pipeline"); look = Pipeline(device, layout, renderPass, vertexModule, fragment); }
             finally { device.DestroyShaderModule(fragment, null); }
             if (scene.Bricks is { } bricks) SetSiteBricks(bricks);
             PlaceBytes = ((long)near.Count + (around?.Count ?? 0) + sky.Count + (siteStones?.Count ?? 0)) * sizeof(Vertex)
@@ -160,7 +162,7 @@ internal sealed unsafe partial class VulkanRenderer
         if (!DrawDressed(cb, push, place.Near)) Ground(push, place.Near);
         if (siteReady && siteStones is not null)
         {
-            BindSite(cb, push, siteStonesLook);
+            BindSite(cb, push, siteStonesLook!.Value);
             DrawSiteStones(cb, push, siteStones);
         }
 
@@ -176,7 +178,7 @@ internal sealed unsafe partial class VulkanRenderer
 
         void Ground(TerrainPush view, GpuMesh part)
         {
-            if (siteReady) BindSite(cb, view, siteGround);
+            if (siteReady) BindSite(cb, view, siteGround!.Value);
             else
             {
                 cb.BindPipeline(VkPipelineBindPoint.Graphics, place.Look);

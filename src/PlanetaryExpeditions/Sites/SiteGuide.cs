@@ -59,7 +59,12 @@ internal sealed class SiteGuide : IDisposable
     /// <summary>While true, keys and mouse belong to the list or to the place, not to the ordinary scene.</summary>
     public bool Busy => Away || _menu.Open;
 
-    public bool Touring { get; private init; }
+    public bool Touring => Tour is "1" || Tour.StartsWith("refusals", StringComparison.Ordinal);
+
+    /// <summary>"1": every way between two places. "refusals", or "refusals:place,place": the card refuses each step of opening one.</summary>
+    internal string Tour { get; private init; } = "";
+
+    internal string FolderOf(SiteEntry entry) => Path.Combine(_root, entry.Folder);
 
     /// <summary>Opens Jezero's own map with its marked places, when it is on. Set by the scene.</summary>
     public Action? OpenMap { get; set; }
@@ -84,7 +89,7 @@ internal sealed class SiteGuide : IDisposable
         }
 
         Console.WriteLine($"SITES {MenuKey}: the list of places | there: W A S D move, R F up and down, Shift faster, arrows or drag look, Home start again, Escape or F8 Jezero.");
-        return new(window, renderer, Path.GetFullPath(root)) { Touring = Environment.GetEnvironmentVariable(TourVariable) == "1" };
+        return new(window, renderer, Path.GetFullPath(root)) { Tour = Environment.GetEnvironmentVariable(TourVariable) ?? "" };
     }
 
     /// <summary>A key, before the ordinary scene sees it. True when it was for the list or the place.</summary>
@@ -311,7 +316,8 @@ internal sealed class SiteGuide : IDisposable
         }
     }
 
-    private void Enter(SiteScene next)
+    /// <summary>Shows a place that was read. If the card refuses any of it, one is at Jezero, as it was left.</summary>
+    internal void Enter(SiteScene next)
     {
         if (_title.Length == 0) _title = _window.Title;
         _renderer.EnterPlace(next);

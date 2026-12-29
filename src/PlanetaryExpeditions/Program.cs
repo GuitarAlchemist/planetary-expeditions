@@ -1659,7 +1659,9 @@ internal static partial class Program
 
                 if (sites?.Touring == true && drawn && options.CaptureDirectory is { } tour)
                 {
-                    SiteTour.Run(sites, renderer, tour, path => renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), DistantViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), path));
+                    bool Jezero(string path) => renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), DistantViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), path);
+                    if (sites.Tour == "1") SiteTour.Run(sites, renderer, tour, Jezero);
+                    else SiteTour.Refusals(sites, renderer, tour, Jezero, sites.Tour.Split(':', 2) is [_, var some] ? some.Split(',') : []);
                     return;
                 }
 

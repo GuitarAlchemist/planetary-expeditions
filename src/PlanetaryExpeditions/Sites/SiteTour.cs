@@ -88,6 +88,54 @@ internal static class SiteTour
         }
     }
 
+    /// <summary>
+    /// The card refuses one thing at a time: the first a place asks for, then the second, until the place opens whole. Each time
+    /// Jezero must be the very picture it was. What is left on the card is counted by nobody here: run it with the Vulkan
+    /// validation layer, which names every object still alive when the window closes.
+    /// </summary>
+    public static void Refusals(SiteGuide guide, VulkanRenderer renderer, string folder, Func<string, bool> jezero, IReadOnlyList<string> wanted)
+    {
+        var picture = Path.Combine(folder, "refusal.png");
+        var home = Picture();
+        var bad = new List<string>();
+        var total = 0;
+        foreach (var entry in SiteCatalog.All.Where((e, i) => guide.Rows()[i + 1].Enabled && (wanted.Count == 0 || wanted.Contains(e.Id))))
+        {
+            var scene = entry.Load(guide.FolderOf(entry));
+            var steps = new List<string>();
+            while (true)
+            {
+                var (left, at) = (steps.Count, "");
+                renderer.CardStep = step =>
+                {
+                    at = step;
+                    if (left-- == 0) throw new InvalidOperationException($"refused for the check: {step}");
+                };
+                try { guide.Enter(scene); }
+                catch (InvalidOperationException e) when (e.Message.StartsWith("refused for the check", StringComparison.Ordinal)) { steps.Add(at); }
+                finally { renderer.CardStep = null; }
+
+                if (guide.Away) break;
+                if (renderer.AtPlace || renderer.PlaceBytes != 0) bad.Add($"{entry.Id}, {at}: the place is still held");
+                if (Picture() != home) bad.Add($"{entry.Id}, {at}: Jezero looks different");
+            }
+
+            if (!guide.Draw(scene, picture)) throw new InvalidOperationException($"{entry.Id} could not be drawn");
+            guide.Leave(silent: true);
+            if (Picture() != home) bad.Add($"{entry.Id}: Jezero looks different after the visit");
+            total += steps.Count;
+            GC.Collect();
+            Console.WriteLine($"SITES REFUSALS {entry.Id}: {steps.Count} steps refused one by one, then opened whole; process {Environment.WorkingSet / 1_000_000} MB");
+            Console.WriteLine($"  {string.Join("; ", steps)}");
+        }
+
+        File.Delete(picture);
+        Console.WriteLine($"SITES REFUSALS {total} refusals: {(bad.Count == 0 && total > 0 ? "Jezero as it was after each" : string.Join("; ", bad))}.");
+        if (bad.Count > 0 || total == 0) throw new InvalidOperationException("a place that failed to open left something behind");
+
+        string Picture() => jezero(picture) ? Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(picture))) : throw new InvalidOperationException("Jezero could not be drawn");
+    }
+
     /// <summary>Every ordered pair once, in one closed walk from the first place.</summary>
     internal static List<string> Circuit(IReadOnlyList<string> places)
     {
