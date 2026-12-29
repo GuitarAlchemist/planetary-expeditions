@@ -12,10 +12,10 @@ internal sealed class RoverSuspension
 {
     public const string Variable = "PLANETARY_ROVER_CLIMB";
 
-    /// <summary>"0": the wheels do not turn on their axles, as before.</summary>
+    /// <summary>Whether the wheels turn on their axles.</summary>
     public const string RollVariable = "PLANETARY_ROVER_ROLL";
 
-    /// <summary>"0": the corner wheels stay straight, as before. They also do where the arms are off.</summary>
+    /// <summary>Whether the corner wheels follow a turn. They stay straight where the arms are off.</summary>
     public const string SteerVariable = "PLANETARY_ROVER_STEER";
 
     /// <summary>The highest rock a wheel goes over: NASA gives 40 cm for the real rover.</summary>
@@ -47,10 +47,10 @@ internal sealed class RoverSuspension
         }
     }
 
-    /// <summary>On, unless "0": then a rock stops the rover, as before.</summary>
-    public static bool Enabled => Environment.GetEnvironmentVariable(Variable) != "0";
-    public static bool Rolls => Environment.GetEnvironmentVariable(RollVariable) != "0";
-    public static bool Steers => Environment.GetEnvironmentVariable(SteerVariable) != "0";
+    /// <summary>Whether the rover goes over rocks. Off, the rocks it knows of stop it.</summary>
+    public static bool Enabled => RobotSwitches.On(Variable);
+    public static bool Rolls => RobotSwitches.On(RollVariable);
+    public static bool Steers => RobotSwitches.On(SteerVariable);
 
     /// <summary>Consecutive vertices of the drawn rover, body mesh first, then wheels, that move together. Part 0 is the body, then the arms, then the necks.</summary>
     /// <param name="Wheel">Which wheel turns on its axle there, or -1.</param>

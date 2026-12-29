@@ -44,9 +44,20 @@ A place is read and checked away from the frames; the old one stays on screen un
 list, and one stays where one was. The place owns every buffer, texture and pipeline it adds (`VulkanRenderer.Sites.cs`), and
 leaving frees them. `PLANETARY_SITE_BRICKS_LIVE=1` follows the `site.json` of the place on screen, and Jezero's again on return.
 
-With the robots loaded, the bricks' own stones are added to the list the rover stops at (`SiteStones.cs`). Perseverance climbs
-those of 40 cm or less and stops at the others; `PLANETARY_ROVER_CLIMB=0` puts the earlier stop in front of a rock back.
-`PLANETARY_ROCK_CONTACT=0` still turns all of it off. The script opens Jezero with `jezero-arrivee-roches`, the thinner stones.
+Rocks stop nobody unless asked: with nothing set, the robots and the walker move and look as they did before. Each change has its
+own switch, off until it is `1`, because none has been qualified on a real card yet:
+
+| Switch | What it adds |
+|---|---|
+| `PLANETARY_ROCK_CONTACT` | the rover stops at rocks |
+| `PLANETARY_DRONE_ROCKS` | the drone keeps out of them and lands beside them |
+| `PLANETARY_WALK_ROCKS` | the walker stops at those higher than 30 cm |
+| `PLANETARY_ROVER_CLIMB` | the rover goes over rocks of 40 cm or less; needs `PLANETARY_ROCK_CONTACT` |
+| `PLANETARY_ROVER_ROLL` | its wheels turn |
+| `PLANETARY_ROVER_STEER` | its corner wheels steer; needs the two for rocks and climbing |
+
+`PLANETARY_SOLID_ROCKS=1`, or `Start-Sites.ps1 -SolidRocks`, turns them all on; `0` for one of them then keeps that one out. The
+bricks' own stones are in the same list (`SiteStones.cs`). The script opens Jezero with `jezero-arrivee-roches`, the thinner stones.
 
 ## Candor's look
 

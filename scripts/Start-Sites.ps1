@@ -5,6 +5,7 @@ param(
     [string]$Terrain = 'data/cache/jezero-landing.json',
     [string]$Neighbor,
     [switch]$Tour,
+    [switch]$SolidRocks,
     [string]$Out = 'artifacts/sites-tour'
 )
 
@@ -21,6 +22,8 @@ $settings = @{
     PLANETARY_LOCATION_DETAILS = '1'
     PLANETARY_JEZERO_PLACES = '1'
 }
+# Rover, drone and walker stop at rocks, the rover climbs and its wheels turn. Off otherwise: not qualified on a real card yet.
+if ($SolidRocks) { $settings.PLANETARY_SOLID_ROCKS = '1' }
 $arguments = @('scenes/mars/jezero/view.json', '--terrain', $Terrain)
 if ($Neighbor) { $arguments += @('--neighbor', $Neighbor) }
 if ($Tour) {

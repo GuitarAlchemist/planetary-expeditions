@@ -815,7 +815,7 @@ internal static partial class Program
             previousTvHud=key;nextTvHudUpdate=now+.2;
             renderer.SetTvHud(hidden?null:TvHudSample.Create(width,height,world,mode,view.Eye,
                 telescope.Active?telescope.OpticalDirection:view.Direction,view.Ground?.Invoke(view.Eye.X,-view.Eye.Z),
-                world==TvHudWorld.Jezero?drive?.Position??robots?.CinemaAnchor:null) with {Arrival=arrivalTitle, Stop=mode switch {TvHudMode.Rover=>drive?.Reason(RealText.Active?.IsFrench==true),TvHudMode.Flight=>flight?.Reason(RealText.Active?.IsFrench==true),TvHudMode.Walk=>view.Reason(RealText.Active?.IsFrench==true),_=>null}, Navigation=!hidden&&world==TvHudWorld.Jezero&&!telescope.Active&&mailbox?.ShowSol91Navigation==true&&tile?.GeographicAnchor is {} geo&&view.Ground is {} ground?TvNavSample.Create(view.Eye,geo,ground,ViewProjection(stage,view,(width,height))):null, FlightCompass=!hidden&&flight?.Active==true?TvCompassSample.Create(view.Eye,ViewProjection(stage,view,(width,height)),flight.Yaw,flight.HorizontalSpeedMps):null});
+                world==TvHudWorld.Jezero?drive?.Position??robots?.CinemaAnchor:null) with {Arrival=arrivalTitle, Stop=mode switch {TvHudMode.Rover when SolidRocks.ForRover=>drive?.Reason(RealText.Active?.IsFrench==true),TvHudMode.Flight=>flight?.Reason(RealText.Active?.IsFrench==true),TvHudMode.Walk=>view.Reason(RealText.Active?.IsFrench==true),_=>null}, Navigation=!hidden&&world==TvHudWorld.Jezero&&!telescope.Active&&mailbox?.ShowSol91Navigation==true&&tile?.GeographicAnchor is {} geo&&view.Ground is {} ground?TvNavSample.Create(view.Eye,geo,ground,ViewProjection(stage,view,(width,height))):null, FlightCompass=!hidden&&flight?.Active==true?TvCompassSample.Create(view.Eye,ViewProjection(stage,view,(width,height)),flight.Yaw,flight.HorizontalSpeedMps):null});
         }
         void PressEscape(GlfwWindow w)
         {
@@ -1070,11 +1070,11 @@ internal static partial class Program
         {
             var built = stage.BuildMesh(marker);
             renderer.SetMesh(built);
-            // Everyone stops at the rocks of the very mesh that is on screen.
+            // Everyone who is to stop at rocks stops at those of the very mesh that is on screen.
             var rocks = SiteStones.With(built.Rocks, stage.Ground);
-            camera.Rocks = rocks;
-            if (flight is not null) flight.Rocks = rocks;
-            if (drive is null) return;
+            camera.Rocks = SolidRocks.ForWalker ? rocks : null;
+            if (flight is not null) flight.Rocks = SolidRocks.ForDrone ? rocks : null;
+            if (drive is null || !SolidRocks.ForRover) return;
             drive.Rocks = rocks;
             if (built.Rocks is null) Console.WriteLine("ROVER rocks unknown: this mesh has no list of them, so it drives through any.");
         }

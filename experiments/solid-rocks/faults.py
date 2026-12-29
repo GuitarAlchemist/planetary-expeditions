@@ -88,6 +88,12 @@ faults = [
     ("front and rear necks are mixed up", S, "0 => wheel / 3 * 2, 2 => (wheel / 3 * 2) + 1", "2 => wheel / 3 * 2, 0 => (wheel / 3 * 2) + 1"),
     ("a corner wheel is steered beside its middle", S, "CreateRotationY(steers[i], _middles[i])", "CreateRotationY(steers[i], _middles[i] + new Vector3(.05f, 0, 0))"),
     ("a refused leap leaves the wheels turned", C, "necks, rolls);", "necks, _rolls);"),
+    ("everything is on unless told otherwise", R, 'null or "" => Environment.GetEnvironmentVariable(All) == "1"', 'null or "" => Environment.GetEnvironmentVariable(All) != "0"'),
+    ("the rocks stop the rover by default", R, "ForRover => RobotSwitches.On(Variable)", 'ForRover => Environment.GetEnvironmentVariable(Variable) != "0"'),
+    ("the wheels turn by default", S, "Rolls => RobotSwitches.On(RollVariable)", 'Rolls => Environment.GetEnvironmentVariable(RollVariable) != "0"'),
+    ("climbing comes with the rocks", S, "Enabled => RobotSwitches.On(Variable)", "Enabled => RobotSwitches.On(SolidRocks.Variable)"),
+    ("the walker's switch is the drone's", R, "RobotSwitches.On(RobotSwitches.Walker)", "RobotSwitches.On(RobotSwitches.Drone)"),
+    ("one switch out is not kept out", R, '        _ => false,\n    };\n}', '        _ => Environment.GetEnvironmentVariable(All) == "1",\n    };\n}'),
 ]
 
 def run(slot, jobs):

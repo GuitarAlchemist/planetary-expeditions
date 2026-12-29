@@ -19,10 +19,13 @@ internal static partial class SolidRocksCheck
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         if (args is ["--ride", _, _, ..])
         {
+            Environment.SetEnvironmentVariable(RobotSwitches.All, "1");
             Ride(args[1], args[2], args[3..]);
             return 0;
         }
 
+        AsBefore(args.Length > 1 ? args[0] : null, args.Length > 1 ? args[1] : null);
+        Environment.SetEnvironmentVariable(RobotSwitches.All, "1"); // the rest is about the robots with everything on
         Invented();
         InventedFlight();
         InventedWalk();

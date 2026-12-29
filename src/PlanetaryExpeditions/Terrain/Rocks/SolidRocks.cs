@@ -53,8 +53,17 @@ internal sealed class SolidRocks
         _seen = new int[rocks.Length];
     }
 
-    /// <summary>On, unless "0": then the rover drives as before, through every rock. That is for comparisons.</summary>
-    public static bool Enabled => Environment.GetEnvironmentVariable(Variable) != "0";
+    /// <summary>Whether anybody asks for the rocks of a mesh. Off, no list is made and everybody goes through them, as before.</summary>
+    public static bool Enabled => ForRover || ForDrone || ForWalker;
+
+    /// <summary>Whether they stop the rover. Its other switches do nothing for rocks without this one.</summary>
+    public static bool ForRover => RobotSwitches.On(Variable);
+
+    /// <summary>Whether the drone keeps out of them, in the air and when it lands.</summary>
+    public static bool ForDrone => RobotSwitches.On(RobotSwitches.Drone);
+
+    /// <summary>Whether they stop the walking camera.</summary>
+    public static bool ForWalker => RobotSwitches.On(RobotSwitches.Walker);
 
     public IReadOnlyList<Rock> Rocks { get; }
 
@@ -476,4 +485,23 @@ internal sealed class RobotUnderside
         var (column, row) = ((int)MathF.Floor((x - _corner.X) / Square), (int)MathF.Floor((z - _corner.Y) / Square));
         return column < 0 || row < 0 || column >= _columns || row >= _rows ? -1 : (row * _columns) + column;
     }
+}
+
+/// <summary>
+/// The changes to the robots and the walker that nobody has qualified on a real card yet. Each has a switch of its own and all are
+/// off: without a setting, everybody moves and is drawn as before them. "1" turns one on. <see cref="All"/> turns on every one that
+/// has no setting of its own, for films and trials; "0" then still keeps one out.
+/// </summary>
+internal static class RobotSwitches
+{
+    public const string All = "PLANETARY_SOLID_ROCKS";
+    public const string Drone = "PLANETARY_DRONE_ROCKS";
+    public const string Walker = "PLANETARY_WALK_ROCKS";
+
+    public static bool On(string variable) => Environment.GetEnvironmentVariable(variable) switch
+    {
+        "1" => true,
+        null or "" => Environment.GetEnvironmentVariable(All) == "1",
+        _ => false,
+    };
 }
