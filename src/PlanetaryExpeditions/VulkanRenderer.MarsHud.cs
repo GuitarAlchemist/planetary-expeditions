@@ -38,7 +38,7 @@ internal sealed unsafe partial class VulkanRenderer
         forwardHudVertices=MonocycleForwardHud.Build(sample);
         if(forwardHudVertices.Length>0&&forwardHudPipeline is null)
         {
-            var vertex=Shader(device,ShaderSources.Compile(Path.Combine(ShaderSources.Folder,"terrain.vert"),ShaderKind.VertexShader));
+            var vertex=Shader(device,ShaderSources.TerrainVertex(ShaderSources.Folder));
             try
             {
                 var fragment=Shader(device,ShaderSources.Compile(PilotShaderSources.PathOf(ShaderSources.Folder,"monocycle-forward-hud.frag"),ShaderKind.FragmentShader));

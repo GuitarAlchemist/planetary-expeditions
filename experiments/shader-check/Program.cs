@@ -5,6 +5,8 @@ using Brutal.ShaderCApi;
 using PlanetaryExpeditions;
 
 if(args is ["--gust-only"]) { DustDevilCheck.GustOnly(ShaderSources.Folder,Check); return; }
+if(args is ["--slang-terrain"]){SlangTerrainCheck.Run(ShaderSources.Folder,null,null,null,Check);return;}
+if(args is ["--slang-terrain",var slangc,var slangSources,var slangContract]){SlangTerrainCheck.Run(ShaderSources.Folder,slangc,slangSources,slangContract,Check);return;}
 if(args is ["--rock-indirect-only"]){RockIndirectShaderCheck.Run(ShaderSources.Folder,Check);return;}
 var folder = Path.GetFullPath(args.Length > 0 ? args[0] : ShaderSources.Folder);
 
@@ -21,6 +23,7 @@ foreach(var isVertex in new[]{true,false})
 }
 var moonDetailCode=PilotShaderSources.MoonSurfaceFragment(folder);
 Check("local moon surface detail shader compiles",moonDetailCode.Length>20&&BitConverter.ToUInt32(moonDetailCode)==0x07230203,$"{moonDetailCode.Length} bytes");
+if (SlangTerrainCheck.Available(folder)) SlangTerrainCheck.Run(folder,null,null,null,Check); // only in a build given slangc
 foreach (var (name, spirv) in new[] { ("terrain.vert", shaders.Vertex), ("terrain.frag", shaders.Fragment), ("shadow.vert", shaders.Shadow) })
 {
     Check($"{name} compiles to SPIR-V", spirv.Length > 20 && BitConverter.ToUInt32(spirv) == 0x07230203, $"{spirv.Length} bytes");

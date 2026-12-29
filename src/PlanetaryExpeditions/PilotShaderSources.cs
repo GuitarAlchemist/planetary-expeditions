@@ -9,7 +9,7 @@ internal static class PilotShaderSources
     public static byte[] FlightVertex(string root,string filename,bool lean) => ShaderSources.Compile(PathOf(root,filename),ShaderKind.VertexShader,
         lean ? source=>source.Replace("#include \"flight-pose.glsl\"","#include \"flight-pose-lean.glsl\"") : null);
 
-    public static byte[] MoonSurfaceFragment(string root) => ShaderSources.Compile(Path.Combine(root,"terrain.frag"),ShaderKind.FragmentShader,source =>
+    public static byte[] MoonSurfaceFragment(string root) => SlangTerrain.Enabled ? SlangTerrain.Read(root,"moonFragment") : ShaderSources.Compile(Path.Combine(root,"terrain.frag"),ShaderKind.FragmentShader,source =>
     {
         const string main="void main()", normal="vec3 n = normalize(inNormal);", color="outColor = vec4(inColor * (";
         if(!source.Contains(main,StringComparison.Ordinal)||!source.Contains(normal,StringComparison.Ordinal)||!source.Contains(color,StringComparison.Ordinal))

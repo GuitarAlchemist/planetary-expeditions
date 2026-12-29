@@ -1,0 +1,26 @@
+<Project>
+  <!-- Off unless the build is given a compiler: dotnet build -p:SlangCompiler=C:\path\to\slangc.exe
+       Nothing is downloaded, and no Slang library is loaded by the app: it only reads the SPIR-V written here. -->
+  <ItemGroup Condition="'$(SlangCompiler)' != ''">
+    <SlangSource Include="$(MSBuildThisFileDirectory)*.slang" />
+    <SlangEntry Include="terrainVertex" Stage="vertex" />
+    <SlangEntry Include="terrainFragment" Stage="fragment" />
+    <SlangEntry Include="moonFragment" Stage="fragment" />
+  </ItemGroup>
+
+  <Target Name="CompileSlangShaders" Condition="'$(SlangCompiler)' != ''" AfterTargets="GenerateTerrainShaderContract"
+          Inputs="@(SlangSource);$(IntermediateOutputPath)terrain-contract.hlsli;$(MSBuildThisFileFullPath)"
+          Outputs="@(SlangEntry->'$(IntermediateOutputPath)slang/%(Identity).spv')">
+    <MakeDir Directories="$(IntermediateOutputPath)slang" />
+    <!-- Every entry point is called "main" in its file, as ShaderC names the GLSL ones. -->
+    <Exec Command="&quot;$(SlangCompiler)&quot; &quot;$(MSBuildThisFileDirectory)terrain.slang&quot; -I &quot;$(IntermediateOutputPath.TrimEnd('\/'))&quot; -target spirv -profile spirv_1_3 -warnings-as-errors all -entry %(SlangEntry.Identity) -stage %(SlangEntry.Stage) -o &quot;$(IntermediateOutputPath)slang/%(SlangEntry.Identity).spv&quot;" />
+  </Target>
+
+  <Target Name="ShipSlangShaders" Condition="'$(SlangCompiler)' != ''" AfterTargets="CompileSlangShaders" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <None Include="@(SlangEntry->'$(IntermediateOutputPath)slang/%(Identity).spv')" TargetPath="shaders/slang/%(Identity).spv"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <FileWrites Include="@(SlangEntry->'$(IntermediateOutputPath)slang/%(Identity).spv')" />
+    </ItemGroup>
+  </Target>
+</Project>

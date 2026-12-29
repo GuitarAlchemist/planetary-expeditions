@@ -17,9 +17,13 @@ internal static unsafe class ShaderSources
 
     /// <exception cref="InvalidDataException">A file is missing or does not compile. The message says where.</exception>
     public static TerrainShaders LoadTerrain(string folder) => new(
-        Compile(Path.Combine(folder, "terrain.vert"), ShaderKind.VertexShader),
-        Compile(Path.Combine(folder, "terrain.frag"), ShaderKind.FragmentShader),
+        TerrainVertex(folder),
+        SlangTerrain.Enabled ? SlangTerrain.Read(folder, "terrainFragment") : Compile(Path.Combine(folder, "terrain.frag"), ShaderKind.FragmentShader),
         Compile(Path.Combine(folder, "shadow.vert"), ShaderKind.VertexShader));
+
+    /// <summary>The vertex stage that every terrain and label pipeline shares.</summary>
+    public static byte[] TerrainVertex(string folder) =>
+        SlangTerrain.Enabled ? SlangTerrain.Read(folder, "terrainVertex") : Compile(Path.Combine(folder, "terrain.vert"), ShaderKind.VertexShader);
 
     /// <exception cref="InvalidDataException">The file is missing or does not compile. The message says where.</exception>
     public static byte[] Compile(string path, ShaderKind kind, Func<string,string>? configure=null)
@@ -66,5 +70,34 @@ internal static unsafe class ShaderSources
             options.Dispose();
             compiler.Dispose();
         }
+    }
+}
+
+/// <summary>
+/// Opt-in SPIR-V from shaders/slang, compiled by slangc when the app is built. Off, nothing here is read and the GLSL
+/// runs as before. On, the same pipelines, bindings and push constants receive another module.
+/// </summary>
+internal static class SlangTerrain
+{
+    public const string Variable = "PLANETARY_SLANG_TERRAIN";
+
+    /// <exception cref="InvalidDataException">The variable is neither empty, 0 nor 1.</exception>
+    public static bool Enabled => Environment.GetEnvironmentVariable(Variable) switch
+    {
+        null or "" or "0" => false,
+        "1" => true,
+        var other => throw new InvalidDataException($"{Variable}='{other}': expected 0 or 1."),
+    };
+
+    /// <exception cref="InvalidDataException">The build made no such file, or it is not SPIR-V. There is no silent return to GLSL.</exception>
+    public static byte[] Read(string folder, string entry)
+    {
+        var path = Path.GetFullPath(Path.Combine(folder, "slang", entry + ".spv"));
+        if (!File.Exists(path))
+            throw new InvalidDataException($"{path}: missing. {Variable}=1 needs a build with -p:SlangCompiler=<path to slangc>.");
+        var spirv = File.ReadAllBytes(path);
+        if (spirv.Length < 20 || spirv.Length % 4 != 0 || BitConverter.ToUInt32(spirv) != 0x07230203)
+            throw new InvalidDataException($"{path}: not SPIR-V.");
+        return spirv;
     }
 }
