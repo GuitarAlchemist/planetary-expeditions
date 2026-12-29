@@ -56,3 +56,13 @@ All of it is INVENTED except the law of sizes. No pipeline was added, nothing he
 - **Rough ground**: brighter with the sun behind the eye, darker against it. 12 degrees, CHOSEN. Off: `SITE_ROUGH` 0.
 - **Sheen**: on the bare faces of stones only, kept apart from the matt color. Dust has none. CHOSEN. Off: `SITE_SHEEN` 0.
 - Robots keep the engine's own light and metals: nothing here touches them.
+
+## Settings while the scene runs
+
+`PLANETARY_SITE_BRICKS_LIVE=1`, beside `PLANETARY_SITE_BRICKS`. Save `site.json`: the change shows without starting again. Off by default.
+
+- Only `constants` may change, by the names and bounds checked at the start. `SITE_HALF`, `SITE_FAR_HALF`, `SITE_STONE_HALF`, `SITE_STONE_SLOTS`,
+  `SITE_PEBBLE_FROM` and `SITE_START` say what the maps cover: they need a new start, like any new file.
+- A file cut short, unknown or out of range changes nothing on screen: the last good settings stay, and the reason is printed once.
+- Reading and compiling run beside the frames; the frames stop only for the exchange. The recipe is not written back: a setting worth keeping
+  goes in the site's own file, then through its receipts.

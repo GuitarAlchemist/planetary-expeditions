@@ -40,6 +40,10 @@ try {
     Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration -- --coupon
     # Synthetic measured sector in ordinary terrain: drawn-triangle contact, whole-step tests and a walk; real data is local-only.
     Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration -- --sector
+    # Made-up triangles, gaps, numbers that are not finite and random walks: nobody walks where the ground is steeper than the limit.
+    Invoke-DotNet run --project experiments/slope-stop-check --no-build -c $Configuration
+    # Made-up ground: refusals, brightness from a picture, seams and the slope stop; measured data is local-only.
+    Invoke-DotNet run --project experiments/place-walk-check --no-build -c $Configuration
     Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration -- --beauty
     Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration -- --margin
     Invoke-DotNet run --project experiments/explore-check --no-build -c $Configuration

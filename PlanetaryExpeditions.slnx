@@ -5,6 +5,10 @@
   <Folder Name="/Tools/">
     <Project Path="tools/TerrainImport/TerrainImport.csproj" />
   </Folder>
+  <Folder Name="/Place Checks/">
+    <Project Path="experiments/place-walk-check/PlaceWalkCheck.csproj" />
+    <Project Path="experiments/slope-stop-check/SlopeStopCheck.csproj" />
+  </Folder>
   <Folder Name="/Experiments/">
     <Project Path="experiments/scene-reload/SceneReload.csproj" />
     <Project Path="experiments/shader-check/ShaderCheck.csproj" />

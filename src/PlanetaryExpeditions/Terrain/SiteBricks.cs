@@ -27,7 +27,12 @@ internal sealed class SiteBricks
     private static readonly string[] Colors = ["SITE_SAND", "SITE_ROCK", "SITE_BARE", "SITE_DUSTY"];
     private static readonly string[] Steps = ["soil-color", "large-ripples", "slabs", "small-ripples", "stones", "far-soil"];
 
+    // Tied to the maps: they say what the files cover, so they only change with the files.
+    private static readonly string[] Fixed = ["SITE_HALF", "SITE_FAR_HALF", "SITE_STONE_HALF", "SITE_STONE_SLOTS", "SITE_PEBBLE_FROM", "SITE_START"];
+
     public required string Id { get; init; }
+    /// <summary>Everything a live change leaves alone: tile, files, shapes and the constants tied to them.</summary>
+    public required string Kept { get; init; }
     public required string Glsl { get; init; }
     public required Map Near { get; init; }
     public required Map Far { get; init; }
@@ -65,15 +70,43 @@ internal sealed class SiteBricks
             return new Map(size, texels, layers);
         }
 
+        var glsl = Settings(root, out var last);
+        var stones = last < Array.IndexOf(Steps, "stones") ? [] : Stand(
+            Floats(Bytes("stone-shapes.f32"), ShapeFloats), [.. root.GetProperty("shapes").EnumerateArray().Select(e => e.GetInt32())],
+            Floats(Bytes("stones.f32"), PlaceFloats), root.GetProperty("soil").EnumerateArray().Select(Number).ToArray());
+        return new SiteBricks { Id = Text("id"), Kept = Keep(root), Glsl = glsl, Near = Texture("near.rgba16f"), Far = Texture("far.rgba16f"), StoneCells = Texture("stones.rgba16f"), Stones = stones };
+    }
+
+    /// <summary>
+    /// Reads the settings again while the scene runs: the same checks as at the start, and nothing else may have changed. The maps and
+    /// the stones stay the ones on the card.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The file is not whole, or asks for more than settings.</exception>
+    public string Retune(string text)
+    {
+        using var file = JsonDocument.Parse(text);
+        if (Keep(file.RootElement) != Kept) throw new InvalidDataException("site bricks: only settings change while the scene runs; start again for new files");
+        return Settings(file.RootElement, out _);
+    }
+
+    private static string Keep(JsonElement root) => string.Join('\n', new[] { "schema", "id", "units", "frame", "tileSha256", "files", "shapes", "soil" }
+        .Select(name => Plain(root.GetProperty(name))).Concat(Fixed.Select(name => root.GetProperty("constants").TryGetProperty(name, out var value) ? Plain(value) : "")));
+
+    // The same values in the same order, whatever the spaces and line ends.
+    private static string Plain(JsonElement value) => JsonSerializer.Serialize(value);
+
+    private static float Number(JsonElement e)
+    {
+        var value = e.GetSingle();
+        return float.IsFinite(value) && Math.Abs(value) < 1e5f ? value : throw new InvalidDataException("site bricks: a constant is out of range");
+    }
+
+    private static string Settings(JsonElement root, out int last)
+    {
         var constants = root.GetProperty("constants");
         var allowed = Numbers.Concat(Colors).Append("SITE_WIND").Append("SITE_START").ToHashSet(StringComparer.Ordinal);
         if (constants.EnumerateObject().FirstOrDefault(p => !allowed.Contains(p.Name)) is { Value.ValueKind: not JsonValueKind.Undefined } odd)
             throw new InvalidDataException($"site bricks: unknown constant {odd.Name}");
-        float Number(JsonElement e)
-        {
-            var value = e.GetSingle();
-            return float.IsFinite(value) && Math.Abs(value) < 1e5f ? value : throw new InvalidDataException("site bricks: a constant is out of range");
-        }
         string Literal(float v) => v.ToString("0.0#######", CultureInfo.InvariantCulture);
         string Vector(string name, int parts)
         {
@@ -89,14 +122,10 @@ internal sealed class SiteBricks
         glsl.Append(CultureInfo.InvariantCulture, $"#define SITE_WIND {Vector("SITE_WIND", 2)}\nconst vec2 SITE_START = {start};\n");
         // One brick more at a time, for the board. Absent: all of them.
         var step = Environment.GetEnvironmentVariable("PLANETARY_SITE_BRICKS_STEP");
-        var last = string.IsNullOrEmpty(step) ? Steps.Length - 1 : Array.IndexOf(Steps, step);
+        last = string.IsNullOrEmpty(step) ? Steps.Length - 1 : Array.IndexOf(Steps, step);
         if (last < 0) throw new InvalidDataException($"site bricks: unknown step; use one of {string.Join(", ", Steps)}");
         glsl.Append(CultureInfo.InvariantCulture, $"#define SITE_STEP {last}\n");
-
-        var stones = last < Array.IndexOf(Steps, "stones") ? [] : Stand(
-            Floats(Bytes("stone-shapes.f32"), ShapeFloats), [.. root.GetProperty("shapes").EnumerateArray().Select(e => e.GetInt32())],
-            Floats(Bytes("stones.f32"), PlaceFloats), root.GetProperty("soil").EnumerateArray().Select(Number).ToArray());
-        return new SiteBricks { Id = Text("id"), Glsl = glsl.ToString(), Near = Texture("near.rgba16f"), Far = Texture("far.rgba16f"), StoneCells = Texture("stones.rgba16f"), Stones = stones };
+        return glsl.ToString();
     }
 
     private static float[] Floats(byte[] bytes, int each)

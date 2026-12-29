@@ -16,6 +16,9 @@ internal sealed unsafe partial class VulkanRenderer
     private GpuMesh? siteStones;
     private bool siteReady;
 
+    /// <summary>Set when the settings of the site bricks may change while the scene runs.</summary>
+    public SiteBricksTuner? SiteTuner { get; set; }
+
     /// <summary>Same descriptor shape and pass as the local soil, which it replaces on the primary ground only.</summary>
     public void SetSiteBricks(SiteBricks site)
     {
@@ -47,15 +50,37 @@ internal sealed unsafe partial class VulkanRenderer
         }
         siteLayout = device.CreatePipelineLayout([shadowSetLayout, siteSetLayout],
             [new VkPushConstantRange { StageFlags = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, Size = ByteSize.Of<TerrainPush>() }], null);
-        siteGround = Look("siteSurface(litTerrain,n,toSun,visibility,sky)");
-        siteStonesLook = Look("standingStone(n,toSun,visibility,sky)");
+        (siteGround, siteStonesLook) = SiteLooks(CompileSite(site.Glsl));
         if (site.Stones.Length > 0) siteStones = Upload(site.Stones);
         siteReady = true;
         Console.WriteLine($"SITE BRICKS {site.Id}: ground read in orbital photos, {site.Stones.Length / 3} triangles of invented stones; terrain mesh, contact and walking unchanged.");
+    }
 
-        VkPipeline Look(string blend)
+    /// <summary>The two fragment shaders for these settings. Touches no Vulkan object, so it can run beside the frames.</summary>
+    public (byte[] Ground, byte[] Stones) CompileSite(string glsl) =>
+        (PilotShaderSources.SiteTerrain(ShaderSources.Folder, glsl, "siteSurface(litTerrain,n,toSun,visibility,sky)", AtmosphereEnabled),
+         PilotShaderSources.SiteTerrain(ShaderSources.Folder, glsl, "standingStone(n,toSun,visibility,sky)", AtmosphereEnabled));
+
+    /// <summary>Puts new settings on the screen. The old looks go only once both new ones exist, so a failure leaves the picture as it was.</summary>
+    public void RetuneSite((byte[] Ground, byte[] Stones) code)
+    {
+        if (!siteReady) throw new InvalidOperationException("no site bricks to tune");
+        var (ground, stones) = SiteLooks(code);
+        device.WaitIdle(); // Only when a setting changed; never on an ordinary frame.
+        device.DestroyPipeline(siteGround, null);
+        device.DestroyPipeline(siteStonesLook, null);
+        (siteGround, siteStonesLook) = (ground, stones);
+    }
+
+    private (VkPipeline Ground, VkPipeline Stones) SiteLooks((byte[] Ground, byte[] Stones) code)
+    {
+        var ground = Look(code.Ground);
+        try { return (ground, Look(code.Stones)); }
+        catch { device.DestroyPipeline(ground, null); throw; }
+
+        VkPipeline Look(byte[] spirv)
         {
-            var fragment = Shader(device, PilotShaderSources.SiteTerrain(ShaderSources.Folder, site.Glsl, blend, AtmosphereEnabled));
+            var fragment = Shader(device, spirv);
             try { return Pipeline(device, siteLayout, renderPass, vertexModule, fragment); }
             finally { device.DestroyShaderModule(fragment, null); }
         }

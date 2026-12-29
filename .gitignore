@@ -22,3 +22,7 @@
 /experiments/ridge-stop/context-receipt.json
 /experiments/terrain-zones/landing-receipt.json
 /experiments/terrain-zones/neretva-receipt.json
+/experiments/place-walk-check/bin/
+/experiments/place-walk-check/obj/
+/experiments/slope-stop-check/bin/
+/experiments/slope-stop-check/obj/

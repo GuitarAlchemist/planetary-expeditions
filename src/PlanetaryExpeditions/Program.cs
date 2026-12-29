@@ -424,7 +424,13 @@ internal static partial class Program
             {
                 try
                 {
-                    renderer.SetSiteBricks(SiteBricks.Load(siteFolder, tile?.SamplesSha256 ?? throw new InvalidDataException("site bricks need the terrain tile they were made for")));
+                    var site = SiteBricks.Load(siteFolder, tile?.SamplesSha256 ?? throw new InvalidDataException("site bricks need the terrain tile they were made for"));
+                    renderer.SetSiteBricks(site);
+                    if (Environment.GetEnvironmentVariable(SiteBricksTuner.Variable) == "1")
+                    {
+                        renderer.SiteTuner = new SiteBricksTuner(siteFolder, site, renderer);
+                        Console.WriteLine($"SITE BRICKS live: {Path.Combine(siteFolder, "site.json")}");
+                    }
                 }
                 catch (Exception e) when (e is InvalidDataException or IOException or KeyNotFoundException or InvalidOperationException or FormatException or System.Text.Json.JsonException)
                 {
@@ -1593,6 +1599,12 @@ internal static partial class Program
                 else if (check is null && clock.Elapsed.TotalSeconds >= nextCheck)
                 {
                     check = reloader.CheckForChangesAsync();
+                }
+
+                if (renderer.SiteTuner?.Update(clock.Elapsed.TotalSeconds) is { } tuned)
+                {
+                    news = news is null ? tuned : $"{news}; {tuned}";
+                    if (options.CaptureDirectory is not null) capturePath ??= Path.Combine(options.CaptureDirectory, $"{++captures:00}-site.png");
                 }
 
                 var drawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size,telescope.Active?telescope.OpticalDirection:null), DistantViewProjection(stage, camera, renderer.Size,telescope.Active?telescope.OpticalDirection:null), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), capturePath);
