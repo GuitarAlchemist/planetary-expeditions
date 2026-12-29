@@ -26,6 +26,7 @@ internal sealed class TerrainTile
     private TerrainTile(Description tile, float[] elevations, TerrainTile? neighbor = null, int neighborColumn = 0, int neighborRow = 0) =>
         (_tile, _elevations, _neighbor, _neighborColumn, _neighborRow) = (tile, elevations, neighbor, neighborColumn, neighborRow);
 
+    internal string SamplesSha256 => _tile.Sha256;
     public MarsLocation GeographicAnchor => new(_tile.Anchor.LatitudeDeg, _tile.Anchor.LongitudeDegEast);
     // Narrow opt-in capture domain: actual native 1 m Jezero landing product and anchor.
     internal bool IsNativeJezeroLandingTile =>_tile.Source?.ProductId=="JEZ_hirise_soc_006_DTM_MOLAtopography_DeltaGeoid_1m_Eqc_latTs0_lon0_blend40"

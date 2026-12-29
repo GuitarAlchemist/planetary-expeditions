@@ -1,0 +1,58 @@
+# Site bricks (opt-in prototype, HOLD)
+
+The look of one place, read in orbital photos and laid on the terrain the engine already has. Off unless
+`PLANETARY_SITE_BRICKS` names a site folder. Off, every picture is the same to the byte.
+
+```powershell
+$env:PLANETARY_ATMOSPHERE='1'; $env:PLANETARY_SITE_BRICKS='<site folder>'
+dotnet run --project src/PlanetaryExpeditions -- scenes/mars/jezero/view.json --terrain data/cache/jezero-landing.json
+```
+
+- **Read:** ground tone with sunlight taken out, share of rock, height of the large ripples (HiRISE), hollows of the relief.
+- **Measured elsewhere:** the two ends of the color, Mastcam-Z R* medians of the Maaz formation (the site
+  folder keeps the numbers). R* is not a material color.
+- **Published form only:** how the stones' cover falls with their width (Golombek et al. 2021, other sites). Total cover is chosen.
+- **Invented:** every stone, slab edge, small ripple, grain and patch of dust. That sand and stones follow hollows and slopes is a guess.
+
+What does not change: the terrain mesh, its heights, contact, walking, other places. Stones are a second mesh,
+visual only, with their own shadow in the map and a worked-out shade on the ground (`s3-pierres.glsl`): the shadow map
+has one texel per 6 cm. A folder made for another tile, with a changed byte, another unit or an unknown constant is refused.
+
+`PLANETARY_SITE_BRICKS_STEP` lays them one at a time: `soil-color`, `large-ripples`, `slabs`, `small-ripples`, `stones`, `far-soil`.
+
+The bricks are blocks of the Lego graph (`site-*` in lego-graph-spec.fs, rules in lego-site.fs). `graphs/` holds the two
+recipes. `lego-reconstruction.fsx --site-graph GRAPH NEW-OUTPUT RECEIPT...` joins a site's receipts into one recipe, always
+HOLD and `renderAllowed=false`: the graph never turns the picture on.
+
+Not measured: speed on a real graphics card, a moving camera, likeness to a ground photo at this place.
+
+## Shade of the stones (schema 2)
+
+`stones.rgba16f` holds several layers. Layers 0 to 5: up to three stones per cell. From layer 6: the height of each stone shape and the
+share of sky it leaves at its foot, both read off the very shapes that stand there. The ground shader marches the sun's ray through that
+height, so the shade starts where the stone meets the ground. It dims light; it never paints the ground's color. The older half egg stays
+as a negative witness: `SITE_STONE_FORM` 0, `SITE_STONE_SKY` 0, `SITE_STONE_SLOTS` 1. No pipeline was added.
+
+## Detail at every distance
+
+- **One ground, neighbor included.** The neighbor tile is drawn with the same bricks as the loaded one: both read the same maps by place,
+  so the shared edge does not show. The stones' mesh stops at the loaded tile's edge.
+  The distant terrain (`--distant`) wears them too; it has no stones.
+- **Where one arrives** (`SITE_START`, east and south): the middle of the zone the stones' mesh fills. Absent: the anchor.
+- **Stones to the edge of the tile.** All sizes near the origin, the wide ones (20 cm and more) farther, within the same budget of vertices.
+- **Small stones without triangles** (`s3-cailloux.glsl`): where the mesh has none, the ground shader tries the eye's and the sun's rays
+  against half-buried eggs. No depth is written: a foot is drawn over them. Off: `SITE_PEBBLES` 0.
+- **Grains of 5, 2 and 1 mm** for a camera close to the ground or a zoom. Off: `SITE_FINE` 0.
+- **No flicker:** each grain leaves before it is a pixel wide, and a stone under 8 pixels takes the light of the ground. The engine hands
+  the stone's width in its red, 2 for each centimetre. Off: `SITE_STONE_FADE` 0.
+
+All of it is INVENTED except the law of sizes. No pipeline was added, nothing here touches contact.
+
+## Light and materials
+
+- **Sun and sky** (`s5-lumiere.glsl`): the dust the engine already assumes (optical depth 0.5) shares the light between the sun's beam and the
+  whole sky. The total follows the published table for Mars (Appelbaum and Flood 1990, table III) within 6 %. Flat sunlit ground keeps its
+  brightness within 1 %: shade, slopes and stones change. Light sent back by the ground reaches the stones' sides. Off: `SITE_SKY_LIGHT` 0.
+- **Rough ground**: brighter with the sun behind the eye, darker against it. 12 degrees, CHOSEN. Off: `SITE_ROUGH` 0.
+- **Sheen**: on the bare faces of stones only, kept apart from the matt color. Dust has none. CHOSEN. Off: `SITE_SHEEN` 0.
+- Robots keep the engine's own light and metals: nothing here touches them.

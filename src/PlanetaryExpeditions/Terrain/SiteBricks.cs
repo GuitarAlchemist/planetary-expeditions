@@ -1,0 +1,145 @@
+using System.Globalization;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace PlanetaryExpeditions;
+
+/// <summary>
+/// PROTOTYPE, off unless PLANETARY_SITE_BRICKS names a folder. What the bricks read in the photos of one site: ground
+/// tone, share of rock, height of the large ripples, and standing stones. For the light only. The terrain's own mesh,
+/// what feet and wheels touch and every other place stay as they are.
+/// </summary>
+internal sealed class SiteBricks
+{
+    public const string Variable = "PLANETARY_SITE_BRICKS";
+    public const string Schema = "planetary-site-bricks/2";
+    private const int ShapeFloats = 7;
+    private const int PlaceFloats = 13;
+    private const int MostStoneVertices = 6_000_000;
+    // The only constants a site may set. A name outside this list is refused, so a site file never carries code.
+    private static readonly string[] Numbers = ["SITE_ROCK_TONE", "SITE_GAIN", "SITE_HALF", "SITE_FAR_HALF", "SITE_RIPPLE_SCALE", "SITE_SLAB_SCALE",
+        "SITE_SAND_LEVEL", "SITE_SLAB_LIFT", "SITE_DUST", "SITE_TINT", "SITE_SMALL_RIPPLES", "SITE_SLAB_CONTRAST", "SITE_STONE_HALF", "SITE_HOLLOW", "SITE_RIPPLE_REACH", "SITE_SHARP_FAR",
+        "SITE_STONE_SLOTS", "SITE_STONE_FORM", "SITE_STONE_SKY", "SITE_FINE", "SITE_STONE_FADE",
+        "SITE_SKY_LIGHT", "SITE_ROUGH", "SITE_SHEEN", "SITE_PEBBLES", "SITE_PEBBLE_SHARE", "SITE_PEBBLE_FROM"];
+    private static readonly string[] Colors = ["SITE_SAND", "SITE_ROCK", "SITE_BARE", "SITE_DUSTY"];
+    private static readonly string[] Steps = ["soil-color", "large-ripples", "slabs", "small-ripples", "stones", "far-soil"];
+
+    public required string Id { get; init; }
+    public required string Glsl { get; init; }
+    public required Map Near { get; init; }
+    public required Map Far { get; init; }
+    public required Map StoneCells { get; init; }
+    public required Vertex[] Stones { get; init; }
+
+    internal sealed record Map(int Size, byte[] Texels, int Layers = 1);
+
+    /// <exception cref="InvalidDataException">The folder is not whole, or was not made for this very tile.</exception>
+    public static SiteBricks Load(string folder, string tileSha256)
+    {
+        using var file = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "site.json")));
+        var root = file.RootElement;
+        string Text(string name) => root.GetProperty(name).GetString() ?? throw new InvalidDataException($"site bricks: {name} is missing");
+        if (Text("schema") != Schema) throw new InvalidDataException("site bricks: unknown schema");
+        if (Text("units") != "metre" || Text("frame") != "east-up-south-from-anchor") throw new InvalidDataException("site bricks: units or frame do not match the engine's");
+        if (Text("tileSha256") != tileSha256) throw new InvalidDataException("site bricks: made for another terrain tile");
+        var files = root.GetProperty("files");
+        byte[] Bytes(string name)
+        {
+            var entry = files.GetProperty(name);
+            var bytes = File.ReadAllBytes(Path.Combine(folder, name));
+            if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != entry.GetProperty("sha256").GetString())
+                throw new InvalidDataException($"site bricks: {name} is not the file the site was made with");
+            return bytes;
+        }
+        Map Texture(string name)
+        {
+            var size = files.GetProperty(name).GetProperty("size").GetInt32();
+            if (size is < 16 or > 4096) throw new InvalidDataException($"site bricks: {name} has an unexpected size");
+            var layers = files.GetProperty(name).TryGetProperty("layers", out var several) ? several.GetInt32() : 1;
+            var texels = Bytes(name);
+            // One layer: every mip follows. Several: the full size only.
+            if (layers is < 1 or > 64 || (layers > 1 && texels.Length != (long)size * size * layers * 8)) throw new InvalidDataException($"site bricks: {name} does not hold the layers it names");
+            return new Map(size, texels, layers);
+        }
+
+        var constants = root.GetProperty("constants");
+        var allowed = Numbers.Concat(Colors).Append("SITE_WIND").Append("SITE_START").ToHashSet(StringComparer.Ordinal);
+        if (constants.EnumerateObject().FirstOrDefault(p => !allowed.Contains(p.Name)) is { Value.ValueKind: not JsonValueKind.Undefined } odd)
+            throw new InvalidDataException($"site bricks: unknown constant {odd.Name}");
+        float Number(JsonElement e)
+        {
+            var value = e.GetSingle();
+            return float.IsFinite(value) && Math.Abs(value) < 1e5f ? value : throw new InvalidDataException("site bricks: a constant is out of range");
+        }
+        string Literal(float v) => v.ToString("0.0#######", CultureInfo.InvariantCulture);
+        string Vector(string name, int parts)
+        {
+            var values = constants.GetProperty(name).EnumerateArray().Select(Number).ToArray();
+            if (values.Length != parts) throw new InvalidDataException($"site bricks: {name} needs {parts} numbers");
+            return $"vec{parts}({string.Join(", ", values.Select(Literal))})";
+        }
+        var glsl = new StringBuilder("#define SITE_IN_ENGINE\n#define SAND_RIPPLES\n");
+        foreach (var name in Colors) glsl.Append(CultureInfo.InvariantCulture, $"const vec3 {name} = {Vector(name, 3)};\n");
+        foreach (var name in Numbers) glsl.Append(CultureInfo.InvariantCulture, $"const float {name} = {Literal(Number(constants.GetProperty(name)))};\n");
+        // Where one arrives. Absent, as in the first folders: the anchor.
+        var start = constants.TryGetProperty("SITE_START", out _) ? Vector("SITE_START", 2) : "vec2(0.0, 0.0)";
+        glsl.Append(CultureInfo.InvariantCulture, $"#define SITE_WIND {Vector("SITE_WIND", 2)}\nconst vec2 SITE_START = {start};\n");
+        // One brick more at a time, for the board. Absent: all of them.
+        var step = Environment.GetEnvironmentVariable("PLANETARY_SITE_BRICKS_STEP");
+        var last = string.IsNullOrEmpty(step) ? Steps.Length - 1 : Array.IndexOf(Steps, step);
+        if (last < 0) throw new InvalidDataException($"site bricks: unknown step; use one of {string.Join(", ", Steps)}");
+        glsl.Append(CultureInfo.InvariantCulture, $"#define SITE_STEP {last}\n");
+
+        var stones = last < Array.IndexOf(Steps, "stones") ? [] : Stand(
+            Floats(Bytes("stone-shapes.f32"), ShapeFloats), [.. root.GetProperty("shapes").EnumerateArray().Select(e => e.GetInt32())],
+            Floats(Bytes("stones.f32"), PlaceFloats), root.GetProperty("soil").EnumerateArray().Select(Number).ToArray());
+        return new SiteBricks { Id = Text("id"), Glsl = glsl.ToString(), Near = Texture("near.rgba16f"), Far = Texture("far.rgba16f"), StoneCells = Texture("stones.rgba16f"), Stones = stones };
+    }
+
+    private static float[] Floats(byte[] bytes, int each)
+    {
+        var values = MemoryMarshal.Cast<byte, float>(bytes).ToArray();
+        if (bytes.Length % (each * sizeof(float)) != 0) throw new InvalidDataException("site bricks: a stones file is cut short");
+        return values.All(float.IsFinite) ? values : throw new InvalidDataException("site bricks: a stones file holds something that is not a number");
+    }
+
+    /// <summary>
+    /// Sets every stone down: a shape one metre wide, turned, scaled, and leaning with the ground it was placed on. A place holds
+    /// shape, east, north, ground height, slope east and north, width, cosine, sine, color, and how much soil climbs its foot.
+    /// Red also carries the width, 2 for each centimetre: the same over the whole stone, so it comes through interpolation whole.
+    /// The shader needs it to let a stone go before it is too small to draw.
+    /// </summary>
+    private static Vertex[] Stand(float[] shapes, int[] starts, float[] places, float[] soil)
+    {
+        if (starts.Length == 0 || starts[0] != 0 || starts[^1] != shapes.Length / ShapeFloats || soil.Length != 3
+            || starts.Zip(starts.Skip(1)).Any(p => p.Second <= p.First || (p.Second - p.First) % 3 != 0))
+            throw new InvalidDataException("site bricks: the stones' shapes are not whole triangles");
+        var earth = new Vector3(soil[0], soil[1], soil[2]);
+        var count = 0L;
+        for (var p = 0; p < places.Length; p += PlaceFloats)
+        {
+            var shape = places[p];
+            if (shape < 0 || shape >= starts.Length - 1 || shape != MathF.Floor(shape)) throw new InvalidDataException("site bricks: a stone has no shape");
+            count += starts[(int)shape + 1] - starts[(int)shape];
+        }
+        if (count > MostStoneVertices) throw new InvalidDataException("site bricks: too many stones");
+        var mesh = new Vertex[count];
+        var next = 0;
+        for (var p = 0; p < places.Length; p += PlaceFloats)
+        {
+            var s = places.AsSpan(p, PlaceFloats);
+            var (size, cos, sin, color) = (s[6], s[7], s[8], new Vector3(s[9], s[10], s[11]));
+            for (var v = starts[(int)s[0]]; v < starts[(int)s[0] + 1]; v++)
+            {
+                var a = shapes.AsSpan(v * ShapeFloats, ShapeFloats);
+                var (east, north) = (size * ((a[0] * cos) - (a[1] * sin)), size * ((a[0] * sin) + (a[1] * cos)));
+                var normal = Vector3.Normalize(new Vector3((a[3] * cos) - (a[4] * sin), a[5], -((a[3] * sin) + (a[4] * cos))));
+                mesh[next++] = new Vertex(Geometry.World(s[1] + east, s[2] + north, s[3] + (size * a[2]) + (s[4] * east) + (s[5] * north)), normal, Vector3.Lerp(color, earth, a[6] * s[12]) + new Vector3(2f * MathF.Ceiling(size * 100f), 0f, 0f));
+            }
+        }
+        return mesh;
+    }
+}

@@ -420,6 +420,18 @@ internal static partial class Program
             if (solarDisc) renderer.SetSolarDisc();
             using var trace = options.TracePath is null ? null : new StreamWriter(options.TracePath) { AutoFlush = true };
             Console.WriteLine($"WATCHING {options.ScenePath}");
+            if (Environment.GetEnvironmentVariable(SiteBricks.Variable) is { Length: > 0 } siteFolder)
+            {
+                try
+                {
+                    renderer.SetSiteBricks(SiteBricks.Load(siteFolder, tile?.SamplesSha256 ?? throw new InvalidDataException("site bricks need the terrain tile they were made for")));
+                }
+                catch (Exception e) when (e is InvalidDataException or IOException or KeyNotFoundException or InvalidOperationException or FormatException or System.Text.Json.JsonException)
+                {
+                    Console.Error.WriteLine($"Cannot start: {SiteBricks.Variable}: {e.Message}");
+                    return 2;
+                }
+            }
             var rangeDistant=ShowDistant(renderer, options);
             ridge?.UploadContext(renderer);
             if (dustDevil is not null) renderer.SetDustDevil(dustDevil, stage.Ground);

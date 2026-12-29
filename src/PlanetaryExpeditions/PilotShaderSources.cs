@@ -45,6 +45,21 @@ internal static class PilotShaderSources
             .Replace("// @SOIL_DECLARATIONS@",soil?(relief?PebbleLayout.Glsl+RockLook.Glsl+(geologyPocketMaterial?GeologyPocketMaterial.Glsl:""):"")+GravelPrototype.Chosen?.Glsl+"#include \"local-soil.glsl\"":"",StringComparison.Ordinal)
             .Replace("// @SOIL_BLEND@",soil?"litTerrain = localSurface(litTerrain,n,toSun,visibility,sky);":"",StringComparison.Ordinal));
 
+    /// <summary>The same look with one site's bricks in place of the local soil. Constants come first, so none has a default.</summary>
+    public static byte[] SiteTerrain(string root,string constants,string blend,bool atmosphere) =>
+        ShaderSources.Compile(PathOf(root,"jezero-look.frag"),ShaderKind.FragmentShader,source =>
+        {
+            const string declarations="// @SOIL_DECLARATIONS@", at="// @SOIL_BLEND@";
+            if(!source.Contains(declarations,StringComparison.Ordinal)||!source.Contains(at,StringComparison.Ordinal))
+                throw new InvalidDataException("The pilot shader no longer has the soil's two insertion points.");
+            return WithDefines(source,"#define JEZERO_CONFIGURED\n#define JEZERO_DUST false\n#define JEZERO_GRAIN false\n#define JEZERO_CENTER_TAP false\n#define JEZERO_PROBE false\n#define JEZERO_SHADOW_SHIFT 0.0\n")
+                .Replace("// @DaySkyGradient.DustTransitionGlsl@",DaySkyGradient.DustTransitionGlsl,StringComparison.Ordinal)
+                .Replace("// @ATMOSPHERE_DECLARATIONS@",atmosphere?DaySkyGradient.PalettesGlsl+"\n#include \"mars-atmosphere.glsl\"":"",StringComparison.Ordinal)
+                .Replace("// @ATMOSPHERE_BLEND@",atmosphere?"litTerrain = throughAir(litTerrain, toSun);":"",StringComparison.Ordinal)
+                .Replace(declarations,constants+"#include \"site/site-bricks.glsl\"",StringComparison.Ordinal)
+                .Replace(at,$"litTerrain = {blend};",StringComparison.Ordinal);
+        });
+
     // #version must remain the first directive; inject generated definitions immediately after it.
     private static string WithDefines(string source, string definitions)
     {

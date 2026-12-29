@@ -1,0 +1,104 @@
+using Brutal;
+using Brutal.VulkanApi;
+using Brutal.VulkanApi.Abstractions;
+
+namespace PlanetaryExpeditions;
+
+internal sealed unsafe partial class VulkanRenderer
+{
+    private readonly MaterialTexture[] siteTextures = new MaterialTexture[3];
+    private VkSampler siteSampler;
+    private DescriptorSetLayoutEx? siteSetLayout;
+    private DescriptorPoolEx? sitePool;
+    private VkDescriptorSet siteSet;
+    private VkPipelineLayout siteLayout;
+    private VkPipeline siteGround, siteStonesLook;
+    private GpuMesh? siteStones;
+    private bool siteReady;
+
+    /// <summary>Same descriptor shape and pass as the local soil, which it replaces on the primary ground only.</summary>
+    public void SetSiteBricks(SiteBricks site)
+    {
+        if (siteReady || texturedTerrainReady) throw new InvalidDataException("Site bricks and the local soil cannot both color the ground.");
+        siteTextures[0] = LoadMaterialTexture(site.Near.Texels, site.Near.Size, site.Near.Size, 1, VkFormat.R16G16B16A16SFloat, bytesPerPixel: 8, name: "site near");
+        siteTextures[1] = LoadMaterialTexture(site.Far.Texels, site.Far.Size, site.Far.Size, 1, VkFormat.R16G16B16A16SFloat, bytesPerPixel: 8, name: "site far");
+        siteTextures[2] = LoadMaterialTexture(site.StoneCells.Texels, site.StoneCells.Size, site.StoneCells.Size, site.StoneCells.Layers, VkFormat.R16G16B16A16SFloat, bytesPerPixel: 8, allMips: false, name: "site stones");
+        siteSampler = device.CreateSampler(new VkSamplerCreateInfo
+        {
+            MagFilter = VkFilter.Linear, MinFilter = VkFilter.Linear, MipmapMode = VkSamplerMipmapMode.Linear,
+            AddressModeU = VkSamplerAddressMode.ClampToEdge, AddressModeV = VkSamplerAddressMode.ClampToEdge,
+            AddressModeW = VkSamplerAddressMode.ClampToEdge, MaxLod = 16f, MaxAnisotropy = 1f,
+        }, null);
+        siteSetLayout = device.CreateDescriptorSetLayout(new DescriptorSetLayoutEx.CreateInfo
+        {
+            Bindings = Enumerable.Range(0, siteTextures.Length).Select(i => new VkDescriptorSetLayoutBinding
+                { Binding = i, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit }).ToArray(),
+        }, null);
+        sitePool = device.CreateDescriptorPool(new DescriptorPoolEx.CreateInfo
+        {
+            MaxSets = 1, PoolSizes = [new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = siteTextures.Length }]
+        }, null);
+        siteSet = device.AllocateDescriptorSet(sitePool, siteSetLayout);
+        for (var i = 0; i < siteTextures.Length; i++)
+        {
+            var info = new VkDescriptorImageInfo { Sampler = siteSampler, ImageView = siteTextures[i].View, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+            device.UpdateDescriptorSets([new VkWriteDescriptorSet { DstSet = siteSet, DstBinding = i, DescriptorCount = 1,
+                DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &info }], []);
+        }
+        siteLayout = device.CreatePipelineLayout([shadowSetLayout, siteSetLayout],
+            [new VkPushConstantRange { StageFlags = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, Size = ByteSize.Of<TerrainPush>() }], null);
+        siteGround = Look("siteSurface(litTerrain,n,toSun,visibility,sky)");
+        siteStonesLook = Look("standingStone(n,toSun,visibility,sky)");
+        if (site.Stones.Length > 0) siteStones = Upload(site.Stones);
+        siteReady = true;
+        Console.WriteLine($"SITE BRICKS {site.Id}: ground read in orbital photos, {site.Stones.Length / 3} triangles of invented stones; terrain mesh, contact and walking unchanged.");
+
+        VkPipeline Look(string blend)
+        {
+            var fragment = Shader(device, PilotShaderSources.SiteTerrain(ShaderSources.Folder, site.Glsl, blend, AtmosphereEnabled));
+            try { return Pipeline(device, siteLayout, renderPass, vertexModule, fragment); }
+            finally { device.DestroyShaderModule(fragment, null); }
+        }
+    }
+
+    /// <summary>Draws the loaded tile, any neighbor and the distant terrain with the same bricks: they read the same maps by place, so the shared edge does not show.</summary>
+    private bool DrawSiteGround(CommandBuffer cb, TerrainPush push, GpuMesh? part)
+    {
+        if (!siteReady || Wireframe || part is null || !(ReferenceEquals(part, mesh) || neighbors.Contains(part) || ReferenceEquals(part, distant))) return false;
+        BindSite(cb, push, siteGround);
+        Draw(cb, part);
+        if (siteStones is not null && ReferenceEquals(part, mesh))
+        {
+            cb.BindPipeline(VkPipelineBindPoint.Graphics, siteStonesLook);
+            Draw(cb, siteStones);
+        }
+        cb.BindPipeline(VkPipelineBindPoint.Graphics, pipeline);
+        cb.BindDescriptorSets(VkPipelineBindPoint.Graphics, layout, 0, [shadowSet], []);
+        cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&push, sizeof(TerrainPush)));
+        return true;
+    }
+
+    private void BindSite(CommandBuffer cb, TerrainPush push, VkPipeline look)
+    {
+        cb.BindPipeline(VkPipelineBindPoint.Graphics, look);
+        cb.BindDescriptorSets(VkPipelineBindPoint.Graphics, siteLayout, 0, [shadowSet, siteSet], []);
+        cb.PushConstants(siteLayout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&push, sizeof(TerrainPush)));
+    }
+
+    private void DestroySiteBricks()
+    {
+        if (!siteReady) return;
+        Destroy(siteStones);
+        device.DestroyPipeline(siteGround, null);
+        device.DestroyPipeline(siteStonesLook, null);
+        device.DestroyPipelineLayout(siteLayout, null);
+        sitePool?.Dispose(); siteSetLayout?.Dispose();
+        device.DestroySampler(siteSampler, null);
+        foreach (var texture in siteTextures)
+        {
+            device.DestroyImageView(texture.View, null);
+            device.DestroyImage(texture.Image, null);
+            device.FreeMemory(texture.Memory, null);
+        }
+    }
+}

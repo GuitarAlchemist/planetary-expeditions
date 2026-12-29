@@ -586,8 +586,11 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             // Distant terrain first with its own depth range, then a fresh depth for everything near.
             var far = new TerrainPush(distantViewProjection,push.LightX,push.LightY,push.LightDepth,push.Viewport);
             cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&far, sizeof(TerrainPush)));
-            cb.BindVertexBuffer(0, distant.Buffer);
-            cb.Draw(distant.Count, 1, 0, 0);
+            if (!DrawSiteGround(cb, far, distant))
+            {
+                cb.BindVertexBuffer(0, distant.Buffer);
+                cb.Draw(distant.Count, 1, 0, 0);
+            }
             cb.ClearAttachments(
                 [new VkClearAttachment { AspectMask = VkImageAspectFlags.DepthBit, ClearValue = new VkClearValue { DepthStencil = new VkClearDepthStencilValue { Depth = 1f } } }],
                 [new VkClearRect { Rect = new VkRect2D { Extent = extent }, LayerCount = 1 }]);
@@ -679,11 +682,12 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         foreach (var part in neighbors.Append(mesh!).Append(pilotRover).Append(sampledFlight is not null || sceneColor && materialHelicopter is not null && !Wireframe ? null : pilotHelicopter))
         {
             if (part is null) continue;
-            if (ReferenceEquals(part,mesh) && sceneColor && DrawTexturedTerrain(cb,push)) continue;
+            if (sceneColor && (DrawSiteGround(cb,push,part) || (ReferenceEquals(part,mesh) && DrawTexturedTerrain(cb,push)))) continue;
             if (ReferenceEquals(part,pilotRover)) DrawRover(cb,part,push,sceneColor);
             else if(sceneColor&&ReferenceEquals(part,mesh)&&TryDrawRockIndirect(cb,part))continue;
             else Draw(cb, part);
         }
+        if (!sceneColor && siteStones is not null) Draw(cb,siteStones); // their shadows
         DrawFictionalRobots(cb,sceneColor);
         DrawFlightParts(cb, sceneColor, push);
         DrawMonocycle(cb,push,sceneColor);
@@ -706,6 +710,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         visualTiming?.Dispose();
         Destroy(mesh);
         neighbors.ForEach(Destroy);
+        DestroySiteBricks();
         DestroyLocalTerrainMaterial();
         DestroyMaterialPilot();
         DestroyRoverWheelMaterials();

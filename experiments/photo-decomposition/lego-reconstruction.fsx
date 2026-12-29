@@ -1,6 +1,7 @@
 #load "lego-graph-spec.fs"
 #load "lego-graph-json.fs"
 #load "lego-laboratory.fs"
+#load "lego-site.fs"
 // CPU-only companion to the original F# Lego name@version and validation gate.
 // The graph composes source-bound reconstruction constraints, never a render verdict.
 open System
@@ -265,6 +266,7 @@ let private evaluateCore (previous:Map<string,CachedNode>) (bindings:Map<string,
                                             match src with
                                             | Some v -> Ok v
                                             | None when spec.Output=WorldRecipe -> worldCompose deps
+                                            | None when n.Block.Name.StartsWith("site-",StringComparison.Ordinal) -> LegoSite.compose n.Block spec.Output deps
                                             | None when spec.Output=MapEvidence -> match deps with | [g;m] -> composeMap g m | _ -> Error "invalid map recipe"
                                             | None when spec.Output=SpectralEvidence -> match deps with | [v] -> auditSpectralLibrary v | _ -> Error "invalid spectral recipe"
                                             | None when spec.Output=GeometrySeedEvidence -> match deps with | [v] -> LegoLaboratory.auditSeeds v | _ -> Error "invalid seed recipe"
@@ -473,6 +475,9 @@ let testGraph () =
     printfn "PASS JSON DSL matches typed F# recipes, invalid ports, versions, cycles, source slots, root and duplicate fields refused"
     printfn "PASS same world DAG over raster and mesh; cross-world composition refused"
     printfn "PASS Lego graph deterministic HOLD, typed mismatch, cycle, version, missing source/node, capture mismatch, duplicate, solar proxy rejected as intrinsic material"
+    let siteGraphs=Directory.GetFiles(Path.Combine(__SOURCE_DIRECTORY__,"..","site-bricks","graphs"),"*.json") |> Array.sort |> Array.map File.ReadAllText |> List.ofArray
+    if siteGraphs.IsEmpty then failwith "no site graph to check"
+    LegoSite.test parseGraph evaluatePlan siteGraphs
 
 let rawArgs=fsi.CommandLineArgs |> Array.skip 1
 let plan,args =
@@ -558,6 +563,16 @@ elif rawArgs.Length=9 && rawArgs[0]="--lab-graph" then
         if File.Exists rawArgs[8] then failwith "output exists"
         File.WriteAllText(rawArgs[8],result.Payload)
         printfn "Laboratory plan HOLD: geometric and photo evidence separate"
+elif rawArgs.Length>=4 && rawArgs[0]="--site-graph" then
+    // --site-graph GRAPH NEW-OUTPUT RECEIPT...
+    let slots=rawArgs[3..] |> Array.map(fun path->match LegoSite.readReceipt(File.ReadAllText path) with Ok x->x | Error e->failwithf "%s: %s" (Path.GetFileName path) e)
+    if (slots |> Array.map fst |> Array.distinct |> Array.length)<>slots.Length then failwith "duplicate site receipt"
+    match evaluatePlan (readGraph rawArgs[1]) (Map.ofArray slots) SiteRecipe with
+    | Error e -> failwith e
+    | Ok recipe ->
+        if File.Exists rawArgs[2] then failwith "output exists"
+        File.WriteAllText(rawArgs[2],recipe.Payload)
+        printfn "Site recipe HOLD: %s %s" recipe.Capture (LegoLaboratory.digestText recipe.Payload)
 elif rawArgs.Length=6 && rawArgs[0]="--spectral-graph" then
     let spectralPlan=readGraph rawArgs[1]
     let observedHash="276c65f25413dad7e776ce7dae7de3e5cbeaf8dca6cab2946d435a759025db01"
