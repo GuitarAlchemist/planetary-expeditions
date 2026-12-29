@@ -22,8 +22,11 @@ internal static partial class Program
         var frame = 0;
         foreach (var (word, held) in words.Index())
         {
-            if (!int.TryParse(held.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) || ticks > 36_000) throw new InvalidDataException($"'{held}' is not a key and a number of ticks.");
-            RoverDrive.Stick stick = held[0] switch { 'W' => new(1, 0), 'S' => new(-1, 0), 'D' => new(0, 1), 'A' => new(0, -1), _ => throw new InvalidDataException($"'{held}' does not start with W, S, A or D.") };
+            var keys = held.TakeWhile(char.IsAsciiLetterUpper).ToArray(); // "WD60": both for 60 ticks
+            if (keys.Length == 0 || !int.TryParse(held.AsSpan(keys.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) || ticks > 36_000) throw new InvalidDataException($"'{held}' is not a key and a number of ticks.");
+            if (keys.Except("WSDA").Any()) throw new InvalidDataException($"'{held}' does not start with W, S, A or D.");
+            int Key(char key) => keys.Contains(key) ? 1 : 0;
+            RoverDrive.Stick stick = new(Key('W') - Key('S'), Key('D') - Key('A'));
             var refused = 0;
             for (var i = 0; i < ticks; i++)
             {
@@ -32,7 +35,7 @@ internal static partial class Program
                 if (every > 0 && word == words.Length - 1 && i % every == 0) Shoot(Path.Combine(folder, $"rover-{frame++:0000}.png"));
             }
 
-            Console.WriteLine(FormattableString.Invariant($"ROVER SCRIPT {held}: at {drive.Position}, heading {drive.Heading:F4}, {refused} ticks refused{(drive.Blocked == RoverBlock.None ? "" : $", {drive.Reason()}")}{(drive.Rock is { } hit ? FormattableString.Invariant($" at {hit.Place}") : "")}{(drive.Arms is null ? "" : $", wheels {string.Join(' ', drive.Lifts.Select(lift => (lift * 100).ToString("F0", CultureInfo.InvariantCulture)))} cm up")}"));
+            Console.WriteLine(FormattableString.Invariant($"ROVER SCRIPT {held}: at {drive.Position}, heading {drive.Heading:F4}, {refused} ticks refused{(drive.Blocked == RoverBlock.None ? "" : $", {drive.Reason()}")}{(drive.Rock is { } hit ? FormattableString.Invariant($" at {hit.Place}") : "")}{(drive.Rolls is null ? "" : $", wheels turned {string.Join(' ', drive.Rolls.Select(roll => float.RadiansToDegrees(roll).ToString("F0", CultureInfo.InvariantCulture)))}, steered {string.Join(' ', drive.Steers.Select(steer => float.RadiansToDegrees(steer).ToString("F0", CultureInfo.InvariantCulture)))} degrees")}{(drive.Arms is null ? "" : $", wheels {string.Join(' ', drive.Lifts.Select(lift => (lift * 100).ToString("F0", CultureInfo.InvariantCulture)))} cm up")}"));
         }
 
         var file = Path.Combine(folder, "rover-script.png");
@@ -41,7 +44,7 @@ internal static partial class Program
 
         void Shoot(string path)
         {
-            (renderer.RoverMotion, renderer.RoverArms) = (drive.Motion, drive.Arms);
+            (renderer.RoverMotion, renderer.RoverArms, renderer.RoverNecks, renderer.RoverRolls) = (drive.Motion, drive.Arms, drive.Necks, drive.Rolls);
             if (options.ViewPath is null)
             {
                 var chase = drive.Camera(0);

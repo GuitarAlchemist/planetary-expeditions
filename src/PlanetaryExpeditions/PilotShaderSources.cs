@@ -19,6 +19,21 @@ internal static class PilotShaderSources
             .Replace(color,"outColor = vec4(material * (",StringComparison.Ordinal);
     });
 
+    /// <summary>One of the shared vertex stages, for a rover wheel that turns on its axle. Where the wheels are comes from the mesh on screen.</summary>
+    public static byte[] RolledWheelVertex(string root,string file,System.Numerics.Vector3[] middles,System.Numerics.Vector3 axle)=>
+        ShaderSources.Compile(Path.Combine(root,file),ShaderKind.VertexShader,source=>
+        {
+            const string main="void main()";
+            if(source.Split(main).Length!=2)throw new InvalidDataException($"{file} has no single {main}.");
+            var names=file.EndsWith("ingenuity.vert",StringComparison.Ordinal)?("position","normal"):("inPos","inNormal");
+            return source.Replace(main,FormattableString.Invariant($"const vec3 AXLE = {Vec(axle)};\nconst vec3 MIDDLES[{middles.Length}] = vec3[]({string.Join(", ",middles.Select(Vec))});\n")
+                +$"#define WHEEL_POSITION {names.Item1}\n#define WHEEL_NORMAL {names.Item2}\n#include \"{(file.Contains('/')?"":"pilot/")}rover-wheel.glsl\"\n#define {names.Item1} wheelPosition()\n#define {names.Item2} wheelNormal()\n{main}",StringComparison.Ordinal);
+            static string Vec(System.Numerics.Vector3 v)=>FormattableString.Invariant($"vec3({v.X:F7}, {v.Y:F7}, {v.Z:F7})");
+        });
+
+    /// <summary>Which wheel, and how far it has turned, in the one number of the push constants that a robot does not use.</summary>
+    public static float RolledWheel(int wheel,float roll)=>(16*wheel)+8+roll;
+
     // The functions of mars-clouds.glsl that can color the sky pass in place of dustySky. They need the atmosphere.
     public const string RegionalLithologyVariable = "PLANETARY_REGIONAL_LITHOLOGY";
     public const string ScopeFootprintVariable = "PLANETARY_SCOPE_FOOTPRINT";

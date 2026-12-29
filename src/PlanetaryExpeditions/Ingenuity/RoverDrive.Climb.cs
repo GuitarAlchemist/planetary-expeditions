@@ -18,7 +18,7 @@ internal sealed partial class RoverDrive
     private static readonly SolidRocks.Limit Barrier = new(RoverSuspension.Highest, 0, RoverSuspension.Highest);
 
     private float[] _lifts = new float[RoverSuspension.Wheels];
-    private RoverSuspension.Shape? _shape; // null on even ground
+    private RoverSuspension.Shape? _shape; // null on even ground with straight wheels
 
     /// <summary>Whether a rock stops the rover whatever way it comes: with its arms, only one higher than it goes over.</summary>
     public static bool Stops(SolidRocks.Rock rock) => (RoverSuspension.Enabled ? Barrier : Rocky).Stops(rock);
@@ -32,9 +32,21 @@ internal sealed partial class RoverDrive
     /// <summary>How much higher than on even ground each wheel stands, right then left, each from the rear, in metres.</summary>
     public IReadOnlyList<float> Lifts => _lifts;
 
-    private readonly record struct Standing(Matrix4x4 Pose, float Heading, float[] Lifts, RoverSuspension.Shape? Shape);
+    private readonly record struct Standing(Matrix4x4 Pose, float Heading, float[] Lifts, float[] Steers, bool Level, RoverSuspension.Shape? Shape);
 
     private RoverBlock Climb(Vector2 to, float heading)
+    {
+        var steers = Steered(to, heading, SteerRate);
+        var block = Climb(to, heading, steers);
+        if (block != RoverBlock.Rock || steers.AsSpan().SequenceEqual(_steers)) return block;
+        // A wheel that cannot turn its side to a rock goes on as it stands.
+        var rock = Rock;
+        if (Climb(to, heading, _steers) == RoverBlock.None) return RoverBlock.None;
+        Rock = rock;
+        return block;
+    }
+
+    private RoverBlock Climb(Vector2 to, float heading, float[] steers)
     {
         Rock = null;
         var from = new Vector2(Position.X, Position.Z);
@@ -47,15 +59,15 @@ internal sealed partial class RoverDrive
         foreach (var part in (ReadOnlySpan<float>)[1, .5f, .25f, .125f])
         {
             var turned = part == 1 ? heading : Heading + (turn * part);
-            if (Reach(part == 1 ? to : Vector2.Lerp(from, to, part), turned, out var pose) is var block and not RoverBlock.None) return block;
-            var (needed, rocks) = Rest(pose);
+            if (Reach(part == 1 ? to : Vector2.Lerp(from, to, part), turned, steers, out var pose) is var block and not RoverBlock.None) return block;
+            var (needed, rocks) = Rest(pose, steers);
             if (whole is null) (whole, under) = (needed, rocks);
             if (TooHigh(needed, rocks)) return RoverBlock.Rock;
             // A wheel that has to go up does not sink first. One that sinks takes its time, and while it does the others stand a little differently.
-            var lifts = Slowly(pose, needed, [.. _lifts.Select((lift, i) => whole[i] >= lift ? lift : lift - SinkRate)]);
+            var lifts = Slowly(pose, steers, needed, [.. _lifts.Select((lift, i) => whole[i] >= lift ? lift : lift - SinkRate)]);
             if (lifts.Where((lift, i) => lift > _lifts[i] + ClimbRate + Close).Any()) continue; // too steep for so long a step
-            block = Hold(pose, turned, lifts, out var there);
-            if (block == RoverBlock.None) Stand(there);
+            block = Hold(pose, turned, lifts, steers, out var there);
+            if (block == RoverBlock.None) Stand(there, to, heading);
             else if (Rock?.Part is > 0 and <= RoverSuspension.Wheels) continue; // nearly: a shorter step
             return block;
         }
@@ -66,9 +78,9 @@ internal sealed partial class RoverDrive
         {
             var lifts = _lifts.Select((lift, i) => MathF.Max(lift, MathF.Min(whole![i], lift + ClimbRate))).ToArray();
             foreach (var back in (ReadOnlySpan<float>)[0, .5f, 1])
-                if (Place(from - ((to - from) * back), Heading, out var pose) == RoverBlock.None && Hold(pose, Heading, lifts, out var there) == RoverBlock.None)
+                if (Place(from - ((to - from) * back), Heading, out var pose) == RoverBlock.None && Hold(pose, Heading, lifts, steers, out var there) == RoverBlock.None)
                 {
-                    Stand(there);
+                    Stand(there, to, heading);
                     return RoverBlock.None;
                 }
         }
@@ -80,26 +92,28 @@ internal sealed partial class RoverDrive
     // Not a tick: the whole way in small steps, each wheel as fast as it must, and all of it or nothing.
     private RoverBlock Leap(Vector2 from, Vector2 to, float turn, float heading, int looks)
     {
-        var (pose, start, lifts, shape, motion, arms) = (_pose, Heading, _lifts, _shape, Motion, Arms);
+        var (pose, start, lifts, shape, motion, arms, steers, necks, rolls) = (_pose, Heading, _lifts, _shape, Motion, Arms, _steers, Necks, (float[])_rolls.Clone());
         var leaving = _leaving.ToArray();
         for (var look = 1; look <= looks; look++)
         {
             var turned = look == looks ? heading : start + (turn * look / looks);
-            var block = Reach(look == looks ? to : Vector2.Lerp(from, to, (float)look / looks), turned, out var next);
+            var at = look == looks ? to : Vector2.Lerp(from, to, (float)look / looks);
+            var steered = Steered(at, turned, MathF.PI);
+            var block = Reach(at, turned, steered, out var next);
             var there = default(Standing);
             if (block == RoverBlock.None)
             {
-                var (needed, rocks) = Rest(next);
-                block = TooHigh(needed, rocks) ? RoverBlock.Rock : Hold(next, turned, needed, out there);
+                var (needed, rocks) = Rest(next, steered);
+                block = TooHigh(needed, rocks) ? RoverBlock.Rock : Hold(next, turned, needed, steered, out there);
             }
 
             if (block == RoverBlock.None)
             {
-                Stand(there);
+                Stand(there, at, turned);
                 continue;
             }
 
-            (_pose, Heading, _lifts, _shape, Motion, Arms) = (pose, start, lifts, shape, motion, arms);
+            (_pose, Heading, _lifts, _shape, Motion, Arms, _steers, Necks, _rolls) = (pose, start, lifts, shape, motion, arms, steers, necks, rolls);
             _leaving.UnionWith(leaving);
             return block;
         }
@@ -108,12 +122,12 @@ internal sealed partial class RoverDrive
     }
 
     // The ground there, and nothing on it that stops the rover at the first touch.
-    private RoverBlock Reach(Vector2 at, float heading, out Matrix4x4 pose)
+    private RoverBlock Reach(Vector2 at, float heading, float[] steers, out Matrix4x4 pose)
     {
         if (Place(at, heading, out pose) is var block and not RoverBlock.None) return block;
         foreach (var edge in _underside!.Outline(pose))
             if (!_rocks!.Covers(edge.X, -edge.Y)) return RoverBlock.UnknownRocks;
-        var shape = _shape ?? Suspension!.Solve(_lifts);
+        var shape = _shape is not null && steers == _steers ? _shape : Suspension!.Solve(_lifts, steers);
         for (var i = 0; i < _lifts.Length; i++)
             if (Suspension!.Touches(shape, i, pose, _rocks!, Barrier, _leaving) is { } wall)
             {
@@ -125,13 +139,13 @@ internal sealed partial class RoverDrive
     }
 
     // Each wheel up or down until it rests on something. A wheel that rises also swings ahead or back, so it takes a few rounds.
-    private (float[] Lifts, SolidRocks.Hit?[] Under) Rest(Matrix4x4 pose, float[]? least = null)
+    private (float[] Lifts, SolidRocks.Hit?[] Under) Rest(Matrix4x4 pose, float[] steers, float[]? least = null)
     {
         var lifts = (float[])_lifts.Clone();
         var under = new SolidRocks.Hit?[lifts.Length];
         for (var round = 0; round < 8; round++)
         {
-            var shape = Suspension!.Solve(lifts);
+            var shape = Suspension!.Solve(lifts, steers);
             var off = 0f;
             for (var i = 0; i < lifts.Length; i++)
             {
@@ -150,7 +164,7 @@ internal sealed partial class RoverDrive
     }
 
     // As they rest, but none lower than it can have sunk to by now.
-    private float[] Slowly(Matrix4x4 pose, float[] needed, float[] least) => needed.Where((lift, i) => lift < least[i]).Any() ? Rest(pose, least).Lifts : needed;
+    private float[] Slowly(Matrix4x4 pose, float[] steers, float[] needed, float[] least) => needed.Where((lift, i) => lift < least[i]).Any() ? Rest(pose, steers, least).Lifts : needed;
 
     private bool TooHigh(float[] lifts, SolidRocks.Hit?[] under)
     {
@@ -165,11 +179,11 @@ internal sealed partial class RoverDrive
     }
 
     /// <summary>The rover with its wheels just so high, or a little higher. Refused if a rock is in a wheel, an arm or the body, or if it leans too far.</summary>
-    private RoverBlock Hold(Matrix4x4 pose, float heading, float[] lifts, out Standing there)
+    private RoverBlock Hold(Matrix4x4 pose, float heading, float[] lifts, float[] steers, out Standing there)
     {
         there = default;
         lifts = (float[])lifts.Clone();
-        var shape = Suspension!.Solve(lifts);
+        var shape = Suspension!.Solve(lifts, steers);
         for (var round = 0; round < 4; round++)
         {
             // An arm that lags moves the other wheels a little: they follow, by millimetres. On the ground a leaning wheel stands on its rim.
@@ -186,7 +200,7 @@ internal sealed partial class RoverDrive
 
             if (off <= Close) break;
             if (most > 2 * SolidRocks.Touch) return RoverBlock.Rock;
-            shape = Suspension.Solve(lifts);
+            shape = Suspension.Solve(lifts, steers);
         }
 
         if (Rock is not null) return RoverBlock.Rock;
@@ -194,15 +208,18 @@ internal sealed partial class RoverDrive
         if (Rock is not null) return RoverBlock.Rock;
         var level = lifts.All(lift => lift < Close);
         if (!level && Vector3.TransformNormal(Vector3.UnitY, shape.Body * pose).Y < LeastUp) return RoverBlock.TooSteep;
-        there = new(pose, heading, level ? new float[lifts.Length] : lifts, level ? null : shape);
+        there = new(pose, heading, level ? new float[lifts.Length] : lifts, steers, level, level && shape.Necks is null ? null : shape);
         return RoverBlock.None;
     }
 
-    private void Stand(Standing there)
+    /// <param name="to">Where it was asked to go: that is the way its wheels turn. Null: a wheel comes to rest by itself.</param>
+    private void Stand(Standing there, Vector2? to = null, float heading = 0)
     {
-        (_pose, Heading, _lifts, _shape) = (there.Pose, there.Heading, there.Lifts, there.Shape);
-        Motion = _fromParked * (_shape is null ? _pose : _shape.Body * _pose);
-        Arms = _shape?.Arms.Select(arm => _fromParked * (arm * _pose)).ToArray();
+        Roll(there.Pose, there.Shape, there.Steers, to is { } place ? Way(place, heading) : null);
+        (_pose, Heading, _lifts, _steers, _shape) = (there.Pose, there.Heading, there.Lifts, there.Steers, there.Shape);
+        Motion = _fromParked * (there.Level ? _pose : _shape!.Body * _pose);
+        Arms = there.Level ? null : _shape!.Arms.Select(arm => _fromParked * (arm * _pose)).ToArray();
+        Necks = (there.Level ? Suspension!.Steer(_steers) : _shape!.Necks)?.Select(neck => _fromParked * (neck * _pose)).ToArray();
         if (_leaving.Count > 0) _leaving.RemoveWhere(id => Intruder(_leaving.Where(other => other != id).ToHashSet())?.Rock.Id != id);
     }
 
@@ -211,23 +228,24 @@ internal sealed partial class RoverDrive
     {
         if (_shape is null) return;
         (_lifts, _shape, Motion, Arms) = (new float[_lifts.Length], null, _fromParked * _pose, null);
+        (_steers, Necks) = (new float[_steers.Length], null);
     }
 
     /// <summary>With no key held, or refused, a wheel that was on its way comes to rest.</summary>
     private void SettleWheels()
     {
-        if (_shape is null || _rocks is null) return;
+        if (Arms is null || _shape is null || _rocks is null) return;
         var rock = Rock;
-        var (needed, _) = Rest(_pose);
+        var (needed, _) = Rest(_pose, _steers);
         if (needed.Where((lift, i) => lift < _lifts[i] - Close).Any()
-            && Hold(_pose, Heading, Slowly(_pose, needed, [.. _lifts.Select(lift => lift - SinkRate)]), out var there) == RoverBlock.None) Stand(there);
+            && Hold(_pose, Heading, Slowly(_pose, _steers, needed, [.. _lifts.Select(lift => lift - SinkRate)]), _steers, out var there) == RoverBlock.None) Stand(there);
         Rock = rock;
     }
 
     // A rock that is really in the rover as it stands, not one that carries it.
     private SolidRocks.Hit? Intruder(IReadOnlySet<int> known)
     {
-        var shape = _shape ?? Suspension!.Solve(_lifts);
+        var shape = _shape ?? Suspension!.Solve(_lifts, _steers);
         for (var i = 0; i < _lifts.Length; i++)
             if (Suspension!.Rest(shape, i, _pose, _rocks!, known) is (> SolidRocks.Touch, { } rock)) return rock;
         return Suspension!.Struck(shape, _pose, _rocks!, known);

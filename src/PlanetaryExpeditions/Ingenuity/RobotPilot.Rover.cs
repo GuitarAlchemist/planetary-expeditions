@@ -21,7 +21,12 @@ internal sealed partial class RobotPilot
         Func<Vector3>? helicopter = flight is not null ? () => flight.Position : heliVisible ? () => parkedHeli.Position : null;
         try
         {
-            return new RoverDrive(rover.Position, wheelContacts, ground, helicopter, Underside) { Suspension = RoverSuspension.Enabled ? Suspension : null };
+            return new RoverDrive(rover.Position, wheelContacts, ground, helicopter, Underside)
+            {
+                Suspension = RoverSuspension.Enabled ? Suspension : null,
+                Rolling = RoverSuspension.Rolls ? Suspension : null,
+                Steering = RoverSuspension.Enabled && RoverSuspension.Steers && Suspension is { CanSteer: true },
+            };
         }
         catch (InvalidDataException e)
         {
@@ -29,6 +34,9 @@ internal sealed partial class RobotPilot
             return null;
         }
     }
+
+    /// <summary>Where the parked mesh has the middles of its wheels, and which way their axles point: to the left.</summary>
+    internal (Vector3[] Middles, Vector3 Axle)? RoverAxles => Suspension is { } arms ? ([.. arms.Middles.Select(rover.Place)], Vector3.TransformNormal(Vector3.UnitX, rover.Basis)) : null;
 
     private RoverSuspension? _suspension;
     private bool _suspensionRead;

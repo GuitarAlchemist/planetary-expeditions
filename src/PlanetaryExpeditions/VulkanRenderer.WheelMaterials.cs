@@ -57,19 +57,24 @@ internal sealed unsafe partial class VulkanRenderer
         }
         wheelLayout=device.CreatePipelineLayout([shadowSetLayout,wheelSetLayout],
             [new VkPushConstantRange{StageFlags=VkShaderStageFlags.VertexBit|VkShaderStageFlags.FragmentBit,Size=ByteSize.Of<TerrainPush>()}],null);
-        var prefilteredReflection=Environment.GetEnvironmentVariable("PLANETARY_ROVER_WHEEL_REFLECTION")=="1";
+        var prefilteredReflection=WheelReflection;
+        wheelProbe=probe;
         var vertex=Shader(device,ShaderSources.Compile(PilotShader("ingenuity.vert"),ShaderKind.VertexShader));
         try
         {
             // Use the same existing opaque BRDF, explicit live-Sun scene fill,
             // and original tangent-space normals. No new light or shadow model.
-            var fragment=Shader(device,PilotShaderSources.WheelFragment(ShaderSources.Folder,probe,prefilteredReflection));
+            var fragment=Shader(device,WheelMaterialFragment());
             try{wheelPipeline=Pipeline(device,wheelLayout,renderPass,vertex,fragment);}
             finally{device.DestroyShaderModule(fragment,null);}
         }
         finally{device.DestroyShaderModule(vertex,null);}
         Console.WriteLine($"ROVER WHEEL MATERIALS: 3 pinned NASA asset layers, 256px mipmapped; 68016 triangles, probe={probe??"off"}; prefilteredReflection={prefilteredReflection && probe is null}.");
     }
+
+    private string? wheelProbe;
+    private static bool WheelReflection=>Environment.GetEnvironmentVariable("PLANETARY_ROVER_WHEEL_REFLECTION")=="1";
+    private byte[] WheelMaterialFragment()=>PilotShaderSources.WheelFragment(ShaderSources.Folder,wheelProbe,WheelReflection);
 
     // Only the two independently opt-in source spans change in the color draw.
     // The complete original stream still supplies shadows, wireframe and OFF.

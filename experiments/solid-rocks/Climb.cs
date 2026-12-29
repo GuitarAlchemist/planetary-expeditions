@@ -211,12 +211,12 @@ internal static partial class SolidRocksCheck
         var arms = robots.Suspension!;
         var next = 0;
         var whole = arms.Runs.All(r => r.First == next && r.Count > 0 && r.Count % 3 == 0 && (next += r.Count) > 0) && next == robots.RoverMesh().Length;
-        Check("every triangle of the drawn rover belongs to the body or to one arm", whole && arms.Runs.Select(r => r.Part).Distinct().Count() == 5, $"{arms.Runs.Length} runs; {string.Join(", ", arms.Runs.GroupBy(r => r.Part).OrderBy(g => g.Key).Select(g => $"{(g.Key == 0 ? "body" : "arm " + g.Key)} {g.Sum(r => r.Count) / 3}"))} triangles");
+        Check("every triangle of the drawn rover belongs to the body or to one arm", whole && arms.Runs.Select(r => r.Part).Distinct().Count() == 9, $"{arms.Runs.Length} runs; {string.Join(", ", arms.Runs.GroupBy(r => r.Part).OrderBy(g => g.Key).Select(g => $"{(g.Key == 0 ? "body" : g.Key <= RoverSuspension.Arms ? "arm " + g.Key : "neck " + (g.Key - RoverSuspension.Arms))} {g.Sum(r => r.Count) / 3}"))} triangles");
         // The rocker reaches from the bogie's joint to the front wheel, the bogie from the rear wheel to the middle one.
         var (drawn, at) = (robots.RoverMesh(), robots.CinemaAnchor!.Value);
         var ends = Enumerable.Range(1, 4).Select(part =>
         {
-            var own = arms.Runs.Where(r => r.Part == part && r.First < 394_515).SelectMany(r => Enumerable.Range(r.First, r.Count)).Select(v => drawn[v].Position - at).ToArray();
+            var own = arms.Runs.Where(r => (r.Part == part || r.Part == RoverSuspension.Arms + 1 + ((part - 1) / 2 * 2) + (part % 2)) && r.First < 394_515).SelectMany(r => Enumerable.Range(r.First, r.Count)).Select(v => drawn[v].Position - at).ToArray();
             return (Low: own.Aggregate(Vector3.Min), High: own.Aggregate(Vector3.Max));
         }).ToArray();
         Check("each arm of the model is whole, and on its own side", ends.Select((e, i) => (e, i)).All(a => (a.i < 2 ? a.e.High.X < 0 : a.e.Low.X > 0)
@@ -294,7 +294,7 @@ internal static partial class SolidRocksCheck
             foreach (var run in robots.Suspension!.Runs.Where(r => r.Part > 0 && r.First >= 394_515))
                 for (var v = run.First; v < run.First + run.Count; v++)
                 {
-                    var p = Vector3.Transform(mesh[v].Position, drive.Arms?[run.Part - 1] ?? drive.Motion!.Value);
+                    var p = Drawn(robots, drive, run, mesh[v].Position);
                     if (rocks.Top(p.X, p.Z) is { } top) worst = MathF.Max(worst, top - p.Y);
                 }
 

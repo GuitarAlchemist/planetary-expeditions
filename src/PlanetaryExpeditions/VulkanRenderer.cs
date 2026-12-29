@@ -731,6 +731,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         DestroyRobotHud();
         Destroy(pilotRover);
         DestroyFlightParts();
+        DestroyRolledWheels();
         DestroyMonocycle();
         Destroy(pilotHelicopter);
         Destroy(distant);

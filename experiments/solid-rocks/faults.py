@@ -9,15 +9,15 @@ only = [int(i) for i in sys.argv[sys.argv.index("--only") + 1].split(",")] if "-
 A = "src/PlanetaryExpeditions/"
 R, D, P, T = A + "Terrain/Rocks/SolidRocks.cs", A + "Ingenuity/RoverDrive.cs", A + "Ingenuity/RobotPilot.Rover.cs", A + "Terrain/TerrainTile.cs"
 F, G, W, H = A + "Ingenuity/DroneFlight.Rocks.cs", A + "Ingenuity/DroneFlight.cs", A + "Exploration/WalkCamera.cs", A + "Ingenuity/RobotPilot.Drone.cs"
-C, S = A + "Ingenuity/RoverDrive.Climb.cs", A + "Ingenuity/RoverSuspension.cs"
+C, S, N = A + "Ingenuity/RoverDrive.Climb.cs", A + "Ingenuity/RoverSuspension.cs", A + "Ingenuity/RoverDrive.Wheels.cs"
 faults = [
     ("the list misses the first stones", T, "mesh.Skip(firstRockVertex)", "mesh.Skip(firstRockVertex + 6000)"),
     ("the buried part counts as height", R, "if (ground(p.X, -p.Z) is { } g) height = MathF.Max(height, p.Y - g);", "height = high.Y - low.Y;"),
     ("only rocks of 25 cm stop the rover", D, "new(.05f, .15f, LargestGap)", "new(.25f, .15f, .25f)"),
     ("every pebble stops it", D, "new(.05f, .15f, LargestGap)", "new(.05f, 0, LargestGap)"),
     ("only the end of a step is looked at", D, "Math.Max(1, (int)MathF.Ceiling((Vector2.Distance(from, to)", "Math.Min(1, (int)MathF.Ceiling((Vector2.Distance(from, to)"),
-    ("a refused turn still turns", D, "            if (block != RoverBlock.None) return block;\n        }\n\n        (_pose", "            if (block != RoverBlock.None) { Heading = heading; return block; }\n        }\n\n        (_pose"),
-    ("the wheels move on while the body is refused", D, "            if (block != RoverBlock.None) return block;\n        }\n\n        (_pose", "            if (block != RoverBlock.None) { Motion = _fromParked * pose; return block; }\n        }\n\n        (_pose"),
+    ("a refused turn still turns", D, "            if (block != RoverBlock.None) return block;\n        }\n\n        Roll(", "            if (block != RoverBlock.None) { Heading = heading; return block; }\n        }\n\n        Roll("),
+    ("the wheels move on while the body is refused", D, "            if (block != RoverBlock.None) return block;\n        }\n\n        Roll(", "            if (block != RoverBlock.None) { Motion = _fromParked * pose; return block; }\n        }\n\n        Roll("),
     ("turning is not looked at", D, "if (_rocks is null || _underside is null) return RoverBlock.None;\n        foreach", "if (_rocks is null || _underside is null || pose.M31 != _pose.M31) return RoverBlock.None;\n        foreach"),
     ("unknown counts as free", D, "return RoverBlock.UnknownRocks;", "break;"),
     ("the rover's left and right are swapped for rocks", R, "Vector3 right = new(stand.M11, stand.M12, stand.M13)", "Vector3 right = -new Vector3(stand.M11, stand.M12, stand.M13)"),
@@ -62,16 +62,32 @@ faults = [
     ("the two rockers turn the same way", S, "side == 0 ? joints[3] : -joints[3]", "joints[3]"),
     ("a bogie turns around the wrong point", S, "new(0, Bogie.X, Bogie.Y)) * arms", "new(0, 0, 0)) * arms"),
     ("a leap looks only where it ends", C, "if (looks > 1) return Leap(from, to, turn, heading, looks);", ""),
-    ("half of a refused leap is taken", C, "            (_pose, Heading, _lifts, _shape, Motion, Arms) = (pose, start, lifts, shape, motion, arms);\n", ""),
-    ("a wheel hangs in the air when the keys are let go", C, "if (_shape is null || _rocks is null) return;", "return;"),
+    ("half of a refused leap is taken", C, "            (_pose, Heading, _lifts, _shape, Motion, Arms, _steers, Necks, _rolls) = (pose, start, lifts, shape, motion, arms, steers, necks, rolls);\n", ""),
+    ("a wheel hangs in the air when the keys are let go", C, "if (Arms is null || _shape is null || _rocks is null) return;", "return;"),
     ("turning on the spot it jumps up a rock", C, "LargestSideStep = LargestGap", "LargestSideStep = 1f"),
     ("rockers and bogies are mixed up", S, "+ (rocker ? 0 : 1);", "+ (rocker ? 1 : 0);"),
-    ("the front wheels go with the bogies", S, "+ (axle == 2 ? 0 : 1);", "+ (axle == 0 ? 0 : 1);"),
+    ("the front wheels go with the bogies", S, "+ (wheel % 3 == 2 ? 0 : 1);", "+ (wheel % 3 == 0 ? 0 : 1);"),
     ("only the middle of the tread feels rocks", S, "_radii[wheel], HalfWidth, Felt, leaving)", "_radii[wheel], .02f, Felt, leaving)"),
     ("unknown counts as free for the arms", C, "return RoverBlock.UnknownRocks;", "break;"),
     ("with the rocks gone it stays up", D, "if (_rocks is null) OnEvenGround();", ""),
     ("a rover put into a rock is lifted by it", D, ": Intruder(_leaving)) is", ": null) is"),
-    ("a wheel that sinks forgets the others", C, "needed.Where((lift, i) => lift < least[i]).Any() ? Rest(pose, least).Lifts : needed;", "[.. needed.Select((lift, i) => MathF.Max(lift, least[i]))];"),
+    ("a wheel that sinks forgets the others", C, "needed.Where((lift, i) => lift < least[i]).Any() ? Rest(pose, steers, least).Lifts : needed;", "[.. needed.Select((lift, i) => MathF.Max(lift, least[i]))];"),
+    ("the wheels turn the wrong way", N, "MathF.Sign(side) * d", "-MathF.Sign(side) * d"),
+    ("the wheels turn too fast", N, "d.Length() / wheels.Radii[i]", "d.Length() / (.9f * wheels.Radii[i])"),
+    ("up a rock a wheel turns only as far as it gets ahead", N, "d.Length() / wheels", "new Vector2(d.X, d.Z).Length() / wheels"),
+    ("on the spot all wheels turn the same way", N, "side = Vector2.Dot(way[i], new(MathF.Sin(steers[i]), MathF.Cos(steers[i])))", "side = 1"),
+    ("a refused wheel spins", C, "        var steers = Steered(to, heading, SteerRate);\n", "        var steers = Steered(to, heading, SteerRate); _rolls = [.. _rolls.Select(r => r + .1f)];\n"),
+    ("a wheel slides back down a rock", N, "is { } rock) side", "is { Depth: > 9 } rock) side"),
+    ("a wheel rolls up while it goes back down", N, "Vector3.Cross(middle - rock.Place, d)", "Vector3.Cross(d, middle - rock.Place)"),
+    ("the corner wheels are steered the wrong way", N, "Math.Clamp(along - _steers[i]", "Math.Clamp(-along - _steers[i]"),
+    ("the corner wheels are steered at once", N, "-most, most)", "-9, 9)"),
+    ("the corner wheels stay turned after a bend", N, "if (!Steering || Way(to, heading) is not { } way) return _steers;", "if (!Steering || heading == Heading || Way(to, heading) is not { } way) return _steers;"),
+    ("the rear wheels are steered like the front ones", N, "return _steers[i] + Math", "if (i % 3 == 0) along = -along;\n            return _steers[i] + Math"),
+    ("rocks are felt with straight wheels", S, "var axle = shape.AxleOf(wheel);\n        var up", "var axle = shape.Axle;\n        var up"),
+    ("a neck stays behind when its wheel is steered", S, "Arms + 1 + (middle.X < 0 ? 0 : 2) + neck : (middle", "(middle.X < 0 ? 1 : 3) + (neck == 1 ? 0 : 1) : (middle"),
+    ("front and rear necks are mixed up", S, "0 => wheel / 3 * 2, 2 => (wheel / 3 * 2) + 1", "2 => wheel / 3 * 2, 0 => (wheel / 3 * 2) + 1"),
+    ("a corner wheel is steered beside its middle", S, "CreateRotationY(steers[i], _middles[i])", "CreateRotationY(steers[i], _middles[i] + new Vector3(.05f, 0, 0))"),
+    ("a refused leap leaves the wheels turned", C, "necks, rolls);", "necks, _rolls);"),
 ]
 
 def run(slot, jobs):

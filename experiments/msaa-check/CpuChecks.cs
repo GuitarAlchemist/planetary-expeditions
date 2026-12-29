@@ -158,7 +158,7 @@ internal static class CpuChecks
             && Uses("NearInputGpuWitness.Run(") == 1
             && File.ReadAllText(Path.Combine(appRoot, "Program.cs")).Contains("if (args.Length == 2 && args[0] == \"--temporal-near-witness\")", StringComparison.Ordinal),
             "only the explicitly invoked offscreen diagnostic has its own 1x image, attachment and pipeline samples");
-        Check(Uses("layout, shadowPass,") == 2 && Uses("layout, shadowPass, shadowModule, fragment: null)") == 1 && Uses("layout, shadowPass, shadow.Value, fragment:null, instancePose:true)") == 1 && Uses("fragment: null)") == 1 && Uses("fragment:null, instancePose:true)") == 1, "only terrain and instanced flight depth pipelines use the single-sample shadow pass");
+        Check(Uses("layout, shadowPass,") == 3 && Uses("layout, shadowPass, shadowModule, fragment: null)") == 1 && Uses("layout, shadowPass, shadow.Value, fragment:null, instancePose:true)") == 1 && Uses("layout, shadowPass, shadow, fragment: null)") == 1 && Uses("fragment: null)") == 2 && Uses("fragment:null, instancePose:true)") == 1, "only terrain, turning wheels and instanced flight depth pipelines use the single-sample shadow pass");
     }
 
     // The app itself, with a scene that does not exist: whatever happens, it stops before any window or GPU.

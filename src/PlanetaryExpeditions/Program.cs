@@ -517,7 +517,7 @@ internal static partial class Program
             var roverMesh=robots.RoverMesh();
             var heliMesh=robots.HelicopterMesh();
             renderer.SetPilotRobots(roverMesh,heliMesh);
-            renderer.RoverRuns=RoverSuspension.Enabled?robots.Suspension?.Runs:null;
+            renderer.RoverRuns=RoverSuspension.Enabled||RoverSuspension.Rolls?robots.Suspension?.Runs:null;
             if(rangeEnabled&&heliMesh.Length>0)rangeHeli=new(heliMesh);
             if(rangeEnabled&&roverMesh.Length>0)rangeRover=new(roverMesh);
             if (Environment.GetEnvironmentVariable("PLANETARY_LOCAL_SOIL")=="1") renderer.SetLocalTerrainMaterial(robotAssets!);
@@ -547,6 +547,7 @@ internal static partial class Program
                 renderer.SetRoverMetalMaterials(metalPayload,robotAssets!,robots.MaterialMetalMesh(metalPayload),robots.RoverBodyVertexCount,
                     Environment.GetEnvironmentVariable("PLANETARY_ROVER_METAL_PBR_PROBE"));
             }
+            if(RoverSuspension.Rolls&&robots.RoverVisible&&robots.RoverAxles is {} axles)renderer.InitializeRoverWheels(axles.Middles,axles.Axle);
             // An explicit comparison camera takes precedence over the default robot staging view.
             if (options.ViewPath is null) stage = robots.View(stage,robotView);
         }
@@ -1340,7 +1341,7 @@ internal static partial class Program
                         var before = (drive.Blocked, drive.Rock?.Rock.Id, drive.Rock?.Part);
                         if(remoteRobots is not null)remoteRobots.UpdateRover(dt,roverControls!.Read(),RobotRemoteAllowed(),roverControls.IsInteracting);
                         else drive.Update(dt, roverControls!.Read());
-                        (renderer.RoverMotion, renderer.RoverArms) = (drive.Motion, drive.Arms);
+                        (renderer.RoverMotion, renderer.RoverArms, renderer.RoverNecks, renderer.RoverRolls) = (drive.Motion, drive.Arms, drive.Necks, drive.Rolls);
                         var rig = drive.Camera(dt);
                         camera.SetView(rig.Eye, rig.Target);
                         if (before != (drive.Blocked, drive.Rock?.Rock.Id, drive.Rock?.Part))

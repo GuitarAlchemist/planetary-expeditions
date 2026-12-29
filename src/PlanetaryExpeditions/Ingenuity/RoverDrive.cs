@@ -9,7 +9,7 @@ internal enum RoverBlock { None, UnknownGround, UnevenGround, TooSteep, Helicopt
 /// Drives the virtual Perseverance slowly over the measured ground. The state only changes in fixed ticks, so the same
 /// sticks always give the same route. A step that would leave a wheel or the belly without known ground is not taken.
 /// Nor is one that would put a rock inside a wheel or the body: with its arms it goes over the rock if it can, else it stops.
-/// This is an illustration, about ten times faster than the real rover. Weight, grip and slip are not in it, and the wheels are not seen to turn.
+/// This is an illustration, about ten times faster than the real rover. Weight, grip and slip are not in it.
 /// </summary>
 internal sealed partial class RoverDrive
 {
@@ -280,6 +280,7 @@ internal sealed partial class RoverDrive
             if (block != RoverBlock.None) return block;
         }
 
+        Roll(pose, null, _steers, Way(to, heading));
         (_pose, Heading, Motion) = (pose, heading, _fromParked * pose);
         if (_leaving.Count > 0) _leaving.RemoveWhere(id => !StandsIn(id));
         return RoverBlock.None;
