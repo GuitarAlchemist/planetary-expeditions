@@ -7,6 +7,7 @@ using PlanetaryExpeditions;
 /// <summary>
 /// The list of places, without a window or a GPU. Alone: the list itself, its keys, the low camera and the rock registry.
 /// With the folder of the places, and Jezero's tile and bricks: every place read as the app reads it, and flown.
+/// With a built app's shaders folder last: what the shaders of the bricks read, against what is bound.
 /// </summary>
 internal static class SitesCheck
 {
@@ -21,6 +22,12 @@ internal static class SitesCheck
         Registry();
         if (args.Length > 0) foreach (var entry in SiteCatalog.All) Place(entry, args[0]);
         if (args.Length > 2) BricksStones(args[1], args[2]);
+        if (args.Length > 3)
+        {
+            foreach (var entry in SiteCatalog.All) if (entry.Load(Path.Combine(args[0], entry.Folder)).Bricks is { } site) SiteShaders.Check(entry.Id, site, Path.GetFullPath(args[3]), Check);
+            SiteShaders.Check("jezero", SiteBricks.Load(args[2], TerrainTile.Load(args[1]).SamplesSha256), Path.GetFullPath(args[3]), Check);
+        }
+
         Console.WriteLine($"{(_failed == 0 ? "PASS" : "FAIL")} {_passed} of {_passed + _failed} checks of the places{(args.Length > 0 ? "" : "; the measured places need their folder")}.");
         return _failed == 0 ? 0 : 1;
     }

@@ -30,10 +30,16 @@ internal static class SiteCatalog
             ("camera only", "caméra seule"), Hellas),
         new("argyre-galle", "argyre-galle", ("Argyre, Galle crater", "Argyre, cratère Galle"), SiteAccess.CameraOnly,
             ("camera only", "caméra seule"), Argyre),
+        new("opportunity-eagle", "opportunity-eagle", ("Meridiani, Eagle crater", "Meridiani, cratère Eagle"), SiteAccess.CameraOnly,
+            ("camera only: not for walking yet", "caméra seule : marche pas encore ouverte ici"), Eagle),
+        new("phoenix", "phoenix", ("Arctic plain, Phoenix", "Plaine arctique, Phoenix"), SiteAccess.CameraOnly,
+            ("camera only: not for walking yet", "caméra seule : marche pas encore ouverte ici"), Phoenix),
     ];
 
     // The bricks were made for these very samples.
     private const string DeltaSamples = "ff5ea8e8e4795660139d675b68d83344b3febfd7daccf81a893ed1ace75c8e6f";
+    private const string EagleSamples = "bd421893b5d8c6435d44d10eaff4ceef7ed35759ce59a8a5b1c956ad1fa0ac93";
+    private const string PhoenixSamples = "8bbd805cf6292a27b654670050df246bf18763b96ea7bacd88eef442421b654f";
     private const string HellasSamples = "76838e5dc5c6706a014b7af4e547a499469d0723dc9dc0b3f6ffb4e232aa712c";
 
     /// <summary>
@@ -108,6 +114,40 @@ internal static class SiteCatalog
                 french ? "RÉEL : relief HiRISE à 1 m, clarté et dalles vues d'orbite" : "REAL: HiRISE relief, 1 m; brightness and slabs seen from orbit",
                 french ? "INVENTÉ : pierres et grain. Le relief s'arrête à 300 m" : "INVENTED: stones and grain. The relief ends 300 m away",
             ],
+        };
+    }
+
+    /// <summary>From where Opportunity's lander stood, towards the bright outcrop.</summary>
+    private static SiteScene Eagle(string folder) => Landing(folder, "opportunity-eagle", EagleSamples, -1386.36, (
+        "760eead8e9b83212c02706526bcd8e400abb460b9e0487f7327734eb889d3b33", "0148a6563c0968254081910ce6ddf6a9823722c9cca93e6996ad93a10de9a761"), new(250, 30), new(0, 0), 1.7f, 315,
+        french => french ? "PUBLIÉ : teintes. LU D'ORBITE : roche claire. INVENTÉ : pierres, grain" : "PUBLISHED: hues. READ FROM ORBIT: bright rock. INVENTED: stones, grain",
+        french => french ? "RELIEF RÉEL : HiRISE à 1 m, qui adoucit le cratère ; MOLA recalée au nord" : "REAL RELIEF: HiRISE, 1 m, which smooths the crater; MOLA brought to its level to the north");
+
+    /// <summary>
+    /// Beside Phoenix's lander, whose own hump is in the relief. The published grid is polar and kept as it is, so that no height
+    /// is resampled: here "north" is the grid's, and true north lies at azimuth 126.
+    /// </summary>
+    private static SiteScene Phoenix(string folder) => Landing(folder, "phoenix", PhoenixSamples, -4131.32, (
+        "de37b967e87b82d15d75cba805c987b124765558d17a529ac90e97ed8ae7e9d5", "cf93041e7bddc68d49ed5ea4c25819a204d33a09685f49b630e3e12ea4171d99"), new(35, 20), new(-12, -9), 2f, 125.75f,
+        french => french ? "PUBLIÉ : part des pierres. LU D'ORBITE : polygones. SUPPOSÉ : teintes, grain" : "PUBLISHED: share of stones. READ FROM ORBIT: polygons. ASSUMED: hues, grain",
+        french => french ? "RELIEF RÉEL : HiRISE à 1 m, grille polaire ; la bosse au départ est l'atterrisseur" : "REAL RELIEF: HiRISE, 1 m, polar grid; the hump at the start is the lander itself");
+
+    /// <summary>A landing place with bricks: the measured tile, then 4 m and 40 m grids to the horizon, and a camera at a lander's height.</summary>
+    private static SiteScene Landing(string folder, string id, string samples, double elevation, (string Tour, string Horizon) far, LightingSettings sun, Vector2 start, float eyeHeight, float bearing, Func<bool, string> look, Func<bool, string> relief)
+    {
+        var tile = Tile(Path.Combine(folder, id + ".json"), samples);
+        var bricks = Path.Combine(folder, "briques");
+        var mesh = tile.RegionalNativeGroundMesh();
+        var (low, high) = (new Vector2(mesh.Min(v => v.Position.X), -mesh.Max(v => v.Position.Z)), new Vector2(mesh.Max(v => v.Position.X), -mesh.Min(v => v.Position.Z)));
+        var up = tile.DrawnHeight(start.X, start.Y) ?? throw new InvalidDataException("no relief at the start");
+        var (sin, cos) = MathF.SinCos(float.DegreesToRadians(bearing));
+        var view = new TileView(tile.DrawnHeight, low, high, Geometry.World(start.X, start.Y, up + eyeHeight), Geometry.World(sin, cos, -.12f), ceiling: 30, fieldOfView: float.DegreesToRadians(43));
+        return new()
+        {
+            Id = id, Near = mesh, Around = [.. Tile(Path.Combine(folder, "tour.json"), far.Tour).BuildDistantMesh(2), .. Tile(Path.Combine(folder, "horizon.json"), far.Horizon).BuildDistantMesh(1)],
+            View = view, Sun = sun, Shadow = (eye, texels) => FollowingShadow(eye, sun, texels),
+            Look = SiteLook.Bricks, Bricks = SiteBricks.Load(bricks, samples), BricksFolder = bricks,
+            Lines = french => [Where(id, french, elevation + view.Eye.Y), Air(french, view.AboveRelief, view.Stopped), look(french), relief(french)],
         };
     }
 

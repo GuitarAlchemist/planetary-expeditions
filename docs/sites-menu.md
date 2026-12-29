@@ -18,6 +18,8 @@ scene: **F5**, the list of places. Without it nothing is read, no key is taken a
 | Olympus Mons, Pangboche | camera, 5 m clear | camera only |
 | Hellas, banded terrain | camera, 5 m clear | camera only; colour, stones and grain assumed; the step to the west is in the data |
 | Argyre, Galle crater | camera, 5 m clear | camera only; tones of a ground photo taken at Gale; the refused false hill stays refused |
+| Meridiani, Eagle crater | low camera, 1.6 m clear | camera only here; hues and albedos published for this very place, stones and grain invented |
+| Arctic plain, Phoenix | low camera, 1.6 m clear | camera only here; the published grid is polar and kept: true north lies at azimuth 126; hues assumed |
 
 With `PLANETARY_JEZERO_PLACES=1` and the globe on, the list also opens the map of the 29 places. It is a map to read.
 
@@ -42,6 +44,7 @@ one in the way every ten metres or so. `PLANETARY_ROCK_CONTACT=0` still turns al
 
 ## Checks
 
-- `dotnet run --project experiments/sites-check -c Release -- [PLACES [JEZERO.json BRICKS]]`: no window.
+- `dotnet run --project experiments/sites-check -c Release -- [PLACES [JEZERO.json BRICKS [SHADERS]]]`: no window. With the built app's
+  `shaders` folder it also compiles the bricks' two shaders and compares the textures they read with those the renderer binds.
 - `PLANETARY_SITES_TOUR=1` with `--capture-dir`: from every place to every other, once each way. A place must be the same
   picture wherever one comes from, and Jezero the picture it was. Writes `tour.jsonl` with the memory at each step.
