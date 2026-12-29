@@ -541,6 +541,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }
 
         cb.EndRenderPass();
+        DrawCloseShadow(cb, push);
         Stamp(cb, 1);
 
         var clears = stackalloc VkClearValue[2];

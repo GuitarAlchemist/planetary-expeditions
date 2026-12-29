@@ -161,6 +161,19 @@ internal sealed class MeasuredPlace
         return null;
     }
 
+    /// <summary>Whether a picture gives the brightness of the nearest post of the grids around.</summary>
+    public bool Pictured(double east, double north)
+    {
+        for (var level = 0; level < _up.Length; level++)
+        {
+            var (post, last) = (Place.Around[level].PostMeters, Place.Around[level].Posts - 1);
+            var (c, r) = ((int)Math.Round((east + Half(level)) / post), (int)Math.Round((Half(level) - north) / post));
+            if (c >= 0 && r >= 0 && c <= last && r <= last) return _tone[level + 1] is { } picture && picture[(r * (last + 1)) + c] != 0;
+        }
+
+        return false;
+    }
+
     /// <summary>The view the place opens on. The start must be on the ground itself.</summary>
     public Stage Stage(float walkSpeed, IWalkContact contact)
     {

@@ -39,7 +39,7 @@ internal sealed unsafe partial class VulkanRenderer
         device.WaitIdle();
         var kept = new BricksKept([.. siteTextures], siteSampler, siteSetLayout, sitePool, siteSet, siteLayout, siteGround, siteStonesLook, siteStones, siteReady, SiteTuner, texturedTerrainReady, RockToneGain, Shadows);
         (siteReady, siteStones, SiteTuner, texturedTerrainReady) = (false, null, null, false);
-        (RockToneGain, Shadows, dustyPlace) = (1, true, scene.Look == SiteLook.Bricks);
+        (RockToneGain, Shadows, dustyPlace) = (1, true, scene.Look == SiteLook.Bricks && !scene.ClearAir);
         GpuMesh? near = null, around = null, sky = null;
         VkPipeline? look = null;
         try
@@ -50,7 +50,7 @@ internal sealed unsafe partial class VulkanRenderer
             sky = Upload(DaySkyGradient.Vertices(DaySkyGradient.Sample(toSun.Y)));
             var fragment = Shader(device, scene.Look switch
             {
-                SiteLook.Plain => ShaderSources.Compile(Path.Combine(ShaderSources.Folder, "terrain.frag"), Brutal.ShaderCApi.ShaderKind.FragmentShader),
+                _ when scene.Look == SiteLook.Plain || scene.ClearAir => ShaderSources.Compile(Path.Combine(ShaderSources.Folder, "terrain.frag"), Brutal.ShaderCApi.ShaderKind.FragmentShader),
                 SiteLook.ThinAir => PlaceAir.Fragment(ShaderSources.Folder, scene.AnchorElevation),
                 _ => PilotShaderSources.Terrain(ShaderSources.Folder, dust: false, grain: false, atmosphere: true),
             });
@@ -59,6 +59,7 @@ internal sealed unsafe partial class VulkanRenderer
             if (scene.Bricks is { } bricks) SetSiteBricks(bricks);
             PlaceBytes = ((long)near.Count + (around?.Count ?? 0) + sky.Count + (siteStones?.Count ?? 0)) * sizeof(Vertex)
                 + (scene.Bricks is { } b ? b.Near.Texels.LongLength + b.Far.Texels.LongLength + b.StoneCells.Texels.LongLength : 0);
+            if (scene.Dress is { } dress) PlaceBytes += SetSiteDress(dress);
             visited = new(near, around, sky, look.Value, kept);
         }
         catch
@@ -81,6 +82,7 @@ internal sealed unsafe partial class VulkanRenderer
     {
         device.WaitIdle();
         DestroySiteBricks();
+        DestroySiteDress();
         jezero.Textures.CopyTo(siteTextures, 0);
         (siteSampler, siteSetLayout, sitePool, siteSet, siteLayout) = (jezero.Sampler, jezero.SetLayout, jezero.Pool, jezero.Set, jezero.Layout);
         (siteGround, siteStonesLook, siteStones, siteReady, SiteTuner) = (jezero.Ground, jezero.Stones, jezero.StoneMesh, jezero.Ready, jezero.Tuner);
@@ -137,6 +139,7 @@ internal sealed unsafe partial class VulkanRenderer
         if (visited is not { } place) return false;
         Draw(cb, place.Near);
         if (siteStones is not null) Draw(cb, siteStones);
+        if (dressStones is not null) Draw(cb, dressStones);
         return true;
     }
 
@@ -154,7 +157,7 @@ internal sealed unsafe partial class VulkanRenderer
             ClearDepth();
         }
 
-        Ground(push, place.Near);
+        if (!DrawDressed(cb, push, place.Near)) Ground(push, place.Near);
         if (siteReady && siteStones is not null)
         {
             BindSite(cb, push, siteStonesLook);

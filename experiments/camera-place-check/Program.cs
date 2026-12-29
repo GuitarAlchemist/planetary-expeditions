@@ -32,12 +32,12 @@ finally
 Check("the app opens Pangboche and nothing else", CameraPlace.Known is [{ Id: "olympus-pangboche" }], string.Join(", ", CameraPlace.Known.Select(k => k.Id)));
 foreach (var file in args)
 {
-    ImmutableArray<CameraPlaceProfile> measured = [CameraPlaceProfile.Pangboche, CameraPlaceProfile.Hellas, CameraPlaceProfile.Argyre];
+    ImmutableArray<CameraPlaceProfile> measured = [CameraPlaceProfile.Pangboche, CameraPlaceProfile.Hellas, CameraPlaceProfile.Argyre, CameraPlaceProfile.ArgyreFine];
     var id = CameraPlace.LoadForChecks(file, measured).Place.Id;
     Everything(id, file, measured);
     if (id != CameraPlaceProfile.Pangboche.Id) Check($"{id}: the app refuses it, on hold", Fails(() => CameraPlace.Load(file), "knows no camera-only place"), "only the checks know it");
     Measured(file, measured.Single(k => k.Id == id), measured);
-    if (id == CameraPlaceProfile.Argyre.Id) FalseHill(file, CameraPlaceProfile.Argyre);
+    if (measured.Single(k => k.Id == id) is { Refused.IsEmpty: false } holed) FalseHill(file, holed);
 }
 
 Console.WriteLine($"{passed} PASS, {failed} FAIL");
@@ -100,7 +100,8 @@ void Relief(string which, CameraPlace place, Raw raw)
             }
         }
 
-        Check($"{which}: no lone spike in the grid of {step} m", most < 0.5 * step, $"the loneliest post is {most:F1} m past its eight neighbours");
+        // A grid of 2 m shows single blocks of a broken cliff: there, 2 m is allowed. A hole blended in stands far more out.
+        Check($"{which}: no lone spike in the grid of {step} m", most < Math.Max(0.5 * step, 2), $"the loneliest post is {most:F1} m past its eight neighbours");
     }
 }
 
@@ -345,7 +346,7 @@ void Measured(string path, CameraPlaceProfile place, ImmutableArray<CameraPlaceP
     var raw = new Raw(path);
     Check($"{place.Id}: opens over its own post", Math.Abs(east - (raw.FirstEast + (place.OpeningColumn * raw.PerColumn))) < 1e-4 && Math.Abs(north - (raw.FirstNorth + (place.OpeningRow * raw.PerRow))) < 1e-4, $"{east:F2} m east, {north:F2} m north of the anchor, {stage.Eye.Y - raw.Drawn(east, north):F2} m above the relief");
     var here = Path.GetDirectoryName(Path.GetFullPath(path))!;
-    var (posts, apart) = (0, 0);
+    var (posts, apart, worst) = (0, 0, 0f);
     for (var i = 1; i < place.Around.Length; i++)
     {
         var (g, h, a, b) = (place.Around[i - 1], place.Around[i], raw.Levels[i - 1].Up, raw.Levels[i].Up);
@@ -357,12 +358,15 @@ void Measured(string path, CameraPlaceProfile place, ImmutableArray<CameraPlaceP
             for (var x = -half; x <= half; x++, posts++)
             {
                 var (p, q) = (((((g.Posts - 1) / 2) + (y * ratio)) * g.Posts) + ((g.Posts - 1) / 2) + (x * ratio), ((c + y) * h.Posts) + c + x);
-                if (a[p] != b[q] || m[p] != n[q]) apart++;
+                // A grid of 2 m reads the product's own posts; the others read means of 16 x 16 of them. So here, and only here, two true heights differ.
+                var single = g.PostMeters < 5;
+                if (single) worst = Math.Max(worst, Math.Abs(a[p] - b[q]));
+                if ((single ? Math.Abs(a[p] - b[q]) > 6 : a[p] != b[q]) || m[p] != n[q]) apart++;
             }
         }
     }
 
-    Check($"{place.Id}: grids and masks are the same where they share a post", apart == 0, $"{posts} shared posts, {apart} apart");
+    Check($"{place.Id}: grids and masks are the same where they share a post", apart == 0, $"{posts} shared posts, {apart} apart{(worst > 0 ? FormattableString.Invariant($"; between single posts and means of 16, {worst:F2} m at worst, 6 allowed") : "")}");
 }
 
 // The hill that is not there: counted again here by another road, held against the description of the ground set, and put back to be refused.
@@ -393,7 +397,7 @@ void FalseHill(string path, CameraPlaceProfile place)
         }
     }
 
-    Check($"{place.Id}: the masks leave that area out", taken == 0 && count.SequenceEqual(area.Posts), $"{string.Join(", ", count)} posts of 20 m, 100 m and 1 km, none from the product");
+    Check($"{place.Id}: the masks leave that area out", taken == 0 && count.SequenceEqual(area.Posts), $"{string.Join(", ", count)} posts, finest grid first, none from the product");
     folder = Directory.CreateTempSubdirectory("planetary-camera-place-").FullName;
     try
     {

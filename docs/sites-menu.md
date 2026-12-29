@@ -15,9 +15,9 @@ scene: **F5**, the list of places. Without it nothing is read, no key is taken a
 | Jezero, arrival | walk and drive | the ordinary scene; its bricks still come from `PLANETARY_SITE_BRICKS` |
 | Jezero, front of the delta | low camera, 1.6 m clear | walking not decided; the relief ends about 300 m away |
 | Valles Marineris, Candor | look around only | walking on hold: `StandingView` has no step to take |
-| Olympus Mons, Pangboche | camera, 5 m clear | camera only |
+| Olympus Mons, Pangboche | camera, 5 m clear of the relief, 1 m over the boulders | camera only; with its bricks: boulders and hue read from orbit, their shape, the small stones and the grain invented; no dust drawn in the air |
 | Hellas, banded terrain | camera, 5 m clear | camera only; colour, stones and grain assumed; the step to the west is in the data |
-| Argyre, Galle crater | camera, 5 m clear | camera only; tones of a ground photo taken at Gale; the refused false hill stays refused |
+| Argyre, Galle crater | camera, 5 m clear | camera only; cliff from a grid of 2 m; light and dark of the ground from the HiRISE photo at 28 cm; hue, stones, crust and fine grain assumed; the refused false hill stays refused |
 | Meridiani, Eagle crater | low camera, 1.6 m clear | camera only here; hues and albedos published for this very place, stones and grain invented |
 | Arctic plain, Phoenix | low camera, 1.6 m clear | camera only here; the published grid is polar and kept: true north lies at azimuth 126; hues assumed |
 
@@ -41,6 +41,13 @@ leaving frees them. `PLANETARY_SITE_BRICKS_LIVE=1` follows the `site.json` of th
 
 With the robots loaded, the bricks' own stones are added to the list the rover stops at (`SiteStones.cs`). There are many:
 one in the way every ten metres or so. `PLANETARY_ROCK_CONTACT=0` still turns all of it off.
+
+## Candor's look
+
+With the folder `valles-candor/aspect` Candor is dressed; without it, bare as before. `Sites/Dress` brings an earlier picture study of Candor to the visit: painted ground, 458 boulders placed from
+two orbital photos, invented smaller stones, hills out to 900 m and a second shadow map of 7 mm texels around the start. The
+drawing code and the surface are that study's, unchanged; the frame, the reading of the files and the way out are new. All
+ten files are known to the byte. The relief, the walk and its stop never see any of it. Nothing of it exists at other places.
 
 ## Checks
 

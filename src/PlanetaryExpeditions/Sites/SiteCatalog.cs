@@ -41,27 +41,77 @@ internal static class SiteCatalog
     private const string EagleSamples = "bd421893b5d8c6435d44d10eaff4ceef7ed35759ce59a8a5b1c956ad1fa0ac93";
     private const string PhoenixSamples = "8bbd805cf6292a27b654670050df246bf18763b96ea7bacd88eef442421b654f";
     private const string HellasSamples = "76838e5dc5c6706a014b7af4e547a499469d0723dc9dc0b3f6ffb4e232aa712c";
+    private const string ArgyreSamples = "fc273b07aaf9653f134ff5ef9fefeeb671f410caf1dbc1b21e48ca8b702843c7";
 
     /// <summary>
-    /// Argyre's ground as the eye would see it: the tones of NASA's ground photo PIA16800, its "natural" panel, taken at
-    /// Gale. Red over blue 1.85 on screen, in the light of the ordinary ground. A guide to the tones of Mars, not a measure of this place.
+    /// The sealed place, its camera and its relief as they were. With its bricks beside them, the ground also carries what two orbital
+    /// photos show: its tone, its hue, and the real boulders, one by one. Without them, the bare ground as before.
     /// </summary>
-    internal static readonly Vector3 NaturalGround = Natural(1f, .767f, .541f);
+    private static SiteScene Pangboche(string folder)
+    {
+        const string id = "olympus-pangboche";
+        var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "olympus-pangboche-camera.json"));
+        var bricks = Path.Combine(folder, "briques");
+        if (!Directory.Exists(bricks))
+        {
+            return FromPlace(place, id, new(250, 30), ("ILLUSTRATIVE: colors, sky, sun", "ILLUSTRATIF : couleurs, ciel, Soleil"),
+                ("REAL RELIEF: HiRISE, 1 m then 20 m; MOLA far away, a step where they meet", "RELIEF RÉEL : HiRISE à 1 m, puis 20 m ; MOLA au loin, décrochement au raccord"));
+        }
 
-    private static SiteScene Pangboche(string folder) => FromPlace(CameraPlace.LoadForTheMenu(Path.Combine(folder, "olympus-pangboche-camera.json")), "olympus-pangboche", new(250, 30), null,
-        ("ILLUSTRATIVE: colors, sky, sun", "ILLUSTRATIF : couleurs, ciel, Soleil"),
-        ("REAL RELIEF: HiRISE, 1 m then 20 m; MOLA far away, a step where they meet", "RELIEF RÉEL : HiRISE à 1 m, puis 20 m ; MOLA au loin, décrochement au raccord"));
+        Same(place.Place.Id, id);
+        var site = SiteBricks.Load(bricks, place.Place.Square.Sha256);
+        var camera = new PlaceCamera(place, new StoneTops(site.Stones).Clear);
+        var sun = new LightingSettings(250, 30);
+        return new()
+        {
+            Id = id, Near = Mesh(place.BuildSquare()), Around = place.BuildAround(), View = new PlaceView(camera), Sun = sun,
+            Shadow = (eye, texels) => FollowingShadow(eye, sun, texels, BoulderShadows(camera.AboveRelief, camera.Stage.ShadowRadius)),
+            Look = SiteLook.Bricks, ClearAir = true, Bricks = site, BricksFolder = bricks,
+            Lines = french =>
+            [
+                Where(id, french, place.Elevation(camera.Eye.X, -camera.Eye.Z, camera.Eye.Y)), Air(french, camera.AboveRelief, camera.Stopped),
+                french ? "LU D'ORBITE : place et taille des blocs, teinte du sol. INVENTÉ : leur forme, petites pierres, grain" : "READ FROM ORBIT: where boulders stand, their size, the ground's hue. INVENTED: their shape, small stones, grain",
+                french ? "RELIEF RÉEL : HiRISE à 1 m, puis 20 m ; MOLA au loin, décrochement au raccord" : "REAL RELIEF: HiRISE, 1 m then 20 m; MOLA far away, a step where they meet",
+            ],
+        };
+    }
 
-    private static SiteScene Argyre(string folder) => FromPlace(CameraPlace.LoadForTheMenu(Path.Combine(folder, "argyre-galle-camera.json")), "argyre-galle", new(300, 21), NaturalGround,
-        ("NATURAL TONES from a photo taken at Gale, not here. ILLUSTRATIVE: sky", "TEINTES NATURELLES d'une photo prise à Gale, pas ici. ILLUSTRATIF : ciel"),
-        ("REAL RELIEF: HiRISE, 1 m then 20 m; MOLA far away. Sun of the HiRISE photo", "RELIEF RÉEL : HiRISE à 1 m, puis 20 m ; MOLA au loin. Soleil de la photo HiRISE"));
+    // Boulders of one to seven metres throw their shadows farther than the 60 m that small stones need: sharp near the ground, the whole square from high up.
+    private static float BoulderShadows(float above, float whole) => above < 25 ? 110 : above < 60 ? 200 : whole;
 
-    private static SiteScene FromPlace(CameraPlace place, string id, LightingSettings sun, Vector3? ground, (string En, string Fr) look, (string En, string Fr) relief)
+    /// <summary>
+    /// As at Hellas: the camera and the far relief of the sealed profile, and under it the whole measured tile, which the bricks were made
+    /// for. The cliff is drawn from a grid of 2 m. Its shade is the sun of the HiRISE photo, 15:54 there.
+    /// </summary>
+    private static SiteScene Argyre(string folder)
+    {
+        const string id = "argyre-galle";
+        var sun = new LightingSettings(300, 21);
+        var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "argyre-galle-2m-camera.json"));
+        Same(place.Place.Id, CameraPlaceProfile.ArgyreFine.Id);
+        var tile = Tile(Path.Combine(folder, "argyre-galle.json"), ArgyreSamples);
+        SameSquare(File.ReadAllBytes(Path.Combine(folder, place.Place.Square.Name)), 512, File.ReadAllBytes(Path.Combine(folder, "argyre-galle.f32")), 641, 64, ArgyreSamples);
+        var bricks = Path.Combine(folder, "briques");
+        var camera = new PlaceCamera(place);
+        return new()
+        {
+            Id = id, Near = tile.RegionalNativeGroundMesh(), Around = place.BuildAround(), View = new PlaceView(camera), Sun = sun,
+            Shadow = (eye, texels) => FollowingShadow(eye, sun, texels),
+            Look = SiteLook.Bricks, Bricks = SiteBricks.Load(bricks, ArgyreSamples), BricksFolder = bricks,
+            Lines = french =>
+            [
+                Where(id, french, place.Elevation(camera.Eye.X, -camera.Eye.Z, camera.Eye.Y)), Air(french, camera.AboveRelief, camera.Stopped),
+                french ? "SUPPOSÉ : teinte, pierres, croûte, grain. RÉEL : relief, dessin du sol, contraste accentué" : "ASSUMED: hue, stones, crust, grain. REAL: relief, drawing of the ground, contrast raised",
+                french ? "HiRISE à 1 m, puis 2 m et 20 m ; MOLA au loin. Soleil de la photo HiRISE" : "HiRISE, 1 m, then 2 m and 20 m; MOLA far away. Sun of the HiRISE photo",
+            ],
+        };
+    }
+
+    private static SiteScene FromPlace(CameraPlace place, string id, LightingSettings sun, (string En, string Fr) look, (string En, string Fr) relief)
     {
         Same(place.Place.Id, id);
         var camera = new PlaceCamera(place);
         var (near, around) = (Mesh(place.BuildSquare()), place.BuildAround());
-        if (ground is { } tone) (near, around) = (Toned(near, tone), Toned(around, tone));
         return new()
         {
             Id = id, Near = near, Around = around, View = new PlaceView(camera), Sun = sun,
@@ -77,7 +127,7 @@ internal static class SiteCatalog
         var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "hellas-rubans-camera.json"));
         Same(place.Place.Id, id);
         var tile = Tile(Path.Combine(folder, "hellas-rubans.json"), HellasSamples);
-        SameSquare(File.ReadAllBytes(Path.Combine(folder, place.Place.Square.Name)), 512, File.ReadAllBytes(Path.Combine(folder, "hellas-rubans.f32")), 641, 64);
+        SameSquare(File.ReadAllBytes(Path.Combine(folder, place.Place.Square.Name)), 512, File.ReadAllBytes(Path.Combine(folder, "hellas-rubans.f32")), 641, 64, HellasSamples);
         var bricks = Path.Combine(folder, "briques");
         var camera = new PlaceCamera(place);
         return new()
@@ -156,17 +206,24 @@ internal static class SiteCatalog
         const string id = "valles-candor";
         var walk = new PlaceWalk(MeasuredPlace.Load(Path.GetFullPath(folder), MeasuredPlace.Candor));
         var sun = walk.Place.Sun;
+        // The look of the picture study, when its folder lies beside the relief. The walk and its stop never see it.
+        var dress = OrbitalDress.Candor(Path.GetFullPath(folder), walk.Measured);
+        var foot = walk.Stage.Eye - new Vector3(0, walk.Stage.EyeHeight, 0);
         return new()
         {
-            Id = id, Near = Mesh(walk.Mesh), Around = walk.Around, View = new StandingView(walk), Sun = sun,
-            Shadow = (eye, texels) => (MeasuredPlace.ShadowCenter(eye, sun, texels), MeasuredPlace.ShadowRadius),
+            Id = id, Near = dress?.Ground ?? Mesh(walk.Mesh), Around = dress?.Around ?? walk.Around, View = new StandingView(walk), Sun = sun, Dress = dress,
+            Shadow = (eye, texels) => dress is null ? (MeasuredPlace.ShadowCenter(eye, sun, texels), MeasuredPlace.ShadowRadius) : (foot, OrbitalDress.WideShadow),
             Look = SiteLook.ThinAir, AnchorElevation = walk.Place.ElevationMeters,
             Lines = french =>
             [
                 Where(id, french, walk.Measured.Elevation(walk.Camera.Eye.X, -walk.Camera.Eye.Z, walk.Camera.Eye.Y - walk.Stage.EyeHeight)),
                 french ? "REGARDER SEULEMENT : la marche est en attente ici" : "LOOK AROUND ONLY: walking is on hold here",
+                .. dress is not null ? french
+                    ? ["RÉEL : relief à 1 m, clarté vue d'orbite, place de 458 blocs. DÉDUIT : roche ou sable", "INVENTÉ : teintes, petites pierres, forme des blocs, plaques, rides. ILLUSTRATIF : ciel"]
+                    : (string[])["REAL: relief, 1 m, brightness seen from orbit, places of 458 blocks. DEDUCED: rock or sand", "INVENTED: hues, small stones, shapes of blocks, plates, ripples. ILLUSTRATIVE: sky"]
+                : [
                 french ? $"LUMINOSITÉ RÉELLE : {walk.Place.PictureFr}. ILLUSTRATIF : teinte, ciel" : $"REAL BRIGHTNESS: {walk.Place.Picture}. ILLUSTRATIVE: hue, sky",
-                french ? $"RELIEF RÉEL : {walk.Place.ReliefFr}" : $"REAL RELIEF: {walk.Place.Relief}",
+                french ? $"RELIEF RÉEL : {walk.Place.ReliefFr}" : $"REAL RELIEF: {walk.Place.Relief}"],
             ],
         };
     }
@@ -182,9 +239,8 @@ internal static class SiteCatalog
         : FormattableString.Invariant($"CAMERA ONLY, {above:F0} m above the relief: {(stopped ? "limit reached" : "nobody walks here")}");
 
     // 60 m around the eye, as Jezero's own shadows are, moved by whole texels only so that no shadow's edge crawls.
-    private static (Vector3, float) FollowingShadow(Vector3 eye, LightingSettings sun, int texels)
+    private static (Vector3, float) FollowingShadow(Vector3 eye, LightingSettings sun, int texels, float radius = 60)
     {
-        const float radius = 60;
         var view = Geometry.SunView(sun, Vector3.Zero, radius);
         var texel = 2f / texels;
         var at = Vector3.Transform(eye, view);
@@ -204,11 +260,11 @@ internal static class SiteCatalog
     }
 
     /// <summary>The sealed square must be the middle of the tile the bricks were made for, sample by sample.</summary>
-    internal static void SameSquare(byte[] square, int side, byte[] tile, int width, int offset)
+    internal static void SameSquare(byte[] square, int side, byte[] tile, int width, int offset, string samples)
     {
         var inner = MemoryMarshal.Cast<byte, float>(square.AsSpan());
         var outer = MemoryMarshal.Cast<byte, float>(tile.AsSpan());
-        if (inner.Length != side * side || outer.Length != width * width || Convert.ToHexStringLower(SHA256.HashData(tile)) != HellasSamples) throw new InvalidDataException("the tile under the bricks has another size");
+        if (inner.Length != side * side || outer.Length != width * width || Convert.ToHexStringLower(SHA256.HashData(tile)) != samples) throw new InvalidDataException("the tile under the bricks has another size");
         for (var row = 0; row < side; row++)
         {
             if (!inner.Slice(row * side, side).SequenceEqual((ReadOnlySpan<float>)outer.Slice(((row + offset) * width) + offset, side))) throw new InvalidDataException("the sealed square is not the middle of the tile under the bricks");
@@ -217,19 +273,4 @@ internal static class SiteCatalog
 
     // Built for this visit alone: nobody else holds it, so it needs no copy.
     private static Vertex[] Mesh(StageMesh built) => ImmutableCollectionsMarshal.AsArray(built.Vertices)!;
-
-    private static Vertex[] Toned(Vertex[] mesh, Vector3 tone)
-    {
-        for (var i = 0; i < mesh.Length; i++) mesh[i] = mesh[i] with { Color = tone };
-        return mesh;
-    }
-
-    // Screen values to linear light, as bright as the ordinary ground.
-    private static Vector3 Natural(float r, float g, float b)
-    {
-        static float Linear(float v) => v <= .04045f ? v / 12.92f : MathF.Pow((v + .055f) / 1.055f, 2.4f);
-        static float Light(Vector3 c) => Vector3.Dot(c, new(.2126f, .7152f, .0722f));
-        var tone = new Vector3(Linear(r), Linear(g), Linear(b));
-        return tone * (Light(PebbleLayout.GroundColor) / Light(tone));
-    }
 }

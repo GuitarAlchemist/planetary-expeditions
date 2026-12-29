@@ -21,6 +21,7 @@ internal static class SitesCheck
         LowCamera();
         Registry();
         if (args.Length > 0) foreach (var entry in SiteCatalog.All) Place(entry, args[0]);
+        if (args.Length > 0) SiteDressCheck.Place(Path.Combine(args[0], "valles-candor"), args.Length > 3 ? args[3] : null, Check);
         if (args.Length > 2) BricksStones(args[1], args[2]);
         if (args.Length > 3)
         {
@@ -54,6 +55,7 @@ internal static class SitesCheck
         var users = Directory.EnumerateFiles(app, "*.cs", SearchOption.AllDirectories).Where(f => !Regex.IsMatch(f, @"[\\/](bin|obj)[\\/]") && Regex.IsMatch(File.ReadAllText(f), $@"\bGlfwKey\.{key}\b")).Select(Path.GetFileName).ToArray();
         Check($"{key} opens the list and does nothing else in the app", users is ["SiteGuide.cs"], string.Join(", ", users));
         var guide = File.ReadAllText(Path.Combine(app, "Sites", "SiteGuide.cs"));
+        SiteDressCheck.Copies(app, Check);
         Check("the keys kept for later use stay free: P X K J N", "PXKJN".All(k => !Regex.IsMatch(guide, $@"\bGlfwKey\.{k}\b")));
     }
 
@@ -124,9 +126,45 @@ internal static class SitesCheck
 
         if (entry.Access == SiteAccess.LookOnly) Check($"{entry.Id}: nothing moves the eye", view.Eye == start && moved == 0);
         else Check($"{entry.Id}: flies and stays clear of the relief", moved > 100 && lowest >= (scene.View is TileView ? TileView.Clearance : 5) - .001f, $"{moved / 1000:F1} km, lowest {lowest:F2} m");
+        if (entry.Id == "olympus-pangboche" && scene.Bricks is { } boulders) Boulders(scene, boulders, folder);
         view.Reset();
         Check($"{entry.Id}: goes back to its first view", view.Eye == start);
         if (entry.Folder.Length > 0) Check($"{entry.Id}: a missing folder is refused", Refused(() => entry.Load(folder + "-absent")));
+    }
+
+    // Boulders taller than the camera's 5 m over the relief stand here: flown low on purpose, and measured against the stones themselves.
+    private static void Boulders(SiteScene scene, SiteBricks site, string folder)
+    {
+        var tallest = site.Stones.Max(v => v.Position.Y);
+        var tops = site.Stones.GroupBy(v => ((int)MathF.Floor(v.Position.X / 4), (int)MathF.Floor(v.Position.Z / 4))).ToDictionary(g => g.Key, g => g.Select(v => v.Position).ToArray());
+        var (random, view, nearest, stopped) = (new Random(5), scene.View, float.MaxValue, 0);
+        view.Reset();
+        for (var i = 0; i < 40_000; i++)
+        {
+            if (i % 40 == 0) view.Turn((random.NextSingle() - .5f) * 3, 0);
+            view.Move(1, 0, i % 3 == 0 ? -1 : 0, .05f, false);
+            if (i % 6 == 0) view.Move(0, 0, view.Stopped ? 1 : 0, .1f, true);
+            if (view.Stopped) stopped++;
+            var eye = view.Eye;
+            var (x, z) = ((int)MathF.Floor(eye.X / 4), (int)MathF.Floor(eye.Z / 4));
+            for (var j = 0; j < 9; j++)
+            {
+                if (!tops.TryGetValue((x + (j % 3) - 1, z + (j / 3) - 1), out var near)) continue;
+                foreach (var p in near) nearest = MathF.Min(nearest, Vector3.DistanceSquared(p, eye));
+            }
+        }
+
+        Check("olympus-pangboche: the camera never flies into a boulder", MathF.Sqrt(nearest) >= .99f && stopped > 100, $"nearest {MathF.Sqrt(nearest):F2} m, stopped {stopped} times; the highest corner of a stone stands at {tallest:F1} m over the anchor");
+        view.Reset();
+        var low = scene.Shadow(view.Eye, 2048).Radius;
+        for (var i = 0; i < 100; i++) view.Move(0, 0, 1, .1f, true);
+        Check("olympus-pangboche: no dust is drawn in the air at 21 km; from high up the shadows cover the whole square", scene.ClearAir && low is > 100 and < 200 && scene.Shadow(view.Eye, 2048).Radius > 350 && view.AboveRelief > 60, $"{low:F0} m around the eye near the ground, {scene.Shadow(view.Eye, 2048).Radius:F0} m from {view.AboveRelief:F0} m up");
+        var bare = Path.Combine(Path.GetTempPath(), "pangboche-bare-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(bare);
+        foreach (var file in Directory.EnumerateFiles(folder)) File.Copy(file, Path.Combine(bare, Path.GetFileName(file)));
+        var without = SiteCatalog.All.Single(e => e.Id == scene.Id).Load(bare);
+        Check("olympus-pangboche: without its bricks, the bare ground as before; the relief is the same either way", without.Bricks is null && without.Look == SiteLook.Plain && without.Near.AsSpan().SequenceEqual(scene.Near) && without.Around.AsSpan().SequenceEqual(scene.Around));
+        Directory.Delete(bare, true);
     }
 
     private static void BricksStones(string tile, string bricks)

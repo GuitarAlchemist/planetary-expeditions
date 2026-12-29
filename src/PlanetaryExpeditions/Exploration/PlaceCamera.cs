@@ -18,10 +18,12 @@ internal sealed class PlaceCamera
     private const float SteepestLook = 85 * MathF.PI / 180;
     private readonly CameraPlace _place;
     private readonly Stage _stage;
+    private readonly Func<Vector3, bool>? _alsoClear;
 
-    public PlaceCamera(CameraPlace place)
+    /// <param name="alsoClear">Whether the eye is clear of what stands on the relief, when something does.</param>
+    public PlaceCamera(CameraPlace place, Func<Vector3, bool>? alsoClear = null)
     {
-        (_place, _stage) = (place, place.Stage());
+        (_place, _stage, _alsoClear) = (place, place.Stage(), alsoClear);
         if (_stage.Ground is not null || _stage.Contact is not null) throw new InvalidOperationException("a camera-only place offers no ground");
         Reset();
         if (!Free(Eye)) throw new InvalidDataException("the opening view is not in the open air of the square");
@@ -85,7 +87,7 @@ internal sealed class PlaceCamera
             if (!(eye.Y - _place.ReliefUp(east + sin, north + cos) >= Clearance)) return false;
         }
 
-        return true;
+        return _alsoClear?.Invoke(eye) ?? true;
     }
 
     private bool Clear(Vector3 from, Vector3 to)

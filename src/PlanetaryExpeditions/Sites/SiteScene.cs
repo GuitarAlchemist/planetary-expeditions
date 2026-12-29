@@ -39,6 +39,9 @@ internal sealed class SiteScene
 
     public SiteLook Look { get; init; }
 
+    /// <summary>With <see cref="SiteLook.Bricks"/>: no dust drawn in the air. For a place far above the dust, where Jezero's haze would be false.</summary>
+    public bool ClearAir { get; init; }
+
     /// <summary>Metres above the areoid of the anchor. Only <see cref="SiteLook.ThinAir"/> asks.</summary>
     public double AnchorElevation { get; init; }
 
@@ -46,6 +49,9 @@ internal sealed class SiteScene
 
     /// <summary>Where the settings of the bricks are, for the live tuner.</summary>
     public string? BricksFolder { get; init; }
+
+    /// <summary>What the ground wears beyond its relief, or null. Its ground is then <see cref="Near"/>.</summary>
+    public SiteDress? Dress { get; init; }
 
     /// <summary>What the picture must say of itself, in English or in French: where, what one may do, what is real, what is not.</summary>
     public required Func<bool, string[]> Lines { get; init; }
