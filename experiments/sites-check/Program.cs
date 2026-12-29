@@ -21,9 +21,11 @@ internal static class SitesCheck
         LowCamera();
         Registry();
         SeamCheck.Rules(Check);
+        QuietCheck.Rules(Check);
         if (args.Length > 0) foreach (var entry in SiteCatalog.All) Place(entry, args[0]);
         if (args.Length > 0) SiteDressCheck.Place(Path.Combine(args[0], "valles-candor"), args.Length > 3 ? args[3] : null, Check);
         if (args.Length > 0) SeamCheck.Hellas(Path.Combine(args[0], "hellas-rubans"), Check);
+        if (args.Length > 0) QuietCheck.Argyre(Path.Combine(args[0], "argyre-galle"), Check);
         if (args.Length > 2) BricksStones(args[1], args[2]);
         if (args.Length > 3)
         {
@@ -166,7 +168,9 @@ internal static class SitesCheck
         Directory.CreateDirectory(bare);
         foreach (var file in Directory.EnumerateFiles(folder)) File.Copy(file, Path.Combine(bare, Path.GetFileName(file)));
         var without = SiteCatalog.All.Single(e => e.Id == scene.Id).Load(bare);
-        Check("olympus-pangboche: without its bricks, the bare ground as before; the relief is the same either way", without.Bricks is null && without.Look == SiteLook.Plain && without.Near.AsSpan().SequenceEqual(scene.Near) && without.Around.AsSpan().SequenceEqual(scene.Around));
+        var quiet = Directory.Exists(Path.Combine(folder, QuietGround.Folder));
+        Check("olympus-pangboche: without its bricks, the bare ground as before; the relief is the same either way", without.Bricks is null && without.Look == SiteLook.Plain && without.Near.AsSpan().SequenceEqual(scene.Near) != quiet && without.Around.AsSpan().SequenceEqual(scene.Around));
+        if (quiet) QuietCheck.Pangboche(folder, without, scene, Check);
         Directory.Delete(bare, true);
     }
 

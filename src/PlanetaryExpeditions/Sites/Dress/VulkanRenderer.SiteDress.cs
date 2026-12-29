@@ -20,6 +20,8 @@ internal sealed unsafe partial class VulkanRenderer
     private VkFramebuffer? closeShadowFramebuffer;
     private VkSampler? closeShadowSampler;
     private Vector3 closeShadowCenter;
+    private MaterialTexture[] dressPictures = [];
+    private VkSampler? dressPictureSampler;
 
     /// <summary>Returns the bytes it put on the card. If it fails, <see cref="DestroySiteDress"/> frees what was made.</summary>
     private long SetSiteDress(SiteDress dress)
@@ -41,21 +43,44 @@ internal sealed unsafe partial class VulkanRenderer
             AddressModeU = VkSamplerAddressMode.ClampToEdge, AddressModeV = VkSamplerAddressMode.ClampToEdge, AddressModeW = VkSamplerAddressMode.ClampToEdge, MaxAnisotropy = 1f,
         }, null);
         closeShadowSampler = sampler;
+        // The surface's own pictures follow the shadow map. A place without any keeps a set of one.
+        var pictures = new List<MaterialTexture>();
+        foreach (var p in dress.Pictures)
+        {
+            pictures.Add(LoadMaterialTexture(p.Texels, p.Width, p.Height, 1, p.Format, bytesPerPixel: p.BytesPerTexel, allMips: p.Mips, name: p.Name));
+            dressPictures = [.. pictures];
+        }
+
         dressSetLayout = device.CreateDescriptorSetLayout(new DescriptorSetLayoutEx.CreateInfo
         {
-            Bindings = [new VkDescriptorSetLayoutBinding { Binding = 0, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit }],
+            Bindings = [.. Enumerable.Range(0, 1 + pictures.Count).Select(i => new VkDescriptorSetLayoutBinding { Binding = i, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit })],
         }, null);
-        dressPool = device.CreateDescriptorPool(new DescriptorPoolEx.CreateInfo { MaxSets = 1, PoolSizes = [new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1 }] }, null);
+        dressPool = device.CreateDescriptorPool(new DescriptorPoolEx.CreateInfo { MaxSets = 1, PoolSizes = [new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1 + pictures.Count }] }, null);
         dressSet = device.AllocateDescriptorSet(dressPool, dressSetLayout);
         var info = new VkDescriptorImageInfo { Sampler = sampler, ImageView = attachment, ImageLayout = VkImageLayout.DepthStencilReadOnlyOptimal };
         device.UpdateDescriptorSets([new VkWriteDescriptorSet { DstSet = dressSet, DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &info }], []);
+        if (pictures.Count > 0)
+        {
+            var smooth = device.CreateSampler(new VkSamplerCreateInfo
+            {
+                MagFilter = VkFilter.Linear, MinFilter = VkFilter.Linear, MipmapMode = VkSamplerMipmapMode.Linear,
+                AddressModeU = VkSamplerAddressMode.ClampToEdge, AddressModeV = VkSamplerAddressMode.ClampToEdge, AddressModeW = VkSamplerAddressMode.ClampToEdge, MaxLod = 16f, MaxAnisotropy = 1f,
+            }, null);
+            dressPictureSampler = smooth;
+            for (var i = 0; i < pictures.Count; i++)
+            {
+                var picture = new VkDescriptorImageInfo { Sampler = smooth, ImageView = pictures[i].View, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+                device.UpdateDescriptorSets([new VkWriteDescriptorSet { DstSet = dressSet, DstBinding = 1 + i, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &picture }], []);
+            }
+        }
+
         var made = device.CreatePipelineLayout([shadowSetLayout, dressSetLayout],
             [new VkPushConstantRange { StageFlags = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, Size = ByteSize.Of<TerrainPush>() }], null);
         dressLayout = made;
         var fragment = Shader(device, dress.Fragment(ShaderSources.Folder));
         try { dressLook = Pipeline(device, made, renderPass, vertexModule, fragment); }
         finally { device.DestroyShaderModule(fragment, null); }
-        return ((long)dressStones.Count + dressHills.Count) * sizeof(Vertex) + ((long)size * size * 4);
+        return ((long)dressStones.Count + dressHills.Count) * sizeof(Vertex) + ((long)size * size * 4) + dress.Pictures.Sum(p => (long)p.Texels.Length);
     }
 
     /// <summary>The ground of a dressed place, its stones and its hills, all in one surface. False: the place wears nothing.</summary>
@@ -97,6 +122,15 @@ internal sealed unsafe partial class VulkanRenderer
         if (dressLayout is { } own) device.DestroyPipelineLayout(own, null);
         dressPool?.Dispose();
         dressSetLayout?.Dispose();
+        if (dressPictureSampler is { } smooth) device.DestroySampler(smooth, null);
+        foreach (var picture in dressPictures)
+        {
+            device.DestroyImageView(picture.View, null);
+            device.DestroyImage(picture.Image, null);
+            device.FreeMemory(picture.Memory, null);
+        }
+
+        (dressPictures, dressPictureSampler) = ([], null);
         if (closeShadowSampler is { } sampler) device.DestroySampler(sampler, null);
         if (closeShadowFramebuffer is { } target) device.DestroyFramebuffer(target, null);
         if (closeShadowView is { } view) device.DestroyImageView(view, null);

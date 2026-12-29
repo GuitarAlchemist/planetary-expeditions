@@ -87,6 +87,9 @@ internal sealed partial class OrbitalDress
 
     public IReadOnlyList<Stone> Boulders { get; }
 
+    /// <summary>The second look, or null: then everything is drawn as in the first.</summary>
+    internal FinerCandor? Finer { get; init; }
+
     /// <summary>Stones per square metre at least this wide.</summary>
     internal float PerSquareMetre(float width)
     {
@@ -125,12 +128,14 @@ internal sealed partial class OrbitalDress
         var stones = new List<Stone>();
         var near = Boulders.ToLookup(b => ((int)MathF.Floor(b.Place.X / 2), (int)MathF.Floor(b.Place.Y / 2)));
         var floor = PerSquareMetre(site.LargestInvented);
-        for (var y = -(int)InventedReach; y < InventedReach; y++)
-            for (var x = -(int)InventedReach; x < InventedReach; x++)
+        // The second look goes on to the foot of the mountain, where the photos show a field of blocks. The nearer stones stay the same.
+        var (reach, angle) = Finer is null ? (InventedReach, SmallestAngle) : (270f, .0026f);
+        for (var y = -(int)reach; y < reach; y++)
+            for (var x = -(int)reach; x < reach; x++)
             {
                 var distance = new Vector2(x + .5f, y + .5f).Length();
-                if (distance > InventedReach) continue;
-                var smallest = MathF.Max(Smallest, SmallestAngle * distance);
+                if (distance > reach) continue;
+                var smallest = MathF.Max(Smallest, angle * distance);
                 if (smallest >= site.LargestInvented) continue;
                 var random = new Random(Mix(x, y));
                 // Bright ground is a drift of dust: fewer stones show through it.
@@ -168,12 +173,13 @@ internal sealed partial class OrbitalDress
 
     /// <summary>Paints the ground with the photo's tone. Near the start each native cell is cut finer, in its own two
     /// planes. Red carries the tone; green, how much sky the stones around leave open.</summary>
-    private void PaintGround(List<Vertex> mesh)
+    private void PaintGround(List<Vertex> mesh, Func<float, float, float?> ground)
     {
+        var calm = Finer is null ? null : new CalmLight(ground);
         tall = Boulders.Concat(Invent()).Where(s => s.Width > .22f && s.Place.Length() < FinePatch + 3).ToLookup(s => ((int)MathF.Floor(s.Place.X / 2), (int)MathF.Floor(s.Place.Y / 2)));
         var native = CollectionsMarshal.AsSpan(mesh).ToArray();
         mesh.Clear();
-        Vertex Dress(Vertex v) => v with { Color = PebbleLayout.GroundColor * new Vector3(Tone(v.Position.X, v.Position.Z), Open(v.Position.X, v.Position.Z), 1 - Sand(v.Position.X, v.Position.Z)) };
+        Vertex Dress(Vertex v) => v with { Normal = calm?.Normal(v.Position, v.Normal) ?? v.Normal, Color = PebbleLayout.GroundColor * new Vector3(Tone(v.Position.X, v.Position.Z), Open(v.Position.X, v.Position.Z), 1 - Sand(v.Position.X, v.Position.Z)) };
         for (var i = 0; i < native.Length; i += 3)
         {
             var (a, b, c) = (native[i], native[i + 1], native[i + 2]);
@@ -196,12 +202,12 @@ internal sealed partial class OrbitalDress
     /// <summary>Ground, then stones with their drifts, then the hills around: each a mesh of its own, because only the first two cast shadows.</summary>
     private (List<Vertex> Ground, List<Vertex> Stones, List<Vertex> Hills) Dress(List<Vertex> mesh, Func<float, float, float?> ground)
     {
-        PaintGround(mesh);
+        PaintGround(mesh, ground);
         var (stones, hills) = (new List<Vertex>(), new List<Vertex>());
         var invented = Invent();
         AddStones(stones, Seated(invented), ground);
         if (site.Settled) AddDrifts(stones, Seated(invented), ground);
-        around?.Add(hills, ground);
+        (Finer?.Around ?? around)?.Add(hills, ground);
         Console.WriteLine($"SITE DRESS {site.Site}: {Boulders.Count} boulders placed from orbital photos, {invented.Count} smaller stones invented from the published size law, {hills.Count / 3} triangles of hills toned from orbital photos; ground shape unchanged.");
         return (mesh, stones, hills);
     }
@@ -271,11 +277,19 @@ internal sealed partial class OrbitalDress
         }
     }
 
-    private static void AddStones(List<Vertex> mesh, IEnumerable<Stone> stones, Func<float, float, float?> ground)
+    private void AddStones(List<Vertex> mesh, IEnumerable<Stone> stones, Func<float, float, float?> ground)
     {
+        var index = 0;
         foreach (var stone in stones)
         {
             var seen = stone.Width / MathF.Max(stone.Place.Length() - stone.Width, .8f);
+            if (Finer is { } finer)
+            {
+                FinerStones.Add(mesh, stone, seen, index < finer.BoulderHeights.Count ? finer.BoulderHeights[index] : null, ground);
+                index++;
+                continue;
+            }
+
             StoneShapes.Add(mesh, stone, seen > .11f ? 3 : seen > .035f ? 2 : seen > .012f ? 1 : 0, ground);
         }
     }
@@ -293,11 +307,11 @@ internal sealed class SiteAround
     /// <param name="Relief">Centimetres, 16 bits, one post per metre, rows going south.</param>
     /// <param name="Tone">1 % steps, 100 for the tile's median brightness.</param>
     /// <param name="Matter">High four bits: dark sand. Low four: how rough the photo is.</param>
+    /// <param name="Reach">Metres from the visit's start.</param>
     /// <param name="Seen">1 for each block of 32 m that a walker on the tile could see.</param>
-    internal sealed record Description(string Relief, string Tone, string Matter, string Seen, int Side, float FirstX, float FirstZ);
+    internal sealed record Description(string Relief, string Tone, string Matter, string Seen, int Side, float FirstX, float FirstZ, float Reach = 900);
 
     private const int Block = 32;      // metres
-    private const float Reach = 900f;  // metres from the visit's start
     private readonly Description file;
     private readonly short[] relief;
     private readonly byte[] tone, matter, seen;
@@ -325,8 +339,8 @@ internal sealed class SiteAround
                 if (seen[(row * blocks) + column] == 0) continue;
                 var (c0, r0) = (column * Block, row * Block);
                 var near = new Vector2(Math.Clamp(-file.FirstX, c0, c0 + Block) + file.FirstX, Math.Clamp(-file.FirstZ, r0, r0 + Block) + file.FirstZ).Length();
-                if (near > Reach) continue;
-                var step = near < 300 ? 1 : near < 420 ? 2 : 4;
+                if (near > file.Reach) continue;
+                var step = near < 300 ? 1 : near < 420 ? 2 : near < 900 ? 4 : 8;
                 if (step == 2 && Rough(c0, r0) > .12f) step = 1;
                 if (step == 4 && Rough(c0, r0) > .12f && near < 700) step = 2;
                 AddBlock(mesh, ground, lift, c0, r0, step);
@@ -483,7 +497,7 @@ internal static class StoneShapes
         return ([.. points], faces);
     }
 
-    private static float Noise(Vector3 p)
+    internal static float Noise(Vector3 p)
     {
         var (x, y, z) = ((int)MathF.Floor(p.X), (int)MathF.Floor(p.Y), (int)MathF.Floor(p.Z));
         var f = p - new Vector3(x, y, z);

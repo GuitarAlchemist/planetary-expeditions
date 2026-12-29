@@ -46,6 +46,7 @@ internal static class SiteCatalog
     /// <summary>
     /// The sealed place, its camera and its relief as they were. With its bricks beside them, the ground also carries what two orbital
     /// photos show: its tone, its hue, and the real boulders, one by one. Without them, the bare ground as before.
+    /// Bricks laid on the quiet ground come with it: the noise of the survey is then smoothed for the eye.
     /// </summary>
     private static SiteScene Pangboche(string folder)
     {
@@ -60,20 +61,31 @@ internal static class SiteCatalog
 
         Same(place.Place.Id, id);
         var site = SiteBricks.Load(bricks, place.Place.Square.Sha256);
+        var (quiet, near) = (LaidOnQuietGround(bricks), Mesh(place.BuildSquare()));
+        if (quiet != Directory.Exists(Path.Combine(folder, QuietGround.Folder))) throw new InvalidDataException("the bricks of olympus-pangboche were not laid on this drawn ground");
+        if (quiet) near = QuietGround.Draw(near, QuietGround.Load(folder, 512, id), 512);
         var camera = new PlaceCamera(place, new StoneTops(site.Stones).Clear);
         var sun = new LightingSettings(250, 30);
         return new()
         {
-            Id = id, Near = Mesh(place.BuildSquare()), Around = place.BuildAround(), View = new PlaceView(camera), Sun = sun,
+            Id = id, Near = near, Around = place.BuildAround(), View = new PlaceView(camera), Sun = sun,
             Shadow = (eye, texels) => FollowingShadow(eye, sun, texels, BoulderShadows(camera.AboveRelief, camera.Stage.ShadowRadius)),
             Look = SiteLook.Bricks, ClearAir = true, Bricks = site, BricksFolder = bricks,
             Lines = french =>
             [
                 Where(id, french, place.Elevation(camera.Eye.X, -camera.Eye.Z, camera.Eye.Y)), Air(french, camera.AboveRelief, camera.Stopped),
-                french ? "LU D'ORBITE : place et taille des blocs, teinte du sol. INVENTÉ : leur forme, petites pierres, grain" : "READ FROM ORBIT: where boulders stand, their size, the ground's hue. INVENTED: their shape, small stones, grain",
-                french ? "RELIEF RÉEL : HiRISE à 1 m, puis 20 m ; MOLA au loin, décrochement au raccord" : "REAL RELIEF: HiRISE, 1 m then 20 m; MOLA far away, a step where they meet",
+                french ? "LU D'ORBITE : place et taille des blocs, teinte du sol. INVENTÉ : formes, gravier, grain" : "READ FROM ORBIT: where boulders stand, their size, the ground's hue. INVENTED: shapes, gravel, grain",
+                quiet
+                    ? french ? "RELIEF RÉEL, HiRISE à 1 puis 20 m ; petites bosses adoucies POUR L'OEIL. MOLA au loin" : "REAL RELIEF, HiRISE at 1 then 20 m; small bumps smoothed FOR THE EYE. MOLA far away"
+                    : french ? "RELIEF RÉEL : HiRISE à 1 m, puis 20 m ; MOLA au loin, décrochement au raccord" : "REAL RELIEF: HiRISE, 1 m then 20 m; MOLA far away, a step where they meet",
             ],
         };
+    }
+
+    private static bool LaidOnQuietGround(string bricks)
+    {
+        using var site = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(bricks, "site.json")));
+        return site.RootElement.TryGetProperty("drawnGround"u8, out _);
     }
 
     // Boulders of one to seven metres throw their shadows farther than the 60 m that small stones need: sharp near the ground, the whole square from high up.
@@ -81,7 +93,7 @@ internal static class SiteCatalog
 
     /// <summary>
     /// As at Hellas: the camera and the far relief of the sealed profile, and under it the whole measured tile, which the bricks were made
-    /// for. The cliff is drawn from a grid of 2 m. Its shade is the sun of the HiRISE photo, 15:54 there.
+    /// for, drawn without the noise of its survey. The cliff is drawn from a grid of 2 m. Its shade is the sun of the HiRISE photo, 15:54 there.
     /// </summary>
     private static SiteScene Argyre(string folder)
     {
@@ -95,14 +107,14 @@ internal static class SiteCatalog
         var camera = new PlaceCamera(place);
         return new()
         {
-            Id = id, Near = tile.RegionalNativeGroundMesh(), Around = place.BuildAround(), View = new PlaceView(camera), Sun = sun,
+            Id = id, Near = QuietGround.Draw(tile.RegionalNativeGroundMesh(), QuietGround.Load(folder, 641), 641), Around = place.BuildAround(), View = new PlaceView(camera), Sun = sun,
             Shadow = (eye, texels) => FollowingShadow(eye, sun, texels),
             Look = SiteLook.Bricks, Bricks = SiteBricks.Load(bricks, ArgyreSamples), BricksFolder = bricks,
             Lines = french =>
             [
                 Where(id, french, place.Elevation(camera.Eye.X, -camera.Eye.Z, camera.Eye.Y)), Air(french, camera.AboveRelief, camera.Stopped),
-                french ? "SUPPOSÉ : teinte, pierres, croûte, grain. RÉEL : relief, dessin du sol, contraste accentué" : "ASSUMED: hue, stones, crust, grain. REAL: relief, drawing of the ground, contrast raised",
-                french ? "HiRISE à 1 m, puis 2 m et 20 m ; MOLA au loin. Soleil de la photo HiRISE" : "HiRISE, 1 m, then 2 m and 20 m; MOLA far away. Sun of the HiRISE photo",
+                french ? "LU D'ORBITE : fissures, clair et sombre du sol. SUPPOSÉ : teinte, creux, croûte, pierres" : "READ FROM ORBIT: cracks, light and dark of the ground. ASSUMED: hue, depth, crust, stones",
+                french ? "RELIEF RÉEL, HiRISE à 1, 2 puis 20 m ; bosses de moins de 4 m adoucies POUR L'OEIL. MOLA au loin" : "REAL RELIEF, HiRISE at 1, 2 then 20 m; bumps under 4 m smoothed FOR THE EYE. MOLA far away",
             ],
         };
     }
@@ -225,7 +237,10 @@ internal static class SiteCatalog
             [
                 Where(id, french, walk.Measured.Elevation(walk.Camera.Eye.X, -walk.Camera.Eye.Z, walk.Camera.Eye.Y - walk.Stage.EyeHeight)),
                 french ? "REGARDER SEULEMENT : la marche est en attente ici" : "LOOK AROUND ONLY: walking is on hold here",
-                .. dress is not null ? french
+                .. dress is { Pictures.Count: > 0 } ? french
+                    ? ["RÉEL : relief à 1 m, clarté d'orbite, 458 blocs. DÉDUIT : sable, couches, ravines", "INVENTÉ : teintes, plaques, petites pierres, forme des blocs, rides. ILLUSTRATIF : ciel"]
+                    : ["REAL: relief, 1 m, light from orbit, 458 blocks. DEDUCED: sand, layers, gullies", "INVENTED: hues, plates, small stones, shapes of blocks, ripples. ILLUSTRATIVE: sky"]
+                : dress is not null ? french
                     ? ["RÉEL : relief à 1 m, clarté vue d'orbite, place de 458 blocs. DÉDUIT : roche ou sable", "INVENTÉ : teintes, petites pierres, forme des blocs, plaques, rides. ILLUSTRATIF : ciel"]
                     : (string[])["REAL: relief, 1 m, brightness seen from orbit, places of 458 blocks. DEDUCED: rock or sand", "INVENTED: hues, small stones, shapes of blocks, plates, ripples. ILLUSTRATIVE: sky"]
                 : [

@@ -15,9 +15,9 @@ scene: **F5**, the list of places. Without it nothing is read, no key is taken a
 | Jezero, arrival | walk and drive | the ordinary scene; its bricks still come from `PLANETARY_SITE_BRICKS` |
 | Jezero, front of the delta | low camera, 1.6 m clear | walking not decided; the relief ends about 300 m away |
 | Valles Marineris, Candor | look around only | walking on hold: `StandingView` has no step to take |
-| Olympus Mons, Pangboche | camera, 5 m clear of the relief, 1 m over the boulders | camera only; with its bricks: boulders and hue read from orbit, their shape, the small stones and the grain invented; no dust drawn in the air |
+| Olympus Mons, Pangboche | camera, 5 m clear of the relief, 1 m over the boulders | camera only; with its bricks: boulders and hue read from orbit, their shape, the gravel, the small stones and the grain invented; small bumps of the survey, seen on neither photo, smoothed for the eye only; no dust drawn in the air |
 | Hellas, banded terrain | camera, 5 m clear | camera only; walls of the pit from a grid of 2 m; light and dark of the ground from the HiRISE photo at 51 cm; hue, stones, crust and fine grain assumed; with its folder `raccord`, the far relief is joined for the eye only (`FarSeam.cs`); without it, a false step of about 43 m stands to the west |
-| Argyre, Galle crater | camera, 5 m clear | camera only; cliff from a grid of 2 m; light and dark of the ground from the HiRISE photo at 28 cm; hue, stones, crust and fine grain assumed; the refused false hill stays refused |
+| Argyre, Galle crater | camera, 5 m clear | camera only; cliff from a grid of 2 m; cracks, light and dark of the ground from the HiRISE photo at 28 cm; bumps under 4 m, noise of the survey, smoothed for the eye only; hue, depth of the cracks, stones, crust and fine grain assumed; the refused false hill stays refused |
 | Meridiani, Eagle crater | low camera, 1.6 m clear | camera only here; hues and albedos published for this very place, stones and grain invented |
 | Arctic plain, Phoenix | low camera, 1.6 m clear | camera only here; the published grid is polar and kept: true north lies at azimuth 126; hues assumed |
 
@@ -49,6 +49,13 @@ With the folder `valles-candor/aspect` Candor is dressed; without it, bare as be
 two orbital photos, invented smaller stones, hills out to 900 m and a second shadow map of 7 mm texels around the start. The
 drawing code and the surface are that study's, unchanged; the frame, the reading of the files and the way out are new. All
 ten files are known to the byte. The relief, the walk and its stop never see any of it. Nothing of it exists at other places.
+
+A second folder beside it, `valles-candor/aspect-fin`, lays a finer look over the first; without it the first look comes back, to
+the byte. READ in the two photos: tone and dark sand for each pixel (25 cm on the tile and the mountain, 50 cm on the hills), the
+way the layers run, how high each of the 458 boulders stands, from its shadow. The hills follow the producer's own 1 m relief out
+to 1.5 km; the mountain's near side has none there, only a fill, so its crags are DEDUCED from the photo's shades. INVENTED:
+plates, their steps and joints, gravel, shapes of stones, hues. The survey's bumps under 4 m, which neither photo shows, are left
+out of the light on gentle slopes: no height moves, drawn or walked. Four pictures join the fine shadow map in set 1.
 
 ## Data and credits
 

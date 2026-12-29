@@ -11,7 +11,11 @@ namespace PlanetaryExpeditions;
 /// <param name="Around">What lies beyond, with its colors brought to those of the ground.</param>
 /// <param name="CloseShadow">The middle of the fine shadow map.</param>
 /// <param name="Fragment">The surface as SPIR-V, from the app's folder of shaders.</param>
-internal sealed record SiteDress(Vertex[] Ground, Vertex[] Stones, Vertex[] Hills, Vertex[] Around, Vector3 CloseShadow, Func<string, byte[]> Fragment);
+internal sealed record SiteDress(Vertex[] Ground, Vertex[] Stones, Vertex[] Hills, Vertex[] Around, Vector3 CloseShadow, Func<string, byte[]> Fragment)
+{
+    /// <summary>What the surface reads beside the shadow maps, from set 1 binding 1 on.</summary>
+    public IReadOnlyList<SitePicture> Pictures { get; init; } = [];
+}
 
 /// <summary>A second, finer shadow map around the start: 7 mm texels, against 6 cm in the wide one.</summary>
 internal static class CloseShadow
@@ -63,7 +67,10 @@ internal sealed partial class OrbitalDress
         if (!Directory.Exists(folder) && !File.Exists(folder)) return null;
         if (place.Place.Id != MeasuredPlace.Candor.Id) throw new InvalidDataException("this dress was made for Candor");
         using var held = new PinnedFolder(folder, CandorFiles);
-        var dress = new OrbitalDress(held);
+        var finer = FinerCandor.Open(placeFolder);
+        var dress = new OrbitalDress(held) { Finer = finer };
+
+        if (finer is not null && finer.BoulderHeights.Count != dress.Boulders.Count) throw new InvalidDataException("the finer look counts other boulders");
 
         // That work counts from the start of the visit and from the height of the ground there; the place, from its own anchor.
         var known = place.Place;
@@ -73,7 +80,7 @@ internal sealed partial class OrbitalDress
         var mesh = new List<Vertex>(native.Length);
         foreach (var v in native) mesh.Add(v with { Position = v.Position - origin, Normal = v.Normal / MeasuredPlace.AirMark });
         var (ground, stones, hills) = dress.Dress(mesh, Ground);
-        return new(Placed(ground), Placed(stones), Placed(hills), dress.Beyond(place, origin), origin + new Vector3(.8f, 0, 2.8f), root => Fragment(root, known.ElevationMeters, dress.Glsl, origin));
+        return new(Placed(ground), Placed(stones), Placed(hills), dress.Beyond(place, origin), origin + new Vector3(.8f, 0, 2.8f), root => Fragment(root, known.ElevationMeters, dress.Glsl + finer?.Glsl, origin)) { Pictures = finer?.Pictures ?? [] };
 
         Vertex[] Placed(List<Vertex> made)
         {
@@ -138,10 +145,11 @@ internal sealed partial class OrbitalDress
                 {constants}
                 #define vPos (vPos - vec3({Number(origin.X)}, {Number(origin.Y)}, {Number(origin.Z)}))
                 #include "candor-look.glsl"
+                {(constants.Contains("FINER_CANDOR", StringComparison.Ordinal) ? "#include \"candor-finer.glsl\"" : "")}
                 #undef vPos
 
                 """),
-            ("// @SOIL_BLEND@", "litTerrain = siteSurface(n,toSun,visibility,sky);"),
+            ("// @SOIL_BLEND@", $"litTerrain = {(constants.Contains("FINER_CANDOR", StringComparison.Ordinal) ? "finerSurface" : "siteSurface")}(n,toSun,visibility,sky);"),
             ("// @ATMOSPHERE_DECLARATIONS@", FormattableString.Invariant($"{DaySkyGradient.PalettesGlsl}\n#include \"mars-atmosphere.glsl\"\n#define PLACE_ORIGIN_ELEVATION {originElevation:F2}\n#include \"place-air.glsl\"")),
             ("// @ATMOSPHERE_BLEND@", "litTerrain = throughPlaceAir(litTerrain, toSun);"),
         })

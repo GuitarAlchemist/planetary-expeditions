@@ -90,34 +90,81 @@ internal static class SiteDressCheck
 
         var spread = Math.Sqrt(sum / (dress.Hills.Length / 3));
         // One row of cells straddles the tile's end on purpose, so that no sky shows between the two.
-        check($"{id}: the hills lie past the tile, on the relief of the grids", over < 2600 && spread < .6 && off < 6, $"{dress.Hills.Length / 3} triangles, {over} just inside the tile's end, {spread:F2} m apart on average, {off:F1} m at most");
+        // The finer hills follow the producer's own 1 m posts, crags included, where the grid only has one post in four.
+        var (most, far) = dress.Pictures.Count > 0 ? (1.1, 14.0) : (.6, 6.0);
+        check($"{id}: the hills lie past the tile, on the relief of the grids", over < 2600 && spread < most && off < far, $"{dress.Hills.Length / 3} triangles, {over} just inside the tile's end, {spread:F2} m apart on average, {off:F1} m at most");
         var again = OrbitalDress.Candor(Path.GetFullPath(folder), place)!;
         check($"{id}: twice the same stones", again.Stones.AsSpan().SequenceEqual(dress.Stones), "");
         check($"{id}: what is invented is said on the picture", scene.Lines(true).Any(l => l.Contains("INVENTÉ") && l.Contains("pierres")) && scene.Lines(false).Any(l => l.Contains("INVENTED") && l.Contains("stones")), "");
 
-        Faults(Path.Combine(folder, OrbitalDress.Folder), place, check);
+        Faults(Path.Combine(folder, OrbitalDress.Folder), null, shaders, place, check);
+        var finer = dress.Pictures.Count > 0;
+        if (finer) Finer(folder, shaders, place, dress, Up, check);
         var (lightX, lightY) = (new Vector4(.01f, .002f, .003f, 4), new Vector4(-.002f, .01f, 0, 5));
         var (nx, ny) = CloseShadow.Axes(lightX, lightY, dress.CloseShadow);
         bool Fits(Vector4 n, Vector4 wide) => MathF.Abs(Vector4.Dot(n, new(dress.CloseShadow, 1))) < 1e-4f && MathF.Abs(new Vector3(n.X, n.Y, n.Z).Length() - (1 / CloseShadow.Half)) < 1e-5f && Vector3.Dot(Vector3.Normalize(new(n.X, n.Y, n.Z)), Vector3.Normalize(new(wide.X, wide.Y, wide.Z))) > .9999f;
         check($"{id}: the fine shadow map lies around the start, 14 m wide", Fits(nx, lightX) && Fits(ny, lightY) && (new Vector2(dress.CloseShadow.X, dress.CloseShadow.Z) - start).Length() < 4, "");
         if (shaders is null) return;
         var code = dress.Fragment(Path.GetFullPath(shaders));
-        string[] bound = ["set 0 binding 0: 2D depth", "set 1 binding 0: 2D"];
+        string[] bound = ["set 0 binding 0: 2D depth", "set 1 binding 0: 2D", .. Enumerable.Range(1, dress.Pictures.Count).Select(i => $"set 1 binding {i}: 2D array")];
         var read = SiteShaders.Read(code);
         check($"{id}: its surface reads what is bound, and nothing else", read.SequenceEqual(bound), string.Join("; ", read));
         if (Environment.GetEnvironmentVariable("PLANETARY_SITE_SPIRV") is { Length: > 0 } to) File.WriteAllBytes(Path.Combine(to, $"{id}-dress.spv"), code);
     }
 
-    // Each file with one other byte, one byte short, one more, gone; then the folder itself gone, or no folder at all.
-    private static void Faults(string good, MeasuredPlace place, Action<string, bool, string> check)
+    // The second look: what the photos gave it, and that it leaves the first one alone.
+    private static void Finer(string folder, string? shaders, MeasuredPlace place, SiteDress dress, Func<Vector3, float?> up, Action<string, bool, string> check)
     {
+        const string id = "valles-candor, finer";
+        var finer = FinerCandor.Open(Path.GetFullPath(folder))!;
+        var widths = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(File.ReadAllBytes(Path.Combine(folder, OrbitalDress.Folder, "blocs.f32"))).ToArray();
+        foreach (var (name, slope) in new[] { ("flat ground", 0f), ("a slope of 22 degrees", .4f) })
+        {
+            // Each boulder alone, as the visit makes it.
+            var (tall, wide, hanging) = (new List<float>(), new List<float>(), 0);
+            for (var i = 0; i < finer.BoulderHeights.Count; i++)
+            {
+                var alone = new List<Vertex>();
+                FinerStones.Add(alone, new(new(0, 0), widths[(3 * i) + 2], OrbitalDress.Mix(i, 77), true, .5f, 1, .3f), .1f, finer.BoulderHeights[i], (x, _) => x * slope);
+                tall.Add(alone.Max(v => v.Position.Y) / finer.BoulderHeights[i]);
+                var seen = alone.Where(v => v.Position.Y > v.Position.X * slope).ToArray();
+                wide.Add(MathF.Max(seen.Max(v => v.Position.X) - seen.Min(v => v.Position.X), seen.Max(v => v.Position.Z) - seen.Min(v => v.Position.Z)) / widths[(3 * i) + 2]);
+                if (alone.Min(v => v.Position.Y - (v.Position.X * slope)) > 0) hanging++;
+            }
+
+            tall.Sort();
+            wide.Sort();
+            float At(List<float> of, float share) => of[(int)(share * (of.Count - 1))];
+            check($"{id}: on {name}, the boulders are as high as their shadows say and as wide as listed", tall.Count == 458 && hanging == 0 && MathF.Abs(At(tall, .5f) - 1) < .15f && At(tall, .05f) > .7f && At(tall, .95f) < 1.6f && At(wide, .05f) > .7f && At(wide, .95f) < 1.35f,
+                $"height, times what was read: {At(tall, .05f):F2}, {At(tall, .5f):F2}, {At(tall, .95f):F2}; width: {At(wide, .05f):F2}, {At(wide, .5f):F2}, {At(wide, .95f):F2} (5, 50 and 95 %)");
+        }
+
+        var even = FinerCandor.Smaller([.. Enumerable.Repeat((byte)77, 13 * 6 * 4)], 13, 6, 4);
+        check($"{id}: a picture's smaller sizes keep its brightness", even.Length == 4 * ((13 * 6) + (6 * 3) + (3 * 1) + 1) && even.All(b => b == 77), "");
+        check($"{id}: each picture holds all its sizes", dress.Pictures.All(p => p.Texels.Length == p.BytesPerTexel * Enumerable.Range(0, p.Mips ? BitOperations.Log2((uint)Math.Max(p.Width, p.Height)) + 1 : 1).Sum(l => Math.Max(1, p.Width >> l) * Math.Max(1, p.Height >> l))), string.Join(", ", dress.Pictures.Select(p => $"{p.Width} x {p.Height}")));
+        Faults(Path.Combine(folder, OrbitalDress.Folder), Path.Combine(folder, FinerCandor.Folder), shaders, place, check);
+    }
+
+    // Each file with one other byte, one byte short, one more, gone; then the folder itself gone, or no folder at all. With a
+    // second folder, the first stays good and the faults go into the second.
+    private static void Faults(string good, string? second, string? shaders, MeasuredPlace place, Action<string, bool, string> check)
+    {
+        var what = second is null ? "valles-candor" : "valles-candor, finer";
         var temporary = Directory.CreateTempSubdirectory("dress-").FullName;
         try
         {
-            var folder = Directory.CreateDirectory(Path.Combine(temporary, OrbitalDress.Folder)).FullName;
-            foreach (var file in OrbitalDress.CandorFiles) File.Copy(Path.Combine(good, file.Name), Path.Combine(folder, file.Name));
+            string Copy(string from, string name, PinnedFile[] files)
+            {
+                var to = Directory.CreateDirectory(Path.Combine(temporary, name)).FullName;
+                foreach (var file in files) File.Copy(Path.Combine(from, file.Name), Path.Combine(to, file.Name));
+                return to;
+            }
+
+            var folder = Copy(good, OrbitalDress.Folder, OrbitalDress.CandorFiles);
+            var known = OrbitalDress.CandorFiles;
+            if (second is not null) (folder, known) = (Copy(second, FinerCandor.Folder, FinerCandor.Files), FinerCandor.Files);
             var (tried, refused) = (0, 0);
-            foreach (var file in OrbitalDress.CandorFiles)
+            foreach (var file in known)
             {
                 var path = Path.Combine(folder, file.Name);
                 var bytes = File.ReadAllBytes(path);
@@ -136,15 +183,22 @@ internal static class SiteDressCheck
                 File.WriteAllBytes(path, bytes);
             }
 
-            check($"valles-candor: a look changed by one byte, cut, longer or missing a file is refused", refused == tried, $"{refused} of {tried}");
-            check($"valles-candor: put right again, it opens", OrbitalDress.Candor(temporary, place) is not null, "");
+            check($"{what}: a look changed by one byte, cut, longer or missing a file is refused", refused == tried, $"{refused} of {tried}");
+            check($"{what}: put right again, it opens", OrbitalDress.Candor(temporary, place) is { } whole && whole.Pictures.Count > 0 == second is not null, "");
             Directory.Delete(folder, true);
-            check($"valles-candor: no folder is no look, not a fault", OrbitalDress.Candor(temporary, place) is null, "");
+            if (second is null) check($"{what}: no folder is no look, not a fault", OrbitalDress.Candor(temporary, place) is null, "");
+            else
+            {
+                var first = OrbitalDress.Candor(temporary, place)!;
+                var alone = shaders is null || SiteShaders.Read(first.Fragment(Path.GetFullPath(shaders))).Count() == 2;
+                check($"{what}: without its folder the first look is back", first.Pictures.Count == 0 && alone && Math.Abs((first.Stones.Length / 3) - 122488) < 60 && Math.Abs((first.Hills.Length / 3) - 931580) < 60, $"{first.Stones.Length / 3} triangles of stones and {first.Hills.Length / 3} of hills, as before this look existed");
+            }
+
             File.WriteAllText(folder, "");
             var stopped = false;
             try { OrbitalDress.Candor(temporary, place); }
             catch (Exception e) when (e is InvalidDataException or IOException) { stopped = true; }
-            check($"valles-candor: a file in the place of the folder is refused", stopped, "");
+            check($"{what}: a file in the place of the folder is refused", stopped, "");
         }
         finally { Directory.Delete(temporary, true); }
     }
