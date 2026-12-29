@@ -48,6 +48,10 @@ junctions are refused. One place is read at a time: closing the list stops the r
 list, and one stays where one was. The place owns every buffer, texture and pipeline it adds (`VulkanRenderer.Sites.cs`), and
 leaving frees them; a place that the card refuses halfway gives back what it had taken.
 
+Closing the list gives up a place that is still being read (`PlaceReader.cs`). Its reader looks every 4 MB, and between two files,
+whether to stop; the work on what it read runs to its end. Whatever it brings then is thrown away, the next one begins only after it,
+and at the end the app lets go of nothing before it has ended.
+
 While the list is open or one is away, nothing moves at Jezero: the walk, the robots, the telescope and the scene mailbox refuse at once.
 
 `PLANETARY_SITE_BRICKS_LIVE=1` follows the `site.json` of the place on screen, and Jezero's again on return. It is for trying settings:

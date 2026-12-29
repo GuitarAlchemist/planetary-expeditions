@@ -13,8 +13,8 @@ namespace PlanetaryExpeditions;
 internal sealed record SiteEntry(string Id, string Folder, (string En, string Fr) Name, SiteAccess Access, (string En, string Fr) Limit, Func<string, CancellationToken, SiteScene> Reader)
 {
     /// <summary>
-    /// Reads and checks everything, away from the frames. It throws when anything is not as known, and between two files when it is
-    /// told to stop: one file is the most it still reads then.
+    /// Reads and checks everything, away from the frames. It throws when anything is not as known, and, told to stop,
+    /// between two files and every 4 MB within one.
     /// </summary>
     public SiteScene Load(string folder, CancellationToken stop = default) => Reader(folder, stop);
 }

@@ -38,10 +38,12 @@ internal static class SitesCheck
         QuietCheck.Rules(Check);
         ForgedCheck.Rules(Check);
         Stopped();
+        ReaderCheck.Rules(Check);
         if (args.Length > 0) foreach (var entry in SiteCatalog.All) Place(entry, args[0]);
         if (args.Length > 0) SiteDressCheck.Place(Path.Combine(args[0], "valles-candor"), args.Length > 3 ? args[3] : null, Check);
         if (args.Length > 0) SeamCheck.Hellas(Path.Combine(args[0], "hellas-rubans"), Check);
         if (args.Length > 0) ForgedCheck.Places(args[0], Check);
+        if (args.Length > 0) ReaderCheck.Places(args[0], Check);
         if (args.Length > 0) QuietCheck.Argyre(Path.Combine(args[0], "argyre-galle"), Check);
         if (args.Length > 1) OnlyJezero(args[0], args[1]);
         if (args.Length > 2) BricksStones(args[1], args[2]);

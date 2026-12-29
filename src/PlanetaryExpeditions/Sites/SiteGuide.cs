@@ -28,14 +28,7 @@ internal sealed class SiteGuide : IDisposable
     private readonly Dictionary<string, string> _refused = [];
     private SiteScene? _scene;
 
-    // One reader at a time. A visit that is given up is told to stop and stays here until it has: only then may the next one begin.
-    private sealed record Reading(SiteEntry Entry, Task<SiteScene> Read, CancellationTokenSource Stop)
-    {
-        public bool GivenUp { get; set; }
-    }
-
-    private Reading? _loading;
-    private SiteEntry? _next;
+    private readonly PlaceReader _reader;
 
     private double2? _dragged;
     private Vector2 _look;
@@ -45,6 +38,7 @@ internal sealed class SiteGuide : IDisposable
     private SiteGuide(GlfwWindow window, VulkanRenderer renderer, string root)
     {
         (_window, _renderer, _root) = (window, renderer, root);
+        _reader = new(Read, Arrive);
         _french = RealText.Active!.IsFrench;
         _live = Environment.GetEnvironmentVariable(SiteBricksTuner.Variable) == "1";
         window.OnFocus += (_, _) => LetGo();
@@ -147,7 +141,7 @@ internal sealed class SiteGuide : IDisposable
     /// </summary>
     public bool Frame(double now, float seconds)
     {
-        if (_loading is { Read.IsCompleted: true }) Finish();
+        _reader.Frame();
 
         ShowMenu();
         if (_scene is not { } scene) return false;
@@ -179,61 +173,15 @@ internal sealed class SiteGuide : IDisposable
 
     public void Dispose()
     {
-        GiveUp();
-        try { _loading?.Read.Wait(TimeSpan.FromSeconds(10)); }
-        catch (AggregateException) { } // refused or stopped: nobody is waiting for it
+        _reader.Dispose(); // back only when nothing is being read any more
         _renderer.CloseSites();
-    }
-
-    // Reads beside the frames, or says what comes after the one that is still stopping.
-    private void Begin(SiteEntry entry)
-    {
-        if (_loading is { GivenUp: true })
-        {
-            _next = entry;
-            return;
-        }
-
-        var stop = new CancellationTokenSource();
-        _loading = new(entry, Task.Run(() => Read(entry, stop.Token)), stop);
-    }
-
-    private void Finish()
-    {
-        var done = _loading!;
-        _loading = null;
-        done.Stop.Dispose();
-        if (!done.GivenUp) Arrive(done.Entry, done.Read);
-        else
-        {
-            _ = done.Read.Exception; // seen: it was told to stop
-            if (_next is { } entry)
-            {
-                _next = null;
-                Begin(entry);
-            }
-        }
-    }
-
-    private void GiveUp()
-    {
-        _next = null;
-        if (_loading is not { GivenUp: false } reading) return;
-        reading.GivenUp = true;
-        reading.Stop.Cancel();
-        Console.WriteLine($"SITES {reading.Entry.Id}: given up while it was being read.");
     }
 
     /// <summary>Goes to a place as a person does from the list, and waits. For the tour, which has no frames to keep going.</summary>
     internal SiteScene Go(SiteEntry entry)
     {
-        GiveUp();
-        Begin(entry);
-        while (_loading is { } reading)
-        {
-            ((IAsyncResult)reading.Read).AsyncWaitHandle.WaitOne();
-            Finish();
-        }
+        _reader.Begin(entry);
+        _reader.Finish();
 
         return _scene?.Id == entry.Id ? _scene : throw new InvalidOperationException($"{entry.Id} could not be opened: {_refused.GetValueOrDefault(entry.Id)}");
     }
@@ -283,7 +231,7 @@ internal sealed class SiteGuide : IDisposable
     internal void CloseMenu()
     {
         _menu.Close();
-        GiveUp();
+        _reader.GiveUp();
         ShowMenu();
     }
 
@@ -312,7 +260,7 @@ internal sealed class SiteGuide : IDisposable
     private void Choose(int row)
     {
         var rows = Rows();
-        if (row < 0 || row >= rows.Count || !rows[row].Enabled || _loading is { GivenUp: false } || _next is not null) return;
+        if (row < 0 || row >= rows.Count || !rows[row].Enabled || _reader.Busy) return;
         _menu.Point(row);
         if (row == 0 || row > SiteCatalog.All.Count)
         {
@@ -331,7 +279,7 @@ internal sealed class SiteGuide : IDisposable
 
         _refused.Remove(entry.Id);
         _status = _french ? $"Lecture et vérification : {entry.Name.Fr}..." : $"Reading and checking: {entry.Name.En}...";
-        Begin(entry);
+        _reader.Begin(entry);
     }
 
     private void Click(Vector2 at)

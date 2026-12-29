@@ -17,6 +17,10 @@ internal sealed class PinnedFolder : IDisposable
     private readonly string _folder;
     private readonly List<FileStream> _open = [];
     private readonly Dictionary<string, byte[]> _bytes = [];
+    private const int Block = 4 << 20; // read before looking again whether to stop
+
+    /// <summary>For the checks: called on the reading thread after each block, with the file's name and how much of it was read.</summary>
+    [ThreadStatic] internal static Action<string, int>? BlockRead;
 
     public PinnedFolder(string folder, IEnumerable<PinnedFile> files, CancellationToken stop = default)
     {
@@ -28,7 +32,7 @@ internal sealed class PinnedFolder : IDisposable
             foreach (var file in files)
             {
                 stop.ThrowIfCancellationRequested();
-                _bytes.Add(file.Name, Read(file));
+                _bytes.Add(file.Name, Read(file, stop));
             }
         }
         catch
@@ -56,10 +60,10 @@ internal sealed class PinnedFolder : IDisposable
     }
 
     /// <summary>One file that may be any of a few, and which one it is.</summary>
-    public static (byte[] Bytes, PinnedForm Form) ReadOne(string path, IReadOnlyCollection<PinnedForm> forms)
+    public static (byte[] Bytes, PinnedForm Form) ReadOne(string path, IReadOnlyCollection<PinnedForm> forms, CancellationToken stop = default)
     {
         using var stream = OpenStraight(path);
-        return Read(stream, Path.GetFileName(path), forms);
+        return Read(stream, Path.GetFileName(path), forms, stop);
     }
 
     /// <summary>A file that is not known yet, or that a person may change while the app runs: no link, and never longer than it may be.</summary>
@@ -72,12 +76,12 @@ internal sealed class PinnedFolder : IDisposable
         return bytes;
     }
 
-    private byte[] Read(PinnedFile file)
+    private byte[] Read(PinnedFile file, CancellationToken stop)
     {
         if (Path.GetFileName(file.Name) != file.Name) throw new InvalidDataException("a file is named, not placed elsewhere");
         var stream = OpenStraight(Path.Combine(_folder, file.Name));
         _open.Add(stream);
-        return Read(stream, file.Name, file.Forms).Bytes;
+        return Read(stream, file.Name, file.Forms, stop).Bytes;
     }
 
     private static FileStream OpenStraight(string path)
@@ -94,13 +98,23 @@ internal sealed class PinnedFolder : IDisposable
         return stream;
     }
 
-    private static (byte[] Bytes, PinnedForm Form) Read(FileStream stream, string name, IReadOnlyCollection<PinnedForm> forms)
+    private static (byte[] Bytes, PinnedForm Form) Read(FileStream stream, string name, IReadOnlyCollection<PinnedForm> forms, CancellationToken stop)
     {
         var length = stream.Length;
         if (!forms.Any(f => f.Bytes == length)) throw new InvalidDataException($"{name} is not the file the app knows: {length} bytes");
         var bytes = new byte[(int)length];
-        stream.ReadExactly(bytes);
-        var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        using var sum = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        for (var at = 0; at < bytes.Length; at += Block)
+        {
+            stop.ThrowIfCancellationRequested();
+            var block = bytes.AsSpan(at, Math.Min(Block, bytes.Length - at));
+            stream.ReadExactly(block);
+            sum.AppendData(block);
+            BlockRead?.Invoke(name, at + block.Length);
+        }
+
+        stop.ThrowIfCancellationRequested();
+        var hash = Convert.ToHexStringLower(sum.GetHashAndReset());
         return forms.FirstOrDefault(f => f.Bytes == length && f.Sha256 == hash) is { } form ? (bytes, form) : throw new InvalidDataException($"{name} is not the file the app knows");
     }
 }
