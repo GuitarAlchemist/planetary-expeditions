@@ -35,6 +35,12 @@ internal sealed class TerrainTile
         &&Math.Abs(_tile.LocalFrame.EastPerColumn-.9486294659548378)<.001
         &&Math.Abs(_tile.LocalFrame.NorthPerRow+1)<.001;
 
+    /// <summary>The very tile the app opens on: its samples, and its frame and anchor to the last digit. Another tile with an anchor of its own is not Jezero.</summary>
+    internal bool IsJezeroLanding => IsNativeJezeroLandingTile && _tile is { Columns: 512, Rows: 512, Sha256: "5f0dbb0b69272fb482cb68a54cd9743de28f421cd0fb0512789e1e9f9b8c6802" }
+        && _tile.LocalFrame.FirstPixelEast == -243.07960138455172 && _tile.LocalFrame.FirstPixelNorth == 256.4865918738095
+        && _tile.LocalFrame.EastPerColumn == .9486294659548378 && _tile.LocalFrame.NorthPerRow == -1.0000000000984528
+        && _tile.Anchor is { LatitudeDeg: 18.4447, LongitudeDegEast: 77.4508, ElevationMeters: -2569.8335f };
+
     /// <summary>Reads the tile's description and its samples, which must be the ones it was written with.</summary>
     public static TerrainTile Load(string descriptionPath) => Load(JsonSerializer.Deserialize<Description>(File.ReadAllText(descriptionPath), Names), () => File.ReadAllBytes(Path.ChangeExtension(descriptionPath, ".f32")));
 

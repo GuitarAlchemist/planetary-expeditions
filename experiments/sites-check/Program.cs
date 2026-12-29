@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using PlanetaryExpeditions;
 
@@ -34,6 +35,7 @@ internal static class SitesCheck
         if (args.Length > 0) SeamCheck.Hellas(Path.Combine(args[0], "hellas-rubans"), Check);
         if (args.Length > 0) ForgedCheck.Places(args[0], Check);
         if (args.Length > 0) QuietCheck.Argyre(Path.Combine(args[0], "argyre-galle"), Check);
+        if (args.Length > 1) OnlyJezero(args[0], args[1]);
         if (args.Length > 2) BricksStones(args[1], args[2]);
         if (args.Length > 3)
         {
@@ -43,8 +45,34 @@ internal static class SitesCheck
             DunesCheck.Gale(args[0], Check);
         }
 
-        Console.WriteLine($"{(_failed == 0 ? "PASS" : "FAIL")} {_passed} of {_passed + _failed} checks of the places{(args.Length > 0 ? "" : "; the measured places need their folder")}.");
-        return _failed == 0 ? 0 : 1;
+        return Done($"the places{(args.Length > 0 ? "" : "; the measured places need their folder")}", 1);
+    }
+
+    private static int Done(string what, int least)
+    {
+        var good = _failed == 0 && _passed >= least;
+        Console.WriteLine($"{(good ? "PASS" : "FAIL")} {_passed} of {_passed + _failed} checks of {what}.");
+        return good ? 0 : 1;
+    }
+
+    // The list opens on the app's own Jezero and nowhere else: neither on another anchored tile, nor on one that only says it is Jezero.
+    private static void OnlyJezero(string places, string tile)
+    {
+        var (told, samples) = (File.ReadAllText(tile), File.ReadAllBytes(Path.ChangeExtension(tile, ".f32")));
+        TerrainTile Read(string description, byte[] bytes) => TerrainTile.Load(System.Text.Encoding.UTF8.GetBytes(description), bytes);
+        Check("Jezero's own tile is Jezero", Read(told, samples).IsJezeroLanding);
+        byte[] moved = [.. samples];
+        moved[0] ^= 1;
+        var again = Regex.Replace(told, "(\"sha256\"\\s*:\\s*\")[0-9a-f]{64}", m => m.Groups[1].Value + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(moved)));
+        Check("the same words over one other sample are not", again != told && Read(again, moved) is { IsNativeJezeroLandingTile: true, IsJezeroLanding: false });
+        foreach (var name in new[] { "firstPixelEast", "firstPixelNorth", "elevationMeters", "latitudeDeg", "longitudeDegEast", "eastPerColumn", "northPerRow" })
+        {
+            var off = Regex.Replace(told, $"(\"{name}\"\\s*:\\s*-?)([0-9.eE+-]+)", m => m.Groups[1].Value + (double.Parse(m.Groups[2].Value) + (name == "elevationMeters" ? .0005 : 1e-9)).ToString("R"));
+            Check($"nor is the tile with its {name} a hair off", off != told && !Read(off, samples).IsJezeroLanding);
+        }
+
+        var others = Directory.EnumerateFiles(places, "*.json", SearchOption.AllDirectories).Where(f => File.Exists(Path.ChangeExtension(f, ".f32"))).Select(f => { try { return TerrainTile.Load(f); } catch (Exception e) when (e is InvalidDataException or JsonException) { return null; } }).OfType<TerrainTile>().ToArray();
+        Check("nor is the tile of any other place, though each has an anchor", others.Length > 0 && !others.Any(t => t.IsJezeroLanding), $"{others.Length} tiles");
     }
 
     private static void Check(string what, bool passed, string detail = "")

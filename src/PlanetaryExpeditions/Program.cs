@@ -424,7 +424,7 @@ internal static partial class Program
             {
                 try
                 {
-                    var site = SiteBricks.Load(siteFolder, tile?.SamplesSha256 ?? throw new InvalidDataException("site bricks need the terrain tile they were made for"));
+                    var site = SiteBricks.Load(siteFolder, tile is { IsJezeroLanding: true } ? tile.SamplesSha256 : throw new InvalidDataException("site bricks need the terrain tile they were made for"));
                     renderer.SetSiteBricks(site);
                     SiteStones.Found(site);
                     if (Environment.GetEnvironmentVariable(SiteBricksTuner.Variable) == "1")
@@ -622,7 +622,7 @@ internal static partial class Program
         long fictionalUploadTick=-1;
         if (flight is not null && drive is not null)
             flight.RoverPositionAtLaunch = () => drive.Position;
-        using var sites = SiteGuide.FromEnvironment(window, renderer, tile?.GeographicAnchor is not null && options.RidgePath is null && sector is null && recipe is null && !telescopeReplay && !locationReplay);
+        using var sites = SiteGuide.FromEnvironment(window, renderer, tile?.IsJezeroLanding == true && options.RidgePath is null && sector is null && recipe is null && !telescopeReplay && !locationReplay);
         var controls = new WalkControls(window, () => moonCamera ?? camera, () => !explore.Open && cinema is null && drive?.Active != true && sites?.Busy != true,
             canHop: () => flight?.Active != true && !telescope.Active);
         var roverControls = drive is null ? null : new RoverControls(window, drive);
