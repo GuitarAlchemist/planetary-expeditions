@@ -491,7 +491,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             }
         }
 
-        mesh?.Lod?.Update(viewProjection, extent.Height);
+        if (visited is null) mesh?.Lod?.Update(viewProjection, extent.Height);
         var slot = frame % FramesInFlight;
         device.WaitForFences([fences[slot]], true, -1);
         rockIndirect?.VerifyCompleted(slot);
@@ -505,7 +505,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         PrepareMarsHud(slot);
         PrepareFictionalRobots(slot);
         PrepareFlightPose(slot); // fence above guarantees that this mapped slot is no longer in use.
-        rockIndirectSlot=rockIndirect?.Prepare(slot,rockIndirectPlan,mesh?.Lod,viewProjection,Wireframe)>0?slot:-1;
+        rockIndirectSlot=visited is null&&rockIndirect?.Prepare(slot,rockIndirectPlan,mesh?.Lod,viewProjection,Wireframe)>0?slot:-1;
         if(rockIndirectSlot>=0&&!reportedRockIndirect){Console.WriteLine("ROCK INDIRECT: camera-only compute → indirect draw for existing rock LOD ranges; shadow draws unchanged.");reportedRockIndirect=true;}
         device.ResetFences([fences[slot]]);
         device.ResetCommandPool(pools[slot], VkCommandPoolResetFlags.None);
@@ -557,6 +557,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         cb.BindPipeline(VkPipelineBindPoint.Graphics, Wireframe ? wirePipeline!.Value : moonDestination is null ? pipeline : airlessPipeline);
         cb.BindDescriptorSets(VkPipelineBindPoint.Graphics, layout, TerrainShaderBindings.ShadowSet, [shadowSet], []);
         SetArea(cb, extent);
+        if (DrawPlace(cb, push, distantViewProjection, slot, imageIndex)) goto drawn;
         if (moonDestination is null && daySky is not null && !Wireframe)
         {
             // Reuse the existing unlit screen-space vertex path, in normalized rather than pixel coordinates.
@@ -608,6 +609,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }
         DrawDustDevil(cb,push);
         BeginHdrDisplay(cb,slot,imageIndex,push);
+        DrawPlaceMenu(cb);
         if(LocationMapOpen) DrawMarsHud(cb); // opaque map in front of world labels
         if(hdrEnabled&&hdrStageLabels is {} labels)Draw(cb,labels);
         if ((exploreHud ?? (moonDestination is null && tvHudVertices.Length==0 ? robotHud ?? overlay : null)) is { } visibleOverlay)
@@ -618,6 +620,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         if(!LocationMapOpen) DrawMarsHud(cb);
         DrawFictionalRobotNotice(cb);
         DrawTelescopeOverlay(cb);
+        drawn:
         cb.EndRenderPass();
         Stamp(cb, 2);
         if (capturePath is not null)
@@ -678,7 +681,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
     private void DrawMeshes(CommandBuffer cb, TerrainPush push, bool sceneColor=false)
     {
-        if (DrawMoonDestination(cb,sceneColor))return;
+        if (DrawPlaceShadows(cb) || DrawMoonDestination(cb,sceneColor))return;
         foreach (var part in neighbors.Append(mesh!).Append(pilotRover).Append(sampledFlight is not null || sceneColor && materialHelicopter is not null && !Wireframe ? null : pilotHelicopter))
         {
             if (part is null) continue;

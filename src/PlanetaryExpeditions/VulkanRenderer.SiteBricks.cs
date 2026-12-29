@@ -58,8 +58,8 @@ internal sealed unsafe partial class VulkanRenderer
 
     /// <summary>The two fragment shaders for these settings. Touches no Vulkan object, so it can run beside the frames.</summary>
     public (byte[] Ground, byte[] Stones) CompileSite(string glsl) =>
-        (PilotShaderSources.SiteTerrain(ShaderSources.Folder, glsl, "siteSurface(litTerrain,n,toSun,visibility,sky)", AtmosphereEnabled),
-         PilotShaderSources.SiteTerrain(ShaderSources.Folder, glsl, "standingStone(n,toSun,visibility,sky)", AtmosphereEnabled));
+        (PilotShaderSources.SiteTerrain(ShaderSources.Folder, glsl, "siteSurface(litTerrain,n,toSun,visibility,sky)", AtmosphereEnabled || dustyPlace),
+         PilotShaderSources.SiteTerrain(ShaderSources.Folder, glsl, "standingStone(n,toSun,visibility,sky)", AtmosphereEnabled || dustyPlace));
 
     /// <summary>Puts new settings on the screen. The old looks go only once both new ones exist, so a failure leaves the picture as it was.</summary>
     public void RetuneSite((byte[] Ground, byte[] Stones) code)

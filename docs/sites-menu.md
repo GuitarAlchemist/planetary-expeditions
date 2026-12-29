@@ -1,0 +1,47 @@
+# From place to place inside the scene
+
+Off by default. `PLANETARY_SITES=<folder of the places>` with `PLANETARY_REAL_TEXT=1` adds one key to the ordinary Jezero
+scene: **F5**, the list of places. Without it nothing is read, no key is taken and the pictures are the same, byte for byte.
+
+| In the list | At a place |
+| --- | --- |
+| arrows and Enter, a digit, or the mouse | `W A S D` move, `R F` up and down, Shift faster |
+| F5 or Escape closes it | arrows or drag look, Home starts again, F5 opens the list, Escape or F8 goes back to Jezero |
+
+`P X K J N` stay free. While one is away, Jezero's walk, robots and pictures wait; they come back as they were left.
+
+| Place | What one may do | Kept as decided |
+| --- | --- | --- |
+| Jezero, arrival | walk and drive | the ordinary scene; its bricks still come from `PLANETARY_SITE_BRICKS` |
+| Jezero, front of the delta | low camera, 1.6 m clear | walking not decided; the relief ends about 300 m away |
+| Valles Marineris, Candor | look around only | walking on hold: `StandingView` has no step to take |
+| Olympus Mons, Pangboche | camera, 5 m clear | camera only |
+| Hellas, banded terrain | camera, 5 m clear | camera only; colour, stones and grain assumed; the step to the west is in the data |
+| Argyre, Galle crater | camera, 5 m clear | camera only; tones of a ground photo taken at Gale; the refused false hill stays refused |
+
+With `PLANETARY_JEZERO_PLACES=1` and the globe on, the list also opens the map of the 29 places. It is a map to read.
+
+## To add a place
+
+1. Put its files in a folder of their own under the folder of the places.
+2. In `Sites/SiteCatalog.cs`, add one line to `All` and a function that reads the files, checks them and returns a `SiteScene`:
+   triangles near and around, an `ISiteView`, a sun, and four lines of words. Throw when anything is not as known.
+3. Nothing else changes: the list, the keys, the way back, the memory and the checks go by the list. The list holds twelve lines on a picture 720 pixels high, the map included; the digits go to nine.
+
+`SiteViews.cs` has three eyes: `PlaceView` (the sealed camera profiles), `TileView` (a low camera over any tile) and
+`StandingView` (turns, never moves). `SiteLook` has three lights: `Plain`, `ThinAir`, `Bricks`.
+
+## How it works
+
+A place is read and checked away from the frames; the old one stays on screen until it is whole. A refusal is shown in the
+list, and one stays where one was. The place owns every buffer, texture and pipeline it adds (`VulkanRenderer.Sites.cs`), and
+leaving frees them. `PLANETARY_SITE_BRICKS_LIVE=1` follows the `site.json` of the place on screen, and Jezero's again on return.
+
+With the robots loaded, the bricks' own stones are added to the list the rover stops at (`SiteStones.cs`). There are many:
+one in the way every ten metres or so. `PLANETARY_ROCK_CONTACT=0` still turns all of it off.
+
+## Checks
+
+- `dotnet run --project experiments/sites-check -c Release -- [PLACES [JEZERO.json BRICKS]]`: no window.
+- `PLANETARY_SITES_TOUR=1` with `--capture-dir`: from every place to every other, once each way. A place must be the same
+  picture wherever one comes from, and Jezero the picture it was. Writes `tour.jsonl` with the memory at each step.

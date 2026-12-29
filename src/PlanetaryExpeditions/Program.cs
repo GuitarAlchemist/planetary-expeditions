@@ -426,6 +426,7 @@ internal static partial class Program
                 {
                     var site = SiteBricks.Load(siteFolder, tile?.SamplesSha256 ?? throw new InvalidDataException("site bricks need the terrain tile they were made for"));
                     renderer.SetSiteBricks(site);
+                    SiteStones.Found(site);
                     if (Environment.GetEnvironmentVariable(SiteBricksTuner.Variable) == "1")
                     {
                         renderer.SiteTuner = new SiteBricksTuner(siteFolder, site, renderer);
@@ -619,7 +620,8 @@ internal static partial class Program
         long fictionalUploadTick=-1;
         if (flight is not null && drive is not null)
             flight.RoverPositionAtLaunch = () => drive.Position;
-        var controls = new WalkControls(window, () => moonCamera ?? camera, () => !explore.Open && cinema is null && drive?.Active != true,
+        using var sites = SiteGuide.FromEnvironment(window, renderer, tile?.GeographicAnchor is not null && options.RidgePath is null && sector is null && recipe is null && !telescopeReplay && !locationReplay);
+        var controls = new WalkControls(window, () => moonCamera ?? camera, () => !explore.Open && cinema is null && drive?.Active != true && sites?.Busy != true,
             canHop: () => flight?.Active != true && !telescope.Active);
         var roverControls = drive is null ? null : new RoverControls(window, drive);
         var quit = new QuitPrompt();
@@ -668,7 +670,7 @@ internal static partial class Program
         var scopeControls=telescopeEnabled?new TelescopeControls(window,telescope):null;
         double scopeLocalUntil=0;
         var droneControls = flight is not null ? new DroneControls(window,flight,
-            () => currentDestination is null && !telescope.Active && !explore.Open && cinema is null && camera.Grounded && drive?.Active != true) : null;
+            () => currentDestination is null && !telescope.Active && !explore.Open && cinema is null && camera.Grounded && drive?.Active != true && sites?.Busy != true) : null;
         var views=new Dictionary<MoonDestinationPilot.Destination,(Stage Stage,WalkCamera Camera)>();
         var moonShapeReceipts=new Dictionary<MoonDestinationPilot.Destination,string>();
         string? arrival=null;
@@ -847,6 +849,7 @@ internal static partial class Program
         // One route for all vertical wheel gestures: in Scope they belong to optical zoom, not the menu.
         window.OnScroll += (w, offset) =>
         {
+            if (sites?.Busy == true) return;
             switch (ExploreInput.Scroll(offset.Y,w.IsFocused,telescope.Active,CanExplore(),
                 explore.Open,currentDestination is not null,telescopeEnabled,telescope.Power<=TelescopePilot.MinimumPower))
             {
@@ -870,7 +873,7 @@ internal static partial class Program
         };
         window.OnMouseButton += (w, button, action, _) =>
         {
-            if(!w.IsFocused||button!=GlfwMouseButton.Left||action!=GlfwButtonAction.Press)return;
+            if(sites?.Busy==true||!w.IsFocused||button!=GlfwMouseButton.Left||action!=GlfwButtonAction.Press)return;
             if(CastBadgeVisible())
             {
                 var (width,height)=w.Size;
@@ -894,6 +897,7 @@ internal static partial class Program
             Console.WriteLine("EXPLORE scroll up: Scope (down at minimum returns); scroll down or Tab: wheel | on a moon scroll/Tab: return or visit | click or Tab release: select | Escape: cancel.");
         window.OnKey += (w, key, _, action, _) =>
         {
+            if (sites?.Takes(key, action, free: Modes().Escape == EscapeAction.AskQuit && !quit.Open && !locationPopover.Open && mailbox?.CinemaActive != true) == true) return;
             if (action == GlfwKeyAction.Press)
             {
                 if(key==GlfwKey.O||telescope.Active&&key is GlfwKey.Equal or GlfwKey.Minus or GlfwKey.KpAdd or GlfwKey.KpSubtract or GlfwKey.Escape)scopeLocalUntil=Seconds()+.5;
@@ -1044,6 +1048,17 @@ internal static partial class Program
             if(visualQualityUsed&&!keepWindowTitle)ReportVisual(window);
             return true;
         }
+        if (sites is not null)
+        {
+            sites.Opened = () => { controls.Clear(); droneControls?.Clear(); quit.Cancel(); };
+            sites.Returned = () => { controls.Clear(); ShowTitle(); };
+            if (locationEnabled && JezeroPlaces.Enabled) sites.OpenMap = () =>
+            {
+                var (width, height) = renderer.Size;
+                var badge = LocationPopover.Badge(LocationWorld.Mars, width);
+                if (!locationPopover.Open) locationPopover.Click(LocationAvailable(), width, height, new Vector2(badge.X + (badge.Width / 2), badge.Y + (badge.Height / 2)));
+            };
+        }
         // The scene on screen. It changes only when a check applies a new one.
         var (sun, marker) = Active(reloader);
         renderer.RockToneGain = (float)reloader.ActiveScene!.RockToneGain;
@@ -1054,7 +1069,7 @@ internal static partial class Program
             renderer.SetMesh(built);
             // The rover stops at the rocks of the very mesh that is on screen.
             if (drive is null) return;
-            drive.Rocks = built.Rocks;
+            drive.Rocks = SiteStones.With(built.Rocks, stage.Ground);
             if (built.Rocks is null) Console.WriteLine("ROVER rocks unknown: this mesh has no list of them, so it drives through any.");
         }
         if (Environment.GetEnvironmentVariable(RoverScriptVariable) is { Length: > 0 } roverScript)
@@ -1240,6 +1255,11 @@ internal static partial class Program
                 renderer.UpdateMonocycle(now);
                 renderer.SetExploreWheel(explore);
                 if (quit.Expire(Seconds())) ShowTitle();
+                if (sites?.Frame(now, (float)(now - lastFrame)) == true)
+                {
+                    lastFrame = now;
+                    continue;
+                }
                 if(mailbox is {Disabled:false})
                 {
                     bool canMove=!controls.IsInteracting&&!quit.Open&&!locationPopover.Open&&!explore.Open&&cinema is null&&
@@ -1612,6 +1632,12 @@ internal static partial class Program
                 {
                     Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                         $"RELOAD {news}; showing sun azimuth {sun.Azimuth}, elevation {sun.Elevation}{(reloader.ActiveScene is { Schema: 2 } recipeScene ? $", rock tone gain {recipeScene.RockToneGain}" : "")}{Looking(camera)}; camera {camera.Eye}; capture {(drawn ? capturePath ?? "off" : "missed")}"));
+                }
+
+                if (sites?.Touring == true && drawn && options.CaptureDirectory is { } tour)
+                {
+                    SiteTour.Run(sites, renderer, tour, path => renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), DistantViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), path));
+                    return;
                 }
 
                 if (options.SectorRoute && news is not null && drawn && !routeWalked)

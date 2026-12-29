@@ -131,6 +131,10 @@ internal sealed class SolidRocks
         return bins.ToDictionary(b => b.Key, b => b.Value.ToArray());
     }
 
+    /// <summary>These rocks and those of another mesh drawn over the same ground, numbered after them.</summary>
+    public SolidRocks And(SolidRocks more) => new(
+        [.. Rocks, .. more.Rocks.Select(r => r with { Id = r.Id + Rocks.Count, First = r.First + _corners.Length })], [.. _corners, .. more._corners], Scenery + more.Scenery, _inspected);
+
     /// <summary>The same rocks over more ground, whose own mesh is known to hold no stone. A joined tile's is such.</summary>
     public SolidRocks Over(Func<float, float, float?> ground) => new([.. Rocks], _corners, Scenery, ground);
 

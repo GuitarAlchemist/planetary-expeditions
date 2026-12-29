@@ -49,6 +49,8 @@ try {
     Invoke-DotNet run --project experiments/explore-check --no-build -c $Configuration
     # Made-up square seen by a camera in the air: refusals, no ground to stand on, limits and seams; measured data is local-only.
     Invoke-DotNet run --project experiments/camera-place-check --no-build -c $Configuration
+    # The list of places: its keys, its limits, its low camera; the measured places are local-only.
+    Invoke-DotNet run --project experiments/sites-check --no-build -c $Configuration
     Invoke-DotNet run --project experiments/demo-dsl --no-build -c $Configuration
     Invoke-DotNet run --project experiments/msaa-check --no-build -c $Configuration
     Invoke-DotNet run --project experiments/pipeline-cache --no-build -c $Configuration
