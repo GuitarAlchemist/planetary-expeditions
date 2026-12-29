@@ -9,9 +9,10 @@ internal sealed class SiteBricksTuner(string folder, SiteBricks site, VulkanRend
 {
     public const string Variable = "PLANETARY_SITE_BRICKS_LIVE";
     private const double Interval = 0.25;
-    private readonly string path = Path.Combine(folder, "site.json");
+    private const int MostBytes = 64 * 1024;
+    private readonly string path = Path.GetFullPath(Path.Combine(folder, SitePins.SiteFile));
     private string settings = site.Glsl;
-    private string seen = File.ReadAllText(Path.Combine(folder, "site.json"));
+    private string seen = Text(Path.GetFullPath(Path.Combine(folder, SitePins.SiteFile)));
     private Task<Outcome?>? reading;
     private double next;
 
@@ -38,12 +39,19 @@ internal sealed class SiteBricksTuner(string folder, SiteBricks site, VulkanRend
         return $"SITE BRICKS settings changed: {site.Id}";
     }
 
+    private static string Text(string path)
+    {
+        using var reader = new StreamReader(new MemoryStream(PinnedFolder.ReadUpTo(path, MostBytes)));
+        return reader.ReadToEnd();
+    }
+
     private Outcome? Read()
     {
         string text;
         // An editor may hold the file or replace it: look again next time.
-        try { text = File.ReadAllText(path); }
+        try { text = Text(path); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+        catch (InvalidDataException e) { return seen == e.Message ? null : new Outcome(null, default, seen = e.Message); }
         if (text == seen) return null;
         seen = text;
         try

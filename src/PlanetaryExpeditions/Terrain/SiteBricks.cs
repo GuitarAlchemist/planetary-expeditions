@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -54,21 +53,21 @@ internal sealed class SiteBricks
     /// <exception cref="InvalidDataException">The folder is not whole, or was not made for this very tile.</exception>
     public static SiteBricks Load(string folder, string tileSha256)
     {
-        using var file = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "site.json")));
+        using var held = SitePins.OpenBricks(folder);
+        return Load(held, tileSha256);
+    }
+
+    /// <summary>From files that are held open and known to the byte, the description among them. None is read again from the disk.</summary>
+    public static SiteBricks Load(PinnedFolder held, string tileSha256)
+    {
+        using var file = JsonDocument.Parse(held.Bytes(SitePins.SiteFile));
         var root = file.RootElement;
         string Text(string name) => root.GetProperty(name).GetString() ?? throw new InvalidDataException($"site bricks: {name} is missing");
         if (Text("schema") != Schema) throw new InvalidDataException("site bricks: unknown schema");
         if (Text("units") != "metre" || Text("frame") != "east-up-south-from-anchor") throw new InvalidDataException("site bricks: units or frame do not match the engine's");
         if (Text("tileSha256") != tileSha256) throw new InvalidDataException("site bricks: made for another terrain tile");
         var files = root.GetProperty("files");
-        byte[] Bytes(string name)
-        {
-            var entry = files.GetProperty(name);
-            var bytes = File.ReadAllBytes(Path.Combine(folder, name));
-            if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != entry.GetProperty("sha256").GetString())
-                throw new InvalidDataException($"site bricks: {name} is not the file the site was made with");
-            return bytes;
-        }
+        byte[] Bytes(string name) => files.TryGetProperty(name, out _) ? held.Bytes(name) : throw new InvalidDataException($"site bricks: {name} is not listed");
         Map Texture(string name)
         {
             var size = files.GetProperty(name).GetProperty("size").GetInt32();

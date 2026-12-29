@@ -50,19 +50,52 @@ internal sealed class PinnedFolder : IDisposable
         }
     }
 
+    /// <summary>One file that may be any of a few, and which one it is.</summary>
+    public static (byte[] Bytes, PinnedForm Form) ReadOne(string path, IReadOnlyCollection<PinnedForm> forms)
+    {
+        using var stream = OpenStraight(path);
+        return Read(stream, Path.GetFileName(path), forms);
+    }
+
+    /// <summary>A file that is not known yet, or that a person may change while the app runs: no link, and never longer than it may be.</summary>
+    public static byte[] ReadUpTo(string path, int mostBytes)
+    {
+        using var stream = OpenStraight(path);
+        if (stream.Length > mostBytes) throw new InvalidDataException($"{Path.GetFileName(path)} is longer than {mostBytes} bytes");
+        var bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+        return bytes;
+    }
+
     private byte[] Read(PinnedFile file)
     {
         if (Path.GetFileName(file.Name) != file.Name) throw new InvalidDataException("a file is named, not placed elsewhere");
-        var path = Path.Combine(_folder, file.Name);
+        var stream = OpenStraight(Path.Combine(_folder, file.Name));
+        _open.Add(stream);
+        return Read(stream, file.Name, file.Forms).Bytes;
+    }
+
+    private static FileStream OpenStraight(string path)
+    {
         Straight(path);
         var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 0);
-        _open.Add(stream);
-        Straight(path); // again, now that it can no longer be replaced
+        try { Straight(path); } // again, now that it can no longer be replaced
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+
+        return stream;
+    }
+
+    private static (byte[] Bytes, PinnedForm Form) Read(FileStream stream, string name, IReadOnlyCollection<PinnedForm> forms)
+    {
         var length = stream.Length;
-        if (!file.Forms.Any(f => f.Bytes == length)) throw new InvalidDataException($"{file.Name} is not the file the app knows: {length} bytes");
+        if (!forms.Any(f => f.Bytes == length)) throw new InvalidDataException($"{name} is not the file the app knows: {length} bytes");
         var bytes = new byte[(int)length];
         stream.ReadExactly(bytes);
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        return file.Forms.Any(f => f.Bytes == length && f.Sha256 == hash) ? bytes : throw new InvalidDataException($"{file.Name} is not the file the app knows");
+        return forms.FirstOrDefault(f => f.Bytes == length && f.Sha256 == hash) is { } form ? (bytes, form) : throw new InvalidDataException($"{name} is not the file the app knows");
     }
 }

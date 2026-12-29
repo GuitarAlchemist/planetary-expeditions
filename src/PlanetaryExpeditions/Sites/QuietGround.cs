@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 
 namespace PlanetaryExpeditions;
 
@@ -27,9 +26,8 @@ internal static class QuietGround
     public static float[] Load(string placeFolder, int side, string id = "argyre-galle")
     {
         var known = Known.Single(f => f.Name == $"{id}-adouci.f32");
-        var bytes = File.ReadAllBytes(Path.Combine(placeFolder, Folder, known.Name));
-        if (bytes.Length != known.Bytes || Convert.ToHexStringLower(SHA256.HashData(bytes)) != known.Sha256) throw new InvalidDataException($"{known.Name} is not the quiet ground the app knows");
-        var added = MemoryMarshal.Cast<byte, float>(bytes).ToArray();
+        using var held = new PinnedFolder(Path.GetFullPath(Path.Combine(placeFolder, Folder)), [known.Pinned]);
+        var added = MemoryMarshal.Cast<byte, float>(held.Bytes(known.Name)).ToArray();
         Guard(added, side);
         return added;
     }

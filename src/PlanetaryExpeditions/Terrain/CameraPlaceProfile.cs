@@ -3,7 +3,10 @@ using System.Collections.Immutable;
 namespace PlanetaryExpeditions;
 
 /// <summary>A file the app knows by its exact bytes, not by what the file says of itself.</summary>
-internal sealed record CameraPlaceFile(string Name, int Bytes, string Sha256);
+internal sealed record CameraPlaceFile(string Name, int Bytes, string Sha256)
+{
+    public PinnedFile Pinned => new(Name, new PinnedForm(Bytes, Sha256));
+}
 
 /// <summary>A coarser grid around the square, and the mask that says where each of its posts comes from.</summary>
 internal sealed record PinnedGrid(CameraPlaceFile Heights, CameraPlaceFile Source, int Posts, double PostMeters);

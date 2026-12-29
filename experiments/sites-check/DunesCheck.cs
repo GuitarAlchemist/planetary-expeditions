@@ -73,13 +73,14 @@ internal static class DunesCheck
         try
         {
             foreach (var file in Directory.GetFiles(folder).Where(f => !f.Contains("loin", StringComparison.Ordinal))) File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
-            Directory.CreateSymbolicLink(Path.Combine(copy, "briques"), Path.GetFullPath(Path.Combine(folder, "briques")));
+            Directory.CreateDirectory(Path.Combine(copy, "briques"));
+            foreach (var file in Directory.GetFiles(Path.Combine(folder, "briques"))) File.Copy(file, Path.Combine(copy, "briques", Path.GetFileName(file)));
             var refused = false;
             try { entry.Load(copy); }
             catch (IOException) { refused = true; }
             check("gale-namib: without the mountain's grid the place is refused", refused, "");
         }
-        finally { File.Delete(Path.Combine(copy, "briques")); Directory.Delete(copy, true); }
+        finally { Directory.Delete(copy, true); }
     }
 
     private static float Slope(Func<float, float, float?> ground, float east, float north) => new Vector2(

@@ -59,21 +59,20 @@ internal sealed partial class CameraPlace
     // Private: the app has no way to hand the reader a place of its choosing. The checks add their own way in, in a part the app does not have.
     private static CameraPlace Load(string path, ImmutableArray<CameraPlaceProfile> known)
     {
-        // The place is known by the bytes of its description, and every file by its own, before anything in them is read.
-        var first = File.ReadAllBytes(path);
+        // The place is known by the bytes of its description, and every file by its own, before anything in them is read. Lengths come
+        // first, links are refused, and the files stay open until the last of them is decoded: none is read twice.
+        path = Path.GetFullPath(path);
+        var first = PinnedFolder.ReadUpTo(path, 64 * 1024);
         var place = known.FirstOrDefault(k => Is(k.Description, first)) ?? throw new InvalidDataException("the app knows no camera-only place with this description");
-        var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
-        var bytes = place.Files.Skip(1).ToDictionary(f => f.Name, f => File.ReadAllBytes(Beside(f.Name)));
-        foreach (var f in place.Files.Skip(1)) if (!Is(f, bytes[f.Name])) throw new InvalidDataException($"{f.Name} is not the file known for {place.Id}");
+        using var held = new PinnedFolder(Path.GetDirectoryName(path)!, place.Files.Skip(1).Select(f => f.Pinned));
+        var bytes = place.Files.Skip(1).ToDictionary(f => f.Name, f => held.Bytes(f.Name));
 
         Agree(place, first, bytes[place.SquareDescription.Name]);
         var up = place.Around.Select(g => Heights(g.Heights)).ToArray();
         foreach (var g in place.Around) if (bytes[g.Source.Name].Any(b => b > 1)) throw new InvalidDataException($"{g.Source.Name} names a source nobody knows");
         Refuse(place, up, [.. place.Around.Select(g => bytes[g.Source.Name])]);
-        var tile = TerrainTile.Load(Beside(place.SquareDescription.Name));
+        var tile = TerrainTile.Load(bytes[place.SquareDescription.Name], bytes[place.Square.Name]);
         return new CameraPlace(place, tile, up);
-
-        string Beside(string name) => Path.GetFileName(name) == name ? Path.Combine(folder, name) : throw new InvalidDataException("the samples must be beside their description");
 
         float[] Heights(CameraPlaceFile file)
         {

@@ -290,7 +290,7 @@ void Refusals(string path, ImmutableArray<CameraPlaceProfile> known)
         var node = JsonNode.Parse(bytes)!;
         change(node);
         File.WriteAllText(file, node.ToJsonString());
-        Check($"refuses {name}, unsigned", Fails(() => CameraPlace.LoadForChecks(path, known), file == path ? "knows no camera-only place" : "is not the file known"), "not the bytes known");
+        Check($"refuses {name}, unsigned", Fails(() => CameraPlace.LoadForChecks(path, known), file == path ? "knows no camera-only place" : "is not the file the app knows"), "not the bytes known");
         var p = profile(good.Open());
         p = p with { Description = Sign(p.Description, "place.json"), SquareDescription = Sign(p.SquareDescription, "square.json") };
         Check($"refuses {name}, signed again", Fails(() => new PlaceCamera(CameraPlace.LoadForChecks(path, CameraPlaceProfile.Forge(p))), reason), reason);
@@ -407,7 +407,7 @@ void FalseHill(string path, CameraPlaceProfile place)
         mask[first.Post] = 1;
         File.WriteAllBytes(Path.Combine(folder, name), mask);
         var at = Path.Combine(folder, place.Description.Name);
-        Check($"{place.Id}: refuses one post of the hill put back", Fails(() => CameraPlace.LoadForChecks(at, [place]), "is not the file known"), "by its bytes");
+        Check($"{place.Id}: refuses one post of the hill put back", Fails(() => CameraPlace.LoadForChecks(at, [place]), "is not the file the app knows"), "by its bytes");
         var said = JsonNode.Parse(File.ReadAllText(at))!;
         var signed = place.Around[first.Level].Source with { Sha256 = Convert.ToHexStringLower(SHA256.HashData(mask)) };
         said["levels"]![first.Level]!["sourceSha256"] = signed.Sha256;

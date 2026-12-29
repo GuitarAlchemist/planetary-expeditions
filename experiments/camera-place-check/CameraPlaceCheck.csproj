@@ -11,6 +11,7 @@
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\CameraPlaceProfile.Argyre.cs" Link="App\CameraPlaceProfile.Argyre.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\CameraPlaceProfile.ArgyreFine.cs" Link="App\CameraPlaceProfile.ArgyreFine.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\CameraPlaceProfile.HellasFine.cs" Link="App\CameraPlaceProfile.HellasFine.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\PinnedFolder.cs" Link="App\PinnedFolder.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\PlaceCamera.cs" Link="App\PlaceCamera.cs" />
   </ItemGroup>
 

@@ -68,15 +68,16 @@ internal static class SiteCatalog
         const string id = "olympus-pangboche";
         var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "olympus-pangboche-camera.json"));
         var bricks = Path.Combine(folder, "briques");
-        if (!Directory.Exists(bricks))
+        if (!Directory.Exists(bricks) && !File.Exists(bricks))
         {
             return FromPlace(place, id, new(250, 30), ("ILLUSTRATIVE: colors, sky, sun", "ILLUSTRATIF : couleurs, ciel, Soleil"),
                 ("REAL RELIEF: HiRISE, 1 m then 20 m; MOLA far away, a step where they meet", "RELIEF RÉEL : HiRISE à 1 m, puis 20 m ; MOLA au loin, décrochement au raccord"));
         }
 
         Same(place.Place.Id, id);
-        var site = SiteBricks.Load(bricks, place.Place.Square.Sha256);
-        var (quiet, near) = (LaidOnQuietGround(bricks), Mesh(place.BuildSquare()));
+        using var held = SitePins.Open(bricks, "olympus-pangboche/briques");
+        var site = SiteBricks.Load(held, place.Place.Square.Sha256);
+        var (quiet, near) = (LaidOnQuietGround(held), Mesh(place.BuildSquare()));
         if (quiet != Directory.Exists(Path.Combine(folder, QuietGround.Folder))) throw new InvalidDataException("the bricks of olympus-pangboche were not laid on this drawn ground");
         if (quiet) near = QuietGround.Draw(near, QuietGround.Load(folder, 512, id), 512);
         var camera = new PlaceCamera(place, new StoneTops(site.Stones).Clear);
@@ -97,9 +98,9 @@ internal static class SiteCatalog
         };
     }
 
-    private static bool LaidOnQuietGround(string bricks)
+    private static bool LaidOnQuietGround(PinnedFolder bricks)
     {
-        using var site = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(bricks, "site.json")));
+        using var site = System.Text.Json.JsonDocument.Parse(bricks.Bytes(SitePins.SiteFile));
         return site.RootElement.TryGetProperty("drawnGround"u8, out _);
     }
 
@@ -119,15 +120,17 @@ internal static class SiteCatalog
         var sun = new LightingSettings(300, 21);
         var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "argyre-galle-2m-camera.json"));
         Same(place.Place.Id, CameraPlaceProfile.ArgyreFine.Id);
-        var tile = Tile(Path.Combine(folder, "argyre-galle.json"), ArgyreSamples);
-        SameSquare(File.ReadAllBytes(Path.Combine(folder, place.Place.Square.Name)), 512, File.ReadAllBytes(Path.Combine(folder, "argyre-galle.f32")), 641, 64, ArgyreSamples);
+        using var held = SitePins.Open(folder, id);
+        var tile = Tile(held, id, ArgyreSamples);
+        SameSquare(held.Bytes(place.Place.Square.Name), 512, held.Bytes(id + ".f32"), 641, 64, ArgyreSamples);
         var bricks = Path.Combine(folder, "briques");
+        using var laid = SitePins.Open(bricks, id + "/briques");
         var camera = new PlaceCamera(place);
         return new()
         {
             Id = id, Near = QuietGround.Draw(tile.RegionalNativeGroundMesh(), QuietGround.Load(folder, 641), 641), Around = place.BuildAround(), View = new PlaceView(camera), Sun = sun,
             Shadow = (eye, texels) => FollowingShadow(eye, sun, texels),
-            Look = SiteLook.Bricks, Bricks = SiteBricks.Load(bricks, ArgyreSamples), BricksFolder = bricks,
+            Look = SiteLook.Bricks, Bricks = SiteBricks.Load(laid, ArgyreSamples), BricksFolder = bricks,
             Lines = french =>
             [
                 Where(id, french, place.Elevation(camera.Eye.X, -camera.Eye.Z, camera.Eye.Y)), Air(french, camera.AboveRelief, camera.Stopped),
@@ -156,16 +159,18 @@ internal static class SiteCatalog
         const string id = "hellas-rubans";
         var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "hellas-rubans-2m-camera.json"));
         Same(place.Place.Id, CameraPlaceProfile.HellasFine.Id);
-        var tile = Tile(Path.Combine(folder, "hellas-rubans.json"), HellasSamples);
-        SameSquare(File.ReadAllBytes(Path.Combine(folder, place.Place.Square.Name)), 512, File.ReadAllBytes(Path.Combine(folder, "hellas-rubans.f32")), 641, 64, HellasSamples);
+        using var held = SitePins.Open(folder, id);
+        var tile = Tile(held, id, HellasSamples);
+        SameSquare(held.Bytes(place.Place.Square.Name), 512, held.Bytes(id + ".f32"), 641, 64, HellasSamples);
         var bricks = Path.Combine(folder, "briques");
+        using var laid = SitePins.Open(bricks, id + "/briques");
         var camera = new PlaceCamera(place);
         var seam = FarSeam.Load(folder, place.Place);
         return new()
         {
             Id = id, Near = tile.RegionalNativeGroundMesh(), Around = seam is null ? place.BuildAround() : place.BuildAround(seam), View = new PlaceView(camera), Sun = new(317, 25),
             Shadow = (eye, texels) => FollowingShadow(eye, new(317, 25), texels),
-            Look = SiteLook.Bricks, Bricks = SiteBricks.Load(bricks, HellasSamples), BricksFolder = bricks,
+            Look = SiteLook.Bricks, Bricks = SiteBricks.Load(laid, HellasSamples), BricksFolder = bricks,
             Lines = french =>
             [
                 Where(id, french, place.Elevation(camera.Eye.X, -camera.Eye.Z, camera.Eye.Y)), Air(french, camera.AboveRelief, camera.Stopped),
@@ -185,7 +190,8 @@ internal static class SiteCatalog
     {
         const string id = "jezero-delta";
         var sun = new LightingSettings(166.8, 47.2);
-        var tile = Tile(Path.Combine(folder, "relief.json"), DeltaSamples);
+        using var held = SitePins.Open(folder, id);
+        var tile = Tile(held, "relief", DeltaSamples);
         var mesh = tile.RegionalNativeGroundMesh();
         var (low, high) = (new Vector2(mesh.Min(v => v.Position.X), -mesh.Max(v => v.Position.Z)), new Vector2(mesh.Max(v => v.Position.X), -mesh.Min(v => v.Position.Z)));
         var up = tile.DrawnHeight(0, 0) ?? throw new InvalidDataException("no relief at the start");
@@ -194,7 +200,7 @@ internal static class SiteCatalog
         return new()
         {
             Id = id, Near = mesh, View = view, Sun = sun, Shadow = (eye, texels) => FollowingShadow(eye, sun, texels),
-            Look = SiteLook.Bricks, Bricks = SiteBricks.Load(folder, DeltaSamples), BricksFolder = folder,
+            Look = SiteLook.Bricks, Bricks = SiteBricks.Load(held, DeltaSamples), BricksFolder = folder,
             Lines = french =>
             [
                 Where(id, french, -2522.1693676731734 + view.Eye.Y), Air(french, view.AboveRelief, view.Stopped),
@@ -257,9 +263,11 @@ internal static class SiteCatalog
     /// <param name="beyond">The samples of a third, still wider grid, "loin", where a mountain or a rim stands behind the horizon's.</param>
     private static SiteScene Landing(string folder, string id, string samples, double elevation, (string Tour, string Horizon) far, LightingSettings sun, Vector2 start, float eyeHeight, float bearing, Func<bool, string> look, Func<bool, string> relief, bool boulders = false, string? beyond = null)
     {
-        var tile = Tile(Path.Combine(folder, id + ".json"), samples);
+        using var held = SitePins.Open(folder, id);
+        var tile = Tile(held, id, samples);
         var bricks = Path.Combine(folder, "briques");
-        var site = SiteBricks.Load(bricks, samples);
+        using var laid = SitePins.Open(bricks, id + "/briques");
+        var site = SiteBricks.Load(laid, samples);
         var mesh = tile.RegionalNativeGroundMesh();
         var (low, high) = (new Vector2(mesh.Min(v => v.Position.X), -mesh.Max(v => v.Position.Z)), new Vector2(mesh.Max(v => v.Position.X), -mesh.Min(v => v.Position.Z)));
         var up = tile.DrawnHeight(start.X, start.Y) ?? throw new InvalidDataException("no relief at the start");
@@ -267,8 +275,8 @@ internal static class SiteCatalog
         var view = new TileView(tile.DrawnHeight, low, high, Geometry.World(start.X, start.Y, up + eyeHeight), Geometry.World(sin, cos, -.12f), ceiling: 30, fieldOfView: float.DegreesToRadians(43), over: boulders ? new StoneTops(site.Stones, LowOver).Clear : null, farthest: beyond is null ? 25_000 : 100_000);
         return new()
         {
-            Id = id, Near = mesh, Around = [.. Tile(Path.Combine(folder, "tour.json"), far.Tour).BuildDistantMesh(2), .. Tile(Path.Combine(folder, "horizon.json"), far.Horizon).BuildDistantMesh(1),
-                .. beyond is null ? [] : Tile(Path.Combine(folder, "loin.json"), beyond).BuildDistantMesh(1)],
+            Id = id, Near = mesh, Around = [.. Tile(held, "tour", far.Tour).BuildDistantMesh(2), .. Tile(held, "horizon", far.Horizon).BuildDistantMesh(1),
+                .. beyond is null ? [] : Tile(held, "loin", beyond).BuildDistantMesh(1)],
             View = view, Sun = sun, Shadow = (eye, texels) => FollowingShadow(eye, sun, texels, boulders ? 80 : 60),
             Look = SiteLook.Bricks, Bricks = site, BricksFolder = bricks,
             Lines = french => [Where(id, french, elevation + view.Eye.Y), Air(french, view.AboveRelief, view.Stopped), look(french), relief(french)],
@@ -325,10 +333,10 @@ internal static class SiteCatalog
         return Matrix4x4.Invert(view, out var back) ? (Vector3.Transform(snapped, back), radius) : throw new InvalidOperationException("the sun has no direction");
     }
 
-    private static TerrainTile Tile(string path, string samples)
+    private static TerrainTile Tile(PinnedFolder held, string name, string samples)
     {
-        var tile = TerrainTile.Load(path);
-        return tile.SamplesSha256 == samples ? tile : throw new InvalidDataException($"{Path.GetFileName(path)} is not the relief the app knows");
+        var tile = TerrainTile.Load(held.Bytes(name + ".json"), held.Bytes(name + ".f32"));
+        return tile.SamplesSha256 == samples ? tile : throw new InvalidDataException($"{name}.json is not the relief the app knows");
     }
 
     private static void Same(string is_, string wanted)

@@ -16,15 +16,23 @@ internal static class SitesCheck
     private static int Main(string[] args)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        if (args is ["--pins", var made])
+        {
+            ForgedCheck.Print(made);
+            return 0;
+        }
+
         List();
         Keys();
         LowCamera();
         Registry();
         SeamCheck.Rules(Check);
         QuietCheck.Rules(Check);
+        ForgedCheck.Rules(Check);
         if (args.Length > 0) foreach (var entry in SiteCatalog.All) Place(entry, args[0]);
         if (args.Length > 0) SiteDressCheck.Place(Path.Combine(args[0], "valles-candor"), args.Length > 3 ? args[3] : null, Check);
         if (args.Length > 0) SeamCheck.Hellas(Path.Combine(args[0], "hellas-rubans"), Check);
+        if (args.Length > 0) ForgedCheck.Places(args[0], Check);
         if (args.Length > 0) QuietCheck.Argyre(Path.Combine(args[0], "argyre-galle"), Check);
         if (args.Length > 2) BricksStones(args[1], args[2]);
         if (args.Length > 3)

@@ -36,15 +36,19 @@ internal sealed class TerrainTile
         &&Math.Abs(_tile.LocalFrame.NorthPerRow+1)<.001;
 
     /// <summary>Reads the tile's description and its samples, which must be the ones it was written with.</summary>
-    public static TerrainTile Load(string descriptionPath)
+    public static TerrainTile Load(string descriptionPath) => Load(JsonSerializer.Deserialize<Description>(File.ReadAllText(descriptionPath), Names), () => File.ReadAllBytes(Path.ChangeExtension(descriptionPath, ".f32")));
+
+    /// <summary>The same from bytes that somebody has already checked, so that nothing is read twice.</summary>
+    public static TerrainTile Load(byte[] description, byte[] samples) => Load(JsonSerializer.Deserialize<Description>(description, Names), () => samples);
+
+    private static TerrainTile Load(Description? tile, Func<byte[]> samples)
     {
-        var tile = JsonSerializer.Deserialize<Description>(File.ReadAllText(descriptionPath), Names);
         if (tile is not { Columns: > 1, Rows: > 1, Anchor: not null, LocalFrame: { EastPerColumn: > 0, NorthPerRow: < 0 } })
         {
             throw new InvalidDataException("not a terrain tile description");
         }
 
-        var bytes = File.ReadAllBytes(Path.ChangeExtension(descriptionPath, ".f32"));
+        var bytes = samples();
         if (bytes.Length != tile.Columns * tile.Rows * sizeof(float) || Convert.ToHexStringLower(SHA256.HashData(bytes)) != tile.Sha256)
         {
             throw new InvalidDataException("the samples do not match their description; import the tile again");
