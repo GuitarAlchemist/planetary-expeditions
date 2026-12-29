@@ -8,5 +8,5 @@ internal sealed partial class CameraPlace
     private static readonly ImmutableArray<CameraPlaceProfile> OnTheMenu = [CameraPlaceProfile.Pangboche, CameraPlaceProfile.Hellas, CameraPlaceProfile.Argyre, CameraPlaceProfile.ArgyreFine, CameraPlaceProfile.HellasFine];
 
     /// <summary>For the menu of the places, which is off by default: Hellas and Argyre are on hold.</summary>
-    internal static CameraPlace LoadForTheMenu(string path) => Load(path, OnTheMenu);
+    internal static CameraPlace LoadForTheMenu(string path, CancellationToken stop = default) => Load(path, OnTheMenu, stop);
 }

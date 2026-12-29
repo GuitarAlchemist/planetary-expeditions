@@ -61,13 +61,13 @@ internal sealed partial class OrbitalDress
     ];
 
     /// <summary>The dress of Candor over its measured ground, or null when its folder is not there. Anything else than the known files is refused.</summary>
-    public static SiteDress? Candor(string placeFolder, MeasuredPlace place)
+    public static SiteDress? Candor(string placeFolder, MeasuredPlace place, CancellationToken stop = default)
     {
         var folder = Path.Combine(placeFolder, Folder);
         if (!Directory.Exists(folder) && !File.Exists(folder)) return null;
         if (place.Place.Id != MeasuredPlace.Candor.Id) throw new InvalidDataException("this dress was made for Candor");
-        using var held = new PinnedFolder(folder, CandorFiles);
-        var finer = FinerCandor.Open(placeFolder);
+        using var held = new PinnedFolder(folder, CandorFiles, stop);
+        var finer = FinerCandor.Open(placeFolder, stop);
         var dress = new OrbitalDress(held) { Finer = finer };
 
         if (finer is not null && finer.BoulderHeights.Count != dress.Boulders.Count) throw new InvalidDataException("the finer look counts other boulders");

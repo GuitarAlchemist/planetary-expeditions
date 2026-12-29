@@ -72,11 +72,11 @@ internal sealed class FinerCandor
     public IReadOnlyList<float> BoulderHeights { get; }
 
     /// <summary>The finer look beside the first one, or null when its folder is not there. Anything else than the known files is refused.</summary>
-    public static FinerCandor? Open(string placeFolder)
+    public static FinerCandor? Open(string placeFolder, CancellationToken stop = default)
     {
         var folder = Path.Combine(placeFolder, Folder);
         if (!Directory.Exists(folder) && !File.Exists(folder)) return null;
-        using var held = new PinnedFolder(folder, Files);
+        using var held = new PinnedFolder(folder, Files, stop);
         return new(held);
     }
 

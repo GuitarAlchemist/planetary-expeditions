@@ -94,9 +94,9 @@ internal sealed class MeasuredPlace
     public WalkGrid Grid { get; }
 
     /// <summary>Reads a place the app knows, all of its files being beside one another in a folder.</summary>
-    public static MeasuredPlace Load(string folder, KnownPlace place)
+    public static MeasuredPlace Load(string folder, KnownPlace place, CancellationToken stop = default)
     {
-        using var held = new PinnedFolder(folder, place.Files);
+        using var held = new PinnedFolder(folder, place.Files, stop);
         var file = Json<Description>(place.Description);
         if (file.Schema != Schema || file.Access != "walk" || file.Id != place.Id) throw new InvalidDataException($"not the description of {place.Id} as a place on foot");
         if (file.Radius != SphereRadius || file.Anchor != new Anchor(place.Anchor.Latitude, place.Anchor.Longitude, place.ElevationMeters)) throw new InvalidDataException($"this ground is not where {place.Id} is");

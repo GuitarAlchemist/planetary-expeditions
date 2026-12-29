@@ -23,10 +23,10 @@ internal static class QuietGround
 
     /// <summary>The metres to add, row by row from the north-west.</summary>
     /// <exception cref="InvalidDataException">The file is not the one the app knows, or breaks a rule.</exception>
-    public static float[] Load(string placeFolder, int side, string id = "argyre-galle")
+    public static float[] Load(string placeFolder, int side, string id = "argyre-galle", CancellationToken stop = default)
     {
         var known = Known.Single(f => f.Name == $"{id}-adouci.f32");
-        using var held = new PinnedFolder(Path.GetFullPath(Path.Combine(placeFolder, Folder)), [known.Pinned]);
+        using var held = new PinnedFolder(Path.GetFullPath(Path.Combine(placeFolder, Folder)), [known.Pinned], stop);
         var added = MemoryMarshal.Cast<byte, float>(held.Bytes(known.Name)).ToArray();
         Guard(added, side);
         return added;

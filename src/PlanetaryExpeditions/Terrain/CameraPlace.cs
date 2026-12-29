@@ -54,17 +54,18 @@ internal sealed partial class CameraPlace
 
     public float North { get; }
 
-    public static CameraPlace Load(string path) => Load(path, Known);
+    public static CameraPlace Load(string path, CancellationToken stop = default) => Load(path, Known, stop);
 
     // Private: the app has no way to hand the reader a place of its choosing. The checks add their own way in, in a part the app does not have.
-    private static CameraPlace Load(string path, ImmutableArray<CameraPlaceProfile> known)
+    private static CameraPlace Load(string path, ImmutableArray<CameraPlaceProfile> known, CancellationToken stop = default)
     {
         // The place is known by the bytes of its description, and every file by its own, before anything in them is read. Lengths come
         // first, links are refused, and the files stay open until the last of them is decoded: none is read twice.
+        stop.ThrowIfCancellationRequested();
         path = Path.GetFullPath(path);
         var first = PinnedFolder.ReadUpTo(path, 64 * 1024);
         var place = known.FirstOrDefault(k => Is(k.Description, first)) ?? throw new InvalidDataException("the app knows no camera-only place with this description");
-        using var held = new PinnedFolder(Path.GetDirectoryName(path)!, place.Files.Skip(1).Select(f => f.Pinned));
+        using var held = new PinnedFolder(Path.GetDirectoryName(path)!, place.Files.Skip(1).Select(f => f.Pinned), stop);
         var bytes = place.Files.Skip(1).ToDictionary(f => f.Name, f => held.Bytes(f.Name));
 
         Agree(place, first, bytes[place.SquareDescription.Name]);

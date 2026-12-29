@@ -20,6 +20,7 @@ internal sealed class PinnedFolder : IDisposable
 
     public PinnedFolder(string folder, IEnumerable<PinnedFile> files, CancellationToken stop = default)
     {
+        stop.ThrowIfCancellationRequested();
         _folder = folder;
         try
         {

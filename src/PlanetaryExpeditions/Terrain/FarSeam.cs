@@ -25,14 +25,14 @@ internal static class FarSeam
 
     /// <summary>The metres to add, one array a grid; nothing when the folder is not there, and then the step is drawn as before.</summary>
     /// <exception cref="InvalidDataException">The folder is there and is not whole, or would move a measured post.</exception>
-    public static float[][]? Load(string placeFolder, CameraPlaceProfile place)
+    public static float[][]? Load(string placeFolder, CameraPlaceProfile place, CancellationToken stop = default)
     {
         var folder = Path.Combine(placeFolder, Folder);
         if (!Directory.Exists(folder)) return null;
         // Any finer grid stands on HiRISE alone: nothing is added to it.
         var finer = place.Id == CameraPlaceProfile.Hellas.Id ? 0 : place.Id == CameraPlaceProfile.HellasFine.Id ? 1 : throw new InvalidDataException($"there is no far seam for {place.Id}");
-        using var seams = new PinnedFolder(Path.GetFullPath(folder), Files.Select(f => f.Pinned));
-        using var grids = new PinnedFolder(Path.GetFullPath(placeFolder), place.Around.Select(g => g.Source.Pinned));
+        using var seams = new PinnedFolder(Path.GetFullPath(folder), Files.Select(f => f.Pinned), stop);
+        using var grids = new PinnedFolder(Path.GetFullPath(placeFolder), place.Around.Select(g => g.Source.Pinned), stop);
         float[][] added = [.. place.Around.Take(finer).Select(g => new float[g.Posts * g.Posts]), .. Files.Select(f => MemoryMarshal.Cast<byte, float>(seams.Bytes(f.Name)).ToArray())];
         Guard(added, [.. place.Around.Select(g => grids.Bytes(g.Source.Name))], [.. place.Around.Select(g => (g.Posts, g.PostMeters))]);
         return added;

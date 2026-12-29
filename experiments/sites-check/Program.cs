@@ -37,6 +37,7 @@ internal static class SitesCheck
         SeamCheck.Rules(Check);
         QuietCheck.Rules(Check);
         ForgedCheck.Rules(Check);
+        Stopped();
         if (args.Length > 0) foreach (var entry in SiteCatalog.All) Place(entry, args[0]);
         if (args.Length > 0) SiteDressCheck.Place(Path.Combine(args[0], "valles-candor"), args.Length > 3 ? args[3] : null, Check);
         if (args.Length > 0) SeamCheck.Hellas(Path.Combine(args[0], "hellas-rubans"), Check);
@@ -107,6 +108,20 @@ internal static class SitesCheck
         Check("each says its name and its limit in both languages", all.All(e => new[] { e.Name.En, e.Name.Fr, e.Limit.En, e.Limit.Fr }.All(t => !string.IsNullOrWhiteSpace(t))));
         Check("each limit is told as it was decided", all.All(e => e.Access == SiteAccess.LookOnly ? e.Limit.Fr.Contains("regarder seulement") : e.Limit.Fr.Contains("caméra seule")));
         LandersCheck.List(Check);
+    }
+
+    // Nobody needs the files for this: a place that is given up before it begins must not look for any of them.
+    private static void Stopped()
+    {
+        var nowhere = Path.Combine(Path.GetTempPath(), "planetary-no-such-place");
+        var looked = SiteCatalog.All.Where(e =>
+        {
+            try { e.Load(nowhere, new CancellationToken(true)); }
+            catch (OperationCanceledException) { return false; }
+            catch (Exception) { return true; }
+            return true;
+        }).Select(e => e.Id).ToArray();
+        Check("a place given up before it begins reads nothing", looked.Length == 0, looked.Length == 0 ? $"{SiteCatalog.All.Count} places" : "still looked for its files: " + string.Join(", ", looked));
     }
 
     // Read in the sources: what a person presses must mean one thing.

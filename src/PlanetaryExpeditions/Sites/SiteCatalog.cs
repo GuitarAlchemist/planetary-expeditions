@@ -14,7 +14,7 @@ internal sealed record SiteEntry(string Id, string Folder, (string En, string Fr
 {
     /// <summary>
     /// Reads and checks everything, away from the frames. It throws when anything is not as known, and between two files when it is
-    /// told to stop: one file is the most it still reads then, or one folder at Candor.
+    /// told to stop: one file is the most it still reads then.
     /// </summary>
     public SiteScene Load(string folder, CancellationToken stop = default) => Reader(folder, stop);
 }
@@ -73,7 +73,7 @@ internal static class SiteCatalog
     private static SiteScene Pangboche(string folder, CancellationToken stop)
     {
         const string id = "olympus-pangboche";
-        var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "olympus-pangboche-camera.json"));
+        var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "olympus-pangboche-camera.json"), stop);
         var bricks = Path.Combine(folder, "briques");
         if (!Directory.Exists(bricks) && !File.Exists(bricks))
         {
@@ -86,7 +86,7 @@ internal static class SiteCatalog
         var site = SiteBricks.Load(held, place.Place.Square.Sha256);
         var (quiet, near) = (LaidOnQuietGround(held), Mesh(place.BuildSquare()));
         if (quiet != Directory.Exists(Path.Combine(folder, QuietGround.Folder))) throw new InvalidDataException("the bricks of olympus-pangboche were not laid on this drawn ground");
-        if (quiet) near = QuietGround.Draw(near, QuietGround.Load(folder, 512, id), 512);
+        if (quiet) near = QuietGround.Draw(near, QuietGround.Load(folder, 512, id, stop), 512);
         var camera = new PlaceCamera(place, new StoneTops(site.Stones).Clear);
         var sun = new LightingSettings(250, 30);
         return new()
@@ -125,7 +125,7 @@ internal static class SiteCatalog
     {
         const string id = "argyre-galle";
         var sun = new LightingSettings(300, 21);
-        var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "argyre-galle-2m-camera.json"));
+        var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "argyre-galle-2m-camera.json"), stop);
         Same(place.Place.Id, CameraPlaceProfile.ArgyreFine.Id);
         using var held = SitePins.Open(folder, id, stop);
         var tile = Tile(held, id, ArgyreSamples);
@@ -135,7 +135,7 @@ internal static class SiteCatalog
         var camera = new PlaceCamera(place);
         return new()
         {
-            Id = id, Near = QuietGround.Draw(tile.RegionalNativeGroundMesh(), QuietGround.Load(folder, 641), 641), Around = place.BuildAround(), View = new PlaceView(camera), Sun = sun,
+            Id = id, Near = QuietGround.Draw(tile.RegionalNativeGroundMesh(), QuietGround.Load(folder, 641, stop: stop), 641), Around = place.BuildAround(), View = new PlaceView(camera), Sun = sun,
             Shadow = (eye, texels) => FollowingShadow(eye, sun, texels),
             Look = SiteLook.Bricks, Bricks = SiteBricks.Load(laid, ArgyreSamples), BricksFolder = bricks,
             Lines = french =>
@@ -164,7 +164,7 @@ internal static class SiteCatalog
     private static SiteScene Hellas(string folder, CancellationToken stop)
     {
         const string id = "hellas-rubans";
-        var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "hellas-rubans-2m-camera.json"));
+        var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "hellas-rubans-2m-camera.json"), stop);
         Same(place.Place.Id, CameraPlaceProfile.HellasFine.Id);
         using var held = SitePins.Open(folder, id, stop);
         var tile = Tile(held, id, HellasSamples);
@@ -173,7 +173,7 @@ internal static class SiteCatalog
         using var laid = SitePins.Open(bricks, id + "/briques", stop);
         stop.ThrowIfCancellationRequested();
         var camera = new PlaceCamera(place);
-        var seam = FarSeam.Load(folder, place.Place);
+        var seam = FarSeam.Load(folder, place.Place, stop);
         return new()
         {
             Id = id, Near = tile.RegionalNativeGroundMesh(), Around = seam is null ? place.BuildAround() : place.BuildAround(seam), View = new PlaceView(camera), Sun = new(317, 25),
@@ -294,11 +294,11 @@ internal static class SiteCatalog
     private static SiteScene Candor(string folder, CancellationToken stop)
     {
         const string id = "valles-candor";
-        var walk = new PlaceWalk(MeasuredPlace.Load(Path.GetFullPath(folder), MeasuredPlace.Candor));
+        var walk = new PlaceWalk(MeasuredPlace.Load(Path.GetFullPath(folder), MeasuredPlace.Candor, stop));
         var sun = walk.Place.Sun;
         stop.ThrowIfCancellationRequested();
         // The look of the picture study, when its folder lies beside the relief. The walk and its stop never see it.
-        var dress = OrbitalDress.Candor(Path.GetFullPath(folder), walk.Measured);
+        var dress = OrbitalDress.Candor(Path.GetFullPath(folder), walk.Measured, stop);
         var foot = walk.Stage.Eye - new Vector3(0, walk.Stage.EyeHeight, 0);
         return new()
         {
