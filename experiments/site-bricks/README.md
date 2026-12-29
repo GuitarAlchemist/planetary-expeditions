@@ -10,7 +10,7 @@ dotnet run --project src/PlanetaryExpeditions -- scenes/mars/jezero/view.json --
 
 - **Read:** ground tone with sunlight taken out, share of rock, height of the large ripples (HiRISE), hollows of the relief.
 - **Measured elsewhere:** the two ends of the color, Mastcam-Z R* medians of the Maaz formation (the site
-  folder keeps the numbers). R* is not a material color.
+  folder keeps the two colors). R* is not a material color.
 - **Published form only:** how the stones' cover falls with their width (Golombek et al. 2021, other sites). Total cover is chosen.
 - **Invented:** every stone, slab edge, small ripple, grain and patch of dust. That sand and stones follow hollows and slopes is a guess.
 
@@ -20,7 +20,7 @@ has one texel per 6 cm. A folder made for another tile, with a changed byte, ano
 
 `PLANETARY_SITE_BRICKS_STEP` lays them one at a time: `soil-color`, `large-ripples`, `slabs`, `small-ripples`, `stones`, `far-soil`.
 
-The bricks are blocks of the Lego graph (`site-*` in lego-graph-spec.fs, rules in lego-site.fs). `graphs/` holds the three
+The bricks are blocks of the Lego graph (`site-*` in lego-graph-spec.fs, rules in lego-site.fs). `graphs/` holds the four
 recipes. `lego-reconstruction.fsx --site-graph GRAPH NEW-OUTPUT RECEIPT...` joins a site's receipts into one recipe, always
 HOLD and `renderAllowed=false`: the graph never turns the picture on.
 

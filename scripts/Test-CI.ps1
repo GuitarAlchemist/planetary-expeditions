@@ -51,6 +51,8 @@ try {
     Invoke-DotNet run --project experiments/camera-place-check --no-build -c $Configuration
     # The list of places: its keys, its limits, its low camera; the measured places are local-only.
     Invoke-DotNet run --project experiments/sites-check --no-build -c $Configuration
+    # Made-up rocks: the rover, the drone and the walker stop, climb or go around; the NASA models and measured rocks are local-only.
+    Invoke-DotNet run --project experiments/solid-rocks --no-build -c $Configuration
     Invoke-DotNet run --project experiments/demo-dsl --no-build -c $Configuration
     Invoke-DotNet run --project experiments/msaa-check --no-build -c $Configuration
     Invoke-DotNet run --project experiments/pipeline-cache --no-build -c $Configuration

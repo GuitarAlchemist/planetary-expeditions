@@ -50,6 +50,33 @@ two orbital photos, invented smaller stones, hills out to 900 m and a second sha
 drawing code and the surface are that study's, unchanged; the frame, the reading of the files and the way out are new. All
 ten files are known to the byte. The relief, the walk and its stop never see any of it. Nothing of it exists at other places.
 
+## Data and credits
+
+**No terrain, photo or robot model is in this repository.** The folder of the places is made and kept apart, and the tools that
+make it are not here yet. Every file is known by its SHA-256, so a folder made otherwise is refused. All that is measured comes from:
+
+| Place | Relief (HiRISE, USGS controlled products, CC0) | Photos read for the ground |
+| --- | --- | --- |
+| Jezero, front of the delta | `JEZ_hirise_soc_006_DTM`, doi 10.5066/P9REJ9JN | `PSP_002387_1985`, `PSP_003798_1985`, `ESP_045994_1985`, `ESP_046060_1985` |
+| Candor | `DTEEC_001918_1735_001984_1735_U01` | `PSP_001918_1735`, `PSP_001984_1735` |
+| Pangboche | `DTEEC_005533_1975_005388_1975_A01` | `PSP_005533_1975`, `PSP_005388_1975` |
+| Hellas | `DTEEC_025437_1410_025147_1410_U01` | `ESP_025437_1410` |
+| Argyre | `DTEEC_003156_1280_002655_1280_A01` | `PSP_002655_1280` |
+| Eagle | `DTEEC_021747_1780_022380_1780_U01` | `ESP_021747_1780`, `ESP_022380_1780` |
+| Phoenix | `DTEPC_008591_2485_008644_2485_U01` | `PSP_008591_2485`, `PSP_008644_2485` |
+
+Far away: MOLA, 463 m. Credits: NASA/JPL-Caltech/University of Arizona, USGS, NASA/GSFC. Assumed hues follow the natural tones of NASA's
+PIA16800 (NASA/JPL-Caltech/MSSS), taken at Gale. NASA endorses none of this.
+
+## Known limits
+
+- Seen only on Linux with software rendering. **Not verified:** Windows, a real graphics card, speed, 4K visits, places visited with the robots loaded.
+- A shader descriptor check failed in one Windows trial of the stones' shade (`site-bricks`). Its cause is not confirmed. In the GLSL the
+  textures read and bound agree (`sites-check` with `shaders`); the trial's exact message is still needed.
+- Kept red, thresholds unchanged, among others: mean brightness of the delta's slabs seen from above, 8.9 % off the photo for 6 % allowed; shade missing at
+  the foot of stones under a high sun (60 degrees), 23 to 44 % for 15 % allowed.
+- No place was compared with a photo taken on its ground. Likeness is not claimed.
+
 ## Checks
 
 - `dotnet run --project experiments/sites-check -c Release -- [PLACES [JEZERO.json BRICKS [SHADERS]]]`: no window. With the built app's
