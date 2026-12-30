@@ -40,7 +40,7 @@ internal sealed class LocationPopover
         if(Badge(body,width).Contains(p)){Open=!Open;Selected=null;return true;}
         if(!Open)return false;
         if(!Card(body,width,height).Contains(p)){Open=false;Selected=null;}
-        else if(body==LocationWorld.Mars&&MarsReferenceMap.For(width,height).Map.Contains(p))Selected=MarsReferenceMap.Pick(width,height,p);
+        else if(body==LocationWorld.Mars&&MarsReferenceMap.For(width,height).Map.Contains(p))Selected=MarsReferenceMap.Pick(width,height,p,Selected);
         return true;
     }
 }

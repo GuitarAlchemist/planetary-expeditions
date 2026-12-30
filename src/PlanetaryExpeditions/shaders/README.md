@@ -48,6 +48,7 @@ actual Jezero terrain sample. The rest of this page is reference material you ca
 | `TerrainShaderContract.props` | source of truth | at build time | Lists slot numbers and the fields C# sends. The build writes C# and GLSL from this list. |
 | `terrain-contract.glsl` | generated include | never on its own | Gives the shaders their named slots and declares the small block of data sent by C#. |
 | `terrain-label.glsl` | hand-written shared include | never on its own | Identifies label vertices. All three stages agree that labels use a zero normal; they place them in pixels, skip lighting, and skip shadow casting. |
+| [`slang/`](slang/README.md) | opt-in Slang modules | same stages as `terrain.vert` and `terrain.frag` | The same terrain shaders in Slang. Off by default; the GLSL is the reference. |
 
 Start with the stage files for the rendering flow. Open the generated contract only to inspect the C# ↔ GLSL layout; edit `TerrainShaderContract.props` to change it. Open `terrain-label.glsl` for the rendering convention shared across the three stage files.
 

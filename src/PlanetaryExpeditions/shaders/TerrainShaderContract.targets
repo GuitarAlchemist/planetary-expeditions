@@ -129,4 +129,5 @@
       <FileWrites Include="$(IntermediateOutputPath)TerrainShaderContract.g.cs;$(IntermediateOutputPath)terrain-contract.glsl;$(IntermediateOutputPath)terrain-contract.hlsli" />
     </ItemGroup>
   </Target>
+  <Import Project="slang/SlangShaders.targets" />
 </Project>

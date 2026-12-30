@@ -56,11 +56,13 @@ internal static partial class Program
         }
         if(fictionalVideo&&args.Length>0&&(args[0].StartsWith("--telescope-",StringComparison.Ordinal)||args[0].StartsWith("--native-",StringComparison.Ordinal)||args[0] is "--temporal-near-witness" or "--neural-material-witness"))
         {Console.Error.WriteLine("Cannot start: fictional video cannot run another witness.");return 2;}
+        if(args is ["--camera-place",..])return RunCameraPlace(args);
         if(args is ["--native-metric-bricks",var brickSource,var brickOut])
         {try{NativeMetricBricks.Export(brickSource,brickOut);return 0;}catch(Exception e){Console.Error.WriteLine(e.Message);return 2;}}
         if(args is ["--native-metric-bricks-verify",var verifySource,var verifyOut])
         {try{NativeMetricBricks.Verify(verifySource,verifyOut);return 0;}catch(Exception e){Console.Error.WriteLine(e.Message);return 2;}}
         if(args is ["--native-metric-bricks-selftest"]){NativeMetricBricks.Check();return 0;}
+        if(args is [CandorCapture.Argument,..])return RunCandorCapture(args);
         if(args is ["--native-coupon-check",var nativeCheck])
         {try{NativeReferenceCoupon.Load(nativeCheck);return 0;}catch(Exception e){Console.Error.WriteLine(e.Message);return 2;}}
         if(args is ["--native-coupon-selftest"]){NativeReferenceCoupon.Check();return 0;}
@@ -212,7 +214,7 @@ internal static partial class Program
         {
             samples = SceneMultisampling.Parse(Environment.GetEnvironmentVariable(SceneMultisampling.Variable));
             _=VulkanApiPolicy.Select(null,Environment.GetEnvironmentVariable(VulkanApiPolicy.Variable));
-            bool hdr=HdrComposite.Parse(Environment.GetEnvironmentVariable(HdrComposite.Variable),samples);
+            bool hdr=HdrComposite.Parse(Environment.GetEnvironmentVariable(HdrComposite.Variable),Environment.GetEnvironmentVariable(HdrComposite.ClearVariable),samples);
             if(hdr&&(options.NativeCouponPath is not null||options.CouponPath is not null||options.SectorPath is not null||
                 Environment.GetEnvironmentVariable("PLANETARY_ROCK_LOOK") is "ids" or "mask"||
                 Environment.GetEnvironmentVariables().Keys.Cast<string>().Any(k=>k.StartsWith("PLANETARY_",StringComparison.OrdinalIgnoreCase)&&
@@ -418,6 +420,25 @@ internal static partial class Program
             if (solarDisc) renderer.SetSolarDisc();
             using var trace = options.TracePath is null ? null : new StreamWriter(options.TracePath) { AutoFlush = true };
             Console.WriteLine($"WATCHING {options.ScenePath}");
+            if (Environment.GetEnvironmentVariable(SiteBricks.Variable) is { Length: > 0 } siteFolder)
+            {
+                try
+                {
+                    var site = SiteBricks.Load(siteFolder, tile is { IsJezeroLanding: true } ? tile.SamplesSha256 : throw new InvalidDataException("site bricks need the terrain tile they were made for"));
+                    renderer.SetSiteBricks(site);
+                    SiteStones.Found(site);
+                    if (Environment.GetEnvironmentVariable(SiteBricksTuner.Variable) == "1")
+                    {
+                        renderer.SiteTuner = new SiteBricksTuner(siteFolder, site, renderer);
+                        Console.WriteLine($"SITE BRICKS live: {Path.Combine(siteFolder, "site.json")}");
+                    }
+                }
+                catch (Exception e) when (e is InvalidDataException or IOException or KeyNotFoundException or InvalidOperationException or FormatException or System.Text.Json.JsonException)
+                {
+                    Console.Error.WriteLine($"Cannot start: {SiteBricks.Variable}: {e.Message}");
+                    return 2;
+                }
+            }
             var rangeDistant=ShowDistant(renderer, options);
             ridge?.UploadContext(renderer);
             if (dustDevil is not null) renderer.SetDustDevil(dustDevil, stage.Ground);
@@ -496,6 +517,7 @@ internal static partial class Program
             var roverMesh=robots.RoverMesh();
             var heliMesh=robots.HelicopterMesh();
             renderer.SetPilotRobots(roverMesh,heliMesh);
+            renderer.RoverRuns=RoverSuspension.Enabled||RoverSuspension.Rolls?robots.Suspension?.Runs:null;
             if(rangeEnabled&&heliMesh.Length>0)rangeHeli=new(heliMesh);
             if(rangeEnabled&&roverMesh.Length>0)rangeRover=new(roverMesh);
             if (Environment.GetEnvironmentVariable("PLANETARY_LOCAL_SOIL")=="1") renderer.SetLocalTerrainMaterial(robotAssets!);
@@ -525,6 +547,7 @@ internal static partial class Program
                 renderer.SetRoverMetalMaterials(metalPayload,robotAssets!,robots.MaterialMetalMesh(metalPayload),robots.RoverBodyVertexCount,
                     Environment.GetEnvironmentVariable("PLANETARY_ROVER_METAL_PBR_PROBE"));
             }
+            if(RoverSuspension.Rolls&&robots.RoverVisible&&robots.RoverAxles is {} axles)renderer.InitializeRoverWheels(axles.Middles,axles.Axle);
             // An explicit comparison camera takes precedence over the default robot staging view.
             if (options.ViewPath is null) stage = robots.View(stage,robotView);
         }
@@ -599,7 +622,8 @@ internal static partial class Program
         long fictionalUploadTick=-1;
         if (flight is not null && drive is not null)
             flight.RoverPositionAtLaunch = () => drive.Position;
-        var controls = new WalkControls(window, () => moonCamera ?? camera, () => !explore.Open && cinema is null && drive?.Active != true,
+        using var sites = SiteGuide.FromEnvironment(window, renderer, tile?.IsJezeroLanding == true && options.RidgePath is null && sector is null && recipe is null && !telescopeReplay && !locationReplay);
+        var controls = new WalkControls(window, () => moonCamera ?? camera, () => !explore.Open && cinema is null && drive?.Active != true && sites?.Busy != true,
             canHop: () => flight?.Active != true && !telescope.Active);
         var roverControls = drive is null ? null : new RoverControls(window, drive);
         var quit = new QuitPrompt();
@@ -648,7 +672,7 @@ internal static partial class Program
         var scopeControls=telescopeEnabled?new TelescopeControls(window,telescope):null;
         double scopeLocalUntil=0;
         var droneControls = flight is not null ? new DroneControls(window,flight,
-            () => currentDestination is null && !telescope.Active && !explore.Open && cinema is null && camera.Grounded && drive?.Active != true) : null;
+            () => currentDestination is null && !telescope.Active && !explore.Open && cinema is null && camera.Grounded && drive?.Active != true && sites?.Busy != true) : null;
         var views=new Dictionary<MoonDestinationPilot.Destination,(Stage Stage,WalkCamera Camera)>();
         var moonShapeReceipts=new Dictionary<MoonDestinationPilot.Destination,string>();
         string? arrival=null;
@@ -694,9 +718,10 @@ internal static partial class Program
         PilotModes Modes() => new(explore.Open, cinema is not null, currentDestination is not null, telescope.Active,
             flight?.Active == true, drive?.Active == true, !(moonCamera ?? camera).Grounded);
         var plainTitle = stage.Title;
+        var rockStop = ""; // what stops the walker or the drone
         void ShowTitle() => window.Title = quit.Open ? "Quit? Enter: yes | Escape: no"
-            : drive?.Active == true ? "Driving Perseverance | W/S drive, A/D turn, G or Escape: walk" + (drive.Blocked == RoverBlock.None ? "" : $" | stopped: {drive.Blocked}")
-            : plainTitle;
+            : drive?.Active == true ? "Driving Perseverance | W/S drive, A/D turn, G or Escape: walk" + (drive.Blocked == RoverBlock.None ? "" : $" | stopped: {drive.Reason()}")
+            : plainTitle + (rockStop == "" ? "" : $" | stopped: {rockStop}");
         void EnterRover()
         {
             if (drive is null || !Modes().CanDrive || !drive.Enter(new(camera.Eye, camera.Target))) return;
@@ -718,10 +743,10 @@ internal static partial class Program
             ShowTitle();
         }
         var remoteRobots=mailbox is null?null:new VirtualRobotControl(drive,flight,EnterRover,LeaveRover);
-        bool RobotRemoteAllowed()=>mailbox is {Disabled:false,CinemaActive:false}&&currentDestination is null&&tile?.GeographicAnchor is not null&&stage.Contact is null&&!quit.Open&&!locationPopover.Open&&!explore.Open&&cinema is null&&!telescope.Active&&
+        bool RobotRemoteAllowed()=>sites?.Busy!=true&&mailbox is {Disabled:false,CinemaActive:false}&&currentDestination is null&&tile?.GeographicAnchor is not null&&stage.Contact is null&&!quit.Open&&!locationPopover.Open&&!explore.Open&&cinema is null&&!telescope.Active&&
             !controls.IsInteracting&&roverControls?.IsInteracting!=true&&droneControls?.IsInteracting!=true;
         var remoteScope=mailbox is not null&&telescopeEnabled?new VirtualTelescopeControl(telescope,OpenTelescope,LeaveTelescope,ScopeTarget):null;
-        bool ScopeRemoteAllowed()=>mailbox is {Disabled:false,CinemaActive:false}&&telescopeEnabled&&currentDestination is null&&tile?.GeographicAnchor is not null&&
+        bool ScopeRemoteAllowed()=>sites?.Busy!=true&&mailbox is {Disabled:false,CinemaActive:false}&&telescopeEnabled&&currentDestination is null&&tile?.GeographicAnchor is not null&&
             !quit.Open&&!locationPopover.Open&&!explore.Open&&cinema is null&&flight?.Active!=true&&drive?.Active!=true&&
             !controls.IsInteracting&&scopeControls?.IsInteracting!=true&&Seconds()>=scopeLocalUntil;
         (Vector3 Direction,string Provenance)? ScopeTarget(string target)
@@ -732,7 +757,7 @@ internal static partial class Program
             return body.Elevation>0?(body.Direction,$"loaded NASA/JPL sky fixture {moonDemo.Utc:O}; not live ephemeris or confirmed visibility"):null;
         }
         var remoteWorld=mailbox is not null&&destinationDemo?new VirtualWorldControl(SelectRemoteWorld,WorldObservation):null;
-        bool SelectRemoteWorld(string target)=>ChangeDestination(target switch {"phobos"=>MoonDestinationPilot.Destination.Phobos,"deimos"=>MoonDestinationPilot.Destination.Deimos,_=>(MoonDestinationPilot.Destination?)null},keepWindowTitle:true);
+        bool SelectRemoteWorld(string target)=>sites?.Busy!=true&&ChangeDestination(target switch {"phobos"=>MoonDestinationPilot.Destination.Phobos,"deimos"=>MoonDestinationPilot.Destination.Deimos,_=>(MoonDestinationPilot.Destination?)null},keepWindowTitle:true);
         VirtualWorldControl.Observation WorldObservation()=>currentDestination is {} moon?new(moon.ToString(),moonCamera!,$"NAIF measured shape {(moon==MoonDestinationPilot.Destination.Phobos?401:402)}; illustrative surface viewpoint and Mars direction, not surveyed station",moonShapeReceipts.GetValueOrDefault(moon)):
             new(tile?.GeographicAnchor is not null?"Mars":"UnregisteredScene",camera,"existing anchored scene camera; no new site invented");
         bool CastBadgeVisible()=>CastEntry.BadgeVisible(castEnabled,telescope.Active,explore.Open,currentDestination is not null,quit.Open,renderer.Size.Width,renderer.Size.Height);
@@ -790,7 +815,7 @@ internal static partial class Program
             previousTvHud=key;nextTvHudUpdate=now+.2;
             renderer.SetTvHud(hidden?null:TvHudSample.Create(width,height,world,mode,view.Eye,
                 telescope.Active?telescope.OpticalDirection:view.Direction,view.Ground?.Invoke(view.Eye.X,-view.Eye.Z),
-                world==TvHudWorld.Jezero?drive?.Position??robots?.CinemaAnchor:null) with {Arrival=arrivalTitle, Navigation=!hidden&&world==TvHudWorld.Jezero&&!telescope.Active&&mailbox?.ShowSol91Navigation==true&&tile?.GeographicAnchor is {} geo&&view.Ground is {} ground?TvNavSample.Create(view.Eye,geo,ground,ViewProjection(stage,view,(width,height))):null, FlightCompass=!hidden&&flight?.Active==true?TvCompassSample.Create(view.Eye,ViewProjection(stage,view,(width,height)),flight.Yaw,flight.HorizontalSpeedMps):null});
+                world==TvHudWorld.Jezero?drive?.Position??robots?.CinemaAnchor:null) with {Arrival=arrivalTitle, Stop=mode switch {TvHudMode.Rover when SolidRocks.ForRover=>drive?.Reason(RealText.Active?.IsFrench==true),TvHudMode.Flight=>flight?.Reason(RealText.Active?.IsFrench==true),TvHudMode.Walk=>view.Reason(RealText.Active?.IsFrench==true),_=>null}, Navigation=!hidden&&world==TvHudWorld.Jezero&&!telescope.Active&&mailbox?.ShowSol91Navigation==true&&tile?.GeographicAnchor is {} geo&&view.Ground is {} ground?TvNavSample.Create(view.Eye,geo,ground,ViewProjection(stage,view,(width,height))):null, FlightCompass=!hidden&&flight?.Active==true?TvCompassSample.Create(view.Eye,ViewProjection(stage,view,(width,height)),flight.Yaw,flight.HorizontalSpeedMps):null});
         }
         void PressEscape(GlfwWindow w)
         {
@@ -827,6 +852,7 @@ internal static partial class Program
         // One route for all vertical wheel gestures: in Scope they belong to optical zoom, not the menu.
         window.OnScroll += (w, offset) =>
         {
+            if (sites?.Busy == true) return;
             switch (ExploreInput.Scroll(offset.Y,w.IsFocused,telescope.Active,CanExplore(),
                 explore.Open,currentDestination is not null,telescopeEnabled,telescope.Power<=TelescopePilot.MinimumPower))
             {
@@ -850,7 +876,7 @@ internal static partial class Program
         };
         window.OnMouseButton += (w, button, action, _) =>
         {
-            if(!w.IsFocused||button!=GlfwMouseButton.Left||action!=GlfwButtonAction.Press)return;
+            if(sites?.Busy==true||!w.IsFocused||button!=GlfwMouseButton.Left||action!=GlfwButtonAction.Press)return;
             if(CastBadgeVisible())
             {
                 var (width,height)=w.Size;
@@ -874,6 +900,7 @@ internal static partial class Program
             Console.WriteLine("EXPLORE scroll up: Scope (down at minimum returns); scroll down or Tab: wheel | on a moon scroll/Tab: return or visit | click or Tab release: select | Escape: cancel.");
         window.OnKey += (w, key, _, action, _) =>
         {
+            if (sites?.Takes(key, action, free: Modes().Escape == EscapeAction.AskQuit && !quit.Open && !locationPopover.Open && mailbox?.CinemaActive != true) == true) return;
             if (action == GlfwKeyAction.Press)
             {
                 if(key==GlfwKey.O||telescope.Active&&key is GlfwKey.Equal or GlfwKey.Minus or GlfwKey.KpAdd or GlfwKey.KpSubtract or GlfwKey.Escape)scopeLocalUntil=Seconds()+.5;
@@ -1024,10 +1051,46 @@ internal static partial class Program
             if(visualQualityUsed&&!keepWindowTitle)ReportVisual(window);
             return true;
         }
+        if (sites is not null)
+        {
+            sites.Opened = () => { controls.Clear(); droneControls?.Clear(); quit.Cancel(); };
+            sites.Returned = () => { controls.Clear(); ShowTitle(); };
+            // The demo's round begins only where a person at rest could open the list, and never behind a hidden or a filming window.
+            sites.MayStartCircuit = () => window.IsFocused && Modes().Escape == EscapeAction.AskQuit && !quit.Open && !locationPopover.Open && !explore.Open && !controls.IsInteracting && mailbox?.CinemaActive != true;
+            if (!options.Hidden && options.CaptureDirectory is null && !sites.Touring && sites.OpenCircuit() is not null) Console.WriteLine("CIRCUIT ready: it starts by itself when nobody touches anything; any key, the mouse or another window ends it at once.");
+            if (locationEnabled && JezeroPlaces.Enabled) sites.OpenMap = () =>
+            {
+                var (width, height) = renderer.Size;
+                var badge = LocationPopover.Badge(LocationWorld.Mars, width);
+                if (!locationPopover.Open) locationPopover.Click(LocationAvailable(), width, height, new Vector2(badge.X + (badge.Width / 2), badge.Y + (badge.Height / 2)));
+            };
+        }
         // The scene on screen. It changes only when a check applies a new one.
         var (sun, marker) = Active(reloader);
         renderer.RockToneGain = (float)reloader.ActiveScene!.RockToneGain;
-        renderer.SetMesh(stage.BuildMesh(marker));
+        ShowMesh();
+        void ShowMesh()
+        {
+            var built = stage.BuildMesh(marker);
+            renderer.SetMesh(built);
+            // Everyone who is to stop at rocks stops at those of the very mesh that is on screen.
+            var rocks = SiteStones.With(built.Rocks, stage.Ground);
+            camera.Rocks = SolidRocks.ForWalker ? rocks : null;
+            if (flight is not null) flight.Rocks = SolidRocks.ForDrone ? rocks : null;
+            if (drive is null || !SolidRocks.ForRover) return;
+            drive.Rocks = rocks;
+            if (built.Rocks is null) Console.WriteLine("ROVER rocks unknown: this mesh has no list of them, so it drives through any.");
+        }
+        if (Environment.GetEnvironmentVariable(RoverScriptVariable) is { Length: > 0 } roverScript)
+        {
+            RunRoverScript(renderer, stage, sun, camera, drive, roverScript, options, () => UpdateTvHud(0, camera));
+            return;
+        }
+        if (Environment.GetEnvironmentVariable(RockScriptVariable) is { Length: > 0 } rockScript)
+        {
+            RunRockScript(renderer, stage, sun, camera, robots, flight, rockScript, options, () => UpdateTvHud(0, camera));
+            return;
+        }
         if(FictionalRobots.Enabled(Environment.GetEnvironmentVariable(FictionalRobots.CaptureVariable))||
             FictionalRobots.Enabled(Environment.GetEnvironmentVariable(FictionalRobotVideo.Variable)))
         {
@@ -1196,6 +1259,21 @@ internal static partial class Program
                     throw new InvalidDataException($"Location details capture failed: {name}.");
             }
         }
+        void PollMailbox(double now)
+        {
+            if(mailbox is not {Disabled:false})return;
+            bool canMove=sites?.Busy!=true&&!controls.IsInteracting&&!quit.Open&&!locationPopover.Open&&!explore.Open&&cinema is null&&
+                !telescope.Active&&flight?.Active!=true&&drive?.Active!=true&&savedWalk is null;
+            var world=sites?.Away==true?"UnregisteredScene":currentDestination?.ToString()??(tile?.GeographicAnchor is not null?"Mars":"UnregisteredScene");
+            if(now>=nextMailboxPoll)
+            {
+                nextMailboxPoll=now+CheckInterval;
+                var rover=currentDestination is null&&stage.Contact is null?drive?.Position??robots?.CinemaAnchor:null;
+                if(mailbox.Poll(moonCamera??camera,canMove,world,reloader.Revision,rover,flight?.Position??robots?.IngenuityAnchor,remoteRobots,RobotRemoteAllowed(),canMove&&currentDestination is null&&camera.Grounded,currentDestination is null&&tile?.GeographicAnchor is not null&&stage.Contact is null,remoteScope,ScopeRemoteAllowed(),canMove&&currentDestination is null&&camera.Grounded,remoteWorld,canMove&&(moonCamera??camera).Grounded,new SceneCommandMailbox.SceneContext(sun.Azimuth,sun.Elevation,ClusteredRocks.FractalSeed,ClusteredRocks.GravelLayoutSeed),tile?.GeographicAnchor) is {} commandReceipt)
+                    Console.WriteLine($"SCENE MAILBOX {commandReceipt.Id}: {commandReceipt.Status} ({commandReceipt.Reason})");
+            }
+            mailbox.AdvanceCinema(moonCamera??camera,(float)(now-lastFrame),canMove,world);
+        }
         void RunFrames()
         {
             while (!window.ShouldClose && clock.Elapsed.TotalSeconds < options.Seconds)
@@ -1206,20 +1284,14 @@ internal static partial class Program
                 renderer.UpdateMonocycle(now);
                 renderer.SetExploreWheel(explore);
                 if (quit.Expire(Seconds())) ShowTitle();
-                if(mailbox is {Disabled:false})
+                if (sites?.Frame(now, (float)(now - lastFrame)) == true)
                 {
-                    bool canMove=!controls.IsInteracting&&!quit.Open&&!locationPopover.Open&&!explore.Open&&cinema is null&&
-                        !telescope.Active&&flight?.Active!=true&&drive?.Active!=true&&savedWalk is null;
-                    var world=currentDestination?.ToString()??(tile?.GeographicAnchor is not null?"Mars":"UnregisteredScene");
-                    if(now>=nextMailboxPoll)
-                    {
-                        nextMailboxPoll=now+CheckInterval;
-                        var rover=currentDestination is null&&stage.Contact is null?drive?.Position??robots?.CinemaAnchor:null;
-                        if(mailbox.Poll(moonCamera??camera,canMove,world,reloader.Revision,rover,flight?.Position??robots?.IngenuityAnchor,remoteRobots,RobotRemoteAllowed(),canMove&&currentDestination is null&&camera.Grounded,currentDestination is null&&tile?.GeographicAnchor is not null&&stage.Contact is null,remoteScope,ScopeRemoteAllowed(),canMove&&currentDestination is null&&camera.Grounded,remoteWorld,canMove&&(moonCamera??camera).Grounded,new SceneCommandMailbox.SceneContext(sun.Azimuth,sun.Elevation,ClusteredRocks.FractalSeed,ClusteredRocks.GravelLayoutSeed),tile?.GeographicAnchor) is {} commandReceipt)
-                            Console.WriteLine($"SCENE MAILBOX {commandReceipt.Id}: {commandReceipt.Status} ({commandReceipt.Reason})");
-                    }
-                    mailbox.AdvanceCinema(moonCamera??camera,(float)(now-lastFrame),canMove,currentDestination?.ToString()??(tile?.GeographicAnchor is not null?"Mars":"UnregisteredScene"));
+                    // Answered at once and refused, or it would move something at Jezero when one is back.
+                    PollMailbox(now);
+                    lastFrame = now;
+                    continue;
                 }
+                PollMailbox(now);
                 if (destinationView is { } vista && moonCamera is { } station)
                 {
                     renderer.SetMarsHud(null);
@@ -1273,15 +1345,15 @@ internal static partial class Program
                     }
                     else if (drive?.Active == true)
                     {
-                        var before = drive.Blocked;
+                        var before = (drive.Blocked, drive.Rock?.Rock.Id, drive.Rock?.Part);
                         if(remoteRobots is not null)remoteRobots.UpdateRover(dt,roverControls!.Read(),RobotRemoteAllowed(),roverControls.IsInteracting);
                         else drive.Update(dt, roverControls!.Read());
-                        renderer.RoverMotion = drive.Motion;
+                        (renderer.RoverMotion, renderer.RoverArms, renderer.RoverNecks, renderer.RoverRolls) = (drive.Motion, drive.Arms, drive.Necks, drive.Rolls);
                         var rig = drive.Camera(dt);
                         camera.SetView(rig.Eye, rig.Target);
-                        if (before != drive.Blocked)
+                        if (before != (drive.Blocked, drive.Rock?.Rock.Id, drive.Rock?.Part))
                         {
-                            if (drive.Blocked != RoverBlock.None) Console.WriteLine($"ROVER stopped: {drive.Blocked} at {drive.Position}");
+                            if (drive.Blocked != RoverBlock.None) Console.WriteLine($"ROVER stopped: {drive.Reason()} at {drive.Position}{(drive.Rock is { } hit ? $", touching at {hit.Place}" : "")}");
                             ShowTitle();
                         }
                     }
@@ -1302,6 +1374,13 @@ internal static partial class Program
                         else StopCinema();
                     }
                     else if (!explore.Open) controls.Update(dt);
+                }
+                var stoppedBy = flight?.Active == true ? flight.Reason() : drive?.Active == true || telescope.Active || cinema is not null ? "" : camera.Reason();
+                if (stoppedBy != rockStop)
+                {
+                    rockStop = stoppedBy;
+                    if (rockStop != "") Console.WriteLine($"{(flight?.Active == true ? "DRONE" : "WALK")} stopped: {rockStop}");
+                    ShowTitle();
                 }
                 if (neighbor.IsPending)
                 {
@@ -1421,8 +1500,17 @@ internal static partial class Program
                         renderer.AddNeighbor(uploaded);
                         stage = sector is null ? joined.Extend(stage) : sector.Extend(joined.Extend(stage,allowCloseRockDetail:false), stage, joined.DrawnHeight);
                         camera.Ground = stage.Ground;
-                        if (flight is not null && stage.Ground is { } terrain) flight.Ground=terrain;
-                        if (drive is not null && stage.Ground is { } driven) drive.Ground=driven;
+                        if (stage.Ground is { } walked) camera.Rocks=camera.Rocks?.Over(walked);
+                        if (flight is not null && stage.Ground is { } terrain)
+                        {
+                            flight.Ground=terrain;
+                            flight.Rocks=flight.Rocks?.Over(terrain);
+                        }
+                        if (drive is not null && stage.Ground is { } driven)
+                        {
+                            drive.Ground=driven;
+                            drive.Rocks=drive.Rocks?.Over(driven); // the neighbor's own mesh is ground only
+                        }
                         neighborShown = true;
                         if(rangeEnabled)rangeNear=joined;
                         if (options.Hidden && Environment.GetEnvironmentVariable("PLANETARY_EXPLORE_SMOKE") == "1"
@@ -1546,7 +1634,7 @@ internal static partial class Program
                         renderer.RockToneGain = (float)reloader.ActiveScene!.RockToneGain;
                         if (marker != previousMarker)
                         {
-                            renderer.SetMesh(stage.BuildMesh(marker));
+                            ShowMesh();
                         }
                     }
 
@@ -1563,11 +1651,26 @@ internal static partial class Program
                     check = reloader.CheckForChangesAsync();
                 }
 
+                if (renderer.SiteTuner?.Update(clock.Elapsed.TotalSeconds) is { } tuned)
+                {
+                    news = news is null ? tuned : $"{news}; {tuned}";
+                    if (options.CaptureDirectory is not null) capturePath ??= Path.Combine(options.CaptureDirectory, $"{++captures:00}-site.png");
+                }
+
                 var drawn = renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size,telescope.Active?telescope.OpticalDirection:null), DistantViewProjection(stage, camera, renderer.Size,telescope.Active?telescope.OpticalDirection:null), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), capturePath);
                 if (news is not null)
                 {
                     Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                         $"RELOAD {news}; showing sun azimuth {sun.Azimuth}, elevation {sun.Elevation}{(reloader.ActiveScene is { Schema: 2 } recipeScene ? $", rock tone gain {recipeScene.RockToneGain}" : "")}{Looking(camera)}; camera {camera.Eye}; capture {(drawn ? capturePath ?? "off" : "missed")}"));
+                }
+
+                if (sites?.Touring == true && drawn && options.CaptureDirectory is { } tour)
+                {
+                    bool Jezero(string path) => renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), DistantViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), path);
+                    if (sites.Tour == "1") SiteTour.Run(sites, renderer, tour, Jezero);
+                    else if (sites.Tour.Split(':') is ["circuit", var fps, var from, var to, var each]) sites.FilmCircuit(tour, double.Parse(fps, CultureInfo.InvariantCulture), (int.Parse(from, CultureInfo.InvariantCulture), int.Parse(to, CultureInfo.InvariantCulture), int.Parse(each, CultureInfo.InvariantCulture)), Jezero);
+                    else SiteTour.Refusals(sites, renderer, tour, Jezero, sites.Tour.Split(':', 2) is [_, var some] ? some.Split(',') : []);
+                    return;
                 }
 
                 if (options.SectorRoute && news is not null && drawn && !routeWalked)

@@ -20,6 +20,7 @@ internal static class CpuChecks
         PassWhenOff();
         PassWhenOn();
         HdrChecks();
+        ClearLightChecks();
         Pipelines();
         App();
         Edges();
@@ -138,6 +139,30 @@ internal static class CpuChecks
             hdr.IndexOf("cb.EndRenderPass();",StringComparison.Ordinal)<hdr.IndexOf("cb.BeginRenderPass(",StringComparison.Ordinal)&&
             hdr.Contains("cb.BindPipeline(VkPipelineBindPoint.Graphics,hdrHudPipeline)"),"HDR world ends before sampling its own fence-slot image, then native HUD");
     }
+    private static void ClearLightChecks()
+    {
+        foreach (var samples in new[] { One, Two })
+        {
+            Check(!HdrComposite.Parse(null, null, samples) && !HdrComposite.Parse("0", "off", samples), "clear light is off when it is not asked for");
+            Check(HdrComposite.Parse(null, "1", samples) && HdrComposite.Parse("off", "1.8", samples), "clear light goes through the floating picture, with one sample or two");
+        }
+        Check(HdrComposite.Parse("1", null, One) && Refused(() => HdrComposite.Parse("1", null, Two)) is not null, "without it, the composite keeps its own rule on samples");
+        Check(Refused(() => HdrComposite.Parse("1", "1", One)) is not null, "clear light and composite together are refused: each has its curve");
+        Check(HdrComposite.ParseClear("1") == HdrComposite.ClearLight && HdrComposite.ParseClear("4") == 4, "clear light values");
+        foreach (var wrong in new[] { "true", "-2", ".5", "4.1", "NaN", "2,6", " 2" }) Check(Refused(() => HdrComposite.ParseClear(wrong) > 0) is not null, $"clear light refuses '{wrong}'");
+        Check(HdrComposite.ClearDefine(0) == "" && HdrComposite.ClearDefine(3.6f) == "#define CLEAR_LIGHT\n", "the shader hears of it only when it is on");
+        var (eye, earth) = (HdrComposite.Exposure(3.6f, float.PositiveInfinity, false), HdrComposite.Exposure(3.6f, float.PositiveInfinity, true));
+        Check(eye is { X: 3.6f, Y: 3.6f, Z: 3.6f } && HdrComposite.Exposure(3.6f, 1.8f, false).X == 1.8f && HdrComposite.Exposure(1.5f, 1.8f, false).X == 1.5f, "as the eye sees: one gain for the three colours, held where a place asks");
+        Check(earth.X < earth.Y && earth.Y < earth.Z && Math.Abs((earth.X * .2126f * .67f) + (earth.Y * .7152f * .39f) + (earth.Z * .0722f * .25f) - (3.6f * ((.2126f * .67f) + (.7152f * .39f) + (.0722f * .25f)))) < .05f, "white-balanced: less red, more blue, a tan ground as clear as before");
+        var pass = HdrComposite.Attachments(Depth, Two);
+        Check(pass.Length == 3 && pass[0].Samples == Two && pass[1].Samples == Two && pass[2].Samples == One && pass[0].Format == HdrComposite.Format && pass[2].Format == HdrComposite.Format &&
+            pass[0].StoreOp == VkAttachmentStoreOp.DontCare && pass[2].StoreOp == VkAttachmentStoreOp.Store &&
+            pass[2].FinalLayout == VkImageLayout.ShaderReadOnlyOptimal && pass[0].FinalLayout == VkImageLayout.ColorAttachmentOptimal, "two samples: only their average is kept, and it is what the curve reads");
+        Check(new[] { "jezero-arrivee", "jezero-delta", "jezero-sol-709", "" }.All(p => float.IsPositiveInfinity(PlaceExposure.AtMost(p))), "a place that says nothing takes the whole exposure");
+        Check(new[] { "viking1", "viking2", "pathfinder", "spirit", "opportunity-eagle", "victoria", "phoenix", "insight", "gale-namib", "valles-candor", "hellas-rubans", "olympus-pangboche", "argyre-galle" }
+            .All(p => PlaceExposure.AtMost(p) is > 1 and < HdrComposite.ClearLight), "the others are held under it, and still come out clearer than with the setting off");
+    }
+
     private static void Pipelines()
     {
         Check(SceneMultisampling.PipelineSamples(drawsColor: true, Two) == Two && SceneMultisampling.PipelineSamples(drawsColor: true, One) == One, "a colour pipeline has its pass's samples");
@@ -158,7 +183,7 @@ internal static class CpuChecks
             && Uses("NearInputGpuWitness.Run(") == 1
             && File.ReadAllText(Path.Combine(appRoot, "Program.cs")).Contains("if (args.Length == 2 && args[0] == \"--temporal-near-witness\")", StringComparison.Ordinal),
             "only the explicitly invoked offscreen diagnostic has its own 1x image, attachment and pipeline samples");
-        Check(Uses("layout, shadowPass,") == 2 && Uses("layout, shadowPass, shadowModule, fragment: null)") == 1 && Uses("layout, shadowPass, shadow.Value, fragment:null, instancePose:true)") == 1 && Uses("fragment: null)") == 1 && Uses("fragment:null, instancePose:true)") == 1, "only terrain and instanced flight depth pipelines use the single-sample shadow pass");
+        Check(Uses("layout, shadowPass,") == 3 && Uses("layout, shadowPass, shadowModule, fragment: null)") == 1 && Uses("layout, shadowPass, shadow.Value, fragment:null, instancePose:true)") == 1 && Uses("layout, shadowPass, shadow, fragment: null)") == 1 && Uses("fragment: null)") == 2 && Uses("fragment:null, instancePose:true)") == 1, "only terrain, turning wheels and instanced flight depth pipelines use the single-sample shadow pass");
     }
 
     // The app itself, with a scene that does not exist: whatever happens, it stops before any window or GPU.

@@ -15,8 +15,26 @@ vec3 hdrBright(vec3 c)
     float peak=max(x.r,max(x.g,x.b));
     return x*(max(peak-1.0,0.0)/max(peak,0.0001));
 }
+#ifdef CLEAR_LIGHT
+// One exposure for the whole picture. Up to 0.30 of white nothing but the exposure; above, the light bends, slowly enough that a pale sky, a
+// white rover and pale slabs keep their shape: seven times the white of the screen in the exposed scene is white on the screen. Bending each colour by itself turns a
+// tan sky white, bending the brightest and keeping the hue turns it orange: a third of the second, CHOSEN by eye. The scene's light does not change.
+const float clearBend=0.30, clearSlow=0.9;
+layout(push_constant) uniform Camera { vec4 exposure; } camera; // red, green, blue: HdrComposite.Exposure
+vec3 clearLight(vec3 c)
+{
+    vec3 x=clamp(c,vec3(0),vec3(64))*camera.exposure.rgb;
+    float peak=max(x.r,max(x.g,x.b));
+    vec4 all_=vec4(x,peak), over=max(all_-clearBend,0.0)/(1.0-clearBend), bent=min(all_,clearBend)+(1.0-clearBend)*over/(1.0+clearSlow*over);
+    return min(mix(bent.rgb,x*(bent.a/max(peak,1e-5)),1.0/3.0),1.0);
+}
+#endif
 void main()
 {
+#ifdef CLEAR_LIGHT
+    outColor=vec4(clearLight(texelFetch(sceneHdr,ivec2(gl_FragCoord.xy),0).rgb),1.0);
+    return;
+#endif
     vec2 px=1.0/vec2(textureSize(sceneHdr,0));
     vec3 direct=texture(sceneHdr,uv).rgb;
     // Bounded 12-tap native-pixel-radius bloom approximation.

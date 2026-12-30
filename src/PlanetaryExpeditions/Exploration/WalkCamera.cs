@@ -21,8 +21,19 @@ internal sealed class WalkCamera
 
     private const float StandingSlack = 0.5f; // some opening views stand a little lower or higher than the walk does
 
+    /// <summary>The highest rock one steps over, in metres: a little under a knee. The eye does not rise for it.</summary>
+    public const float StepOver = .30f;
+
+    /// <summary>Half as wide as a walker, in metres.</summary>
+    public const float BodyRadius = .25f;
+
+    private const float LookEvery = .1f; // metres along a step: well under half the body's width
+
+    private const float Skin = .001f; // metres it keeps when it slides past a rock
+
     private readonly Stage _stage;
     private (float From, double Seconds)? _hop;
+    private Vector3? _past; // what is left of a step beside the rock that refused it
 
     public WalkCamera(Stage stage)
     {
@@ -40,6 +51,15 @@ internal sealed class WalkCamera
     /// <summary>The ground to walk on. It can grow while the app runs; that moves nothing by itself.</summary>
     public Func<float, float, float?>? Ground { get; set; }
 
+    /// <summary>The rocks of the mesh on screen, to stop at when they are higher than a step. Null: nobody has looked for any.</summary>
+    public SolidRocks? Rocks { get; set; }
+
+    /// <summary>The rock that stopped or bent the last step.</summary>
+    public SolidRocks.Rock? Stopped { get; private set; }
+
+    /// <summary>What stands in the way, to read on screen. Empty if nothing.</summary>
+    public string Reason(bool french = false) => Stopped is { } rock ? rock.Label(french) : "";
+
     /// <summary>False on a stage without walkable ground, whose view is fixed.</summary>
     public bool CanWalk => Ground is not null;
 
@@ -50,7 +70,7 @@ internal sealed class WalkCamera
     public void Reset() => (Eye, Target, _hop) = (_stage.Eye, _stage.Target, null);
 
     /// <summary>Uses the virtual flight rig or restores the walking view after landing.</summary>
-    public void SetView(Vector3 eye,Vector3 target) => (Eye,Target,_hop)=(eye,target,null);
+    public void SetView(Vector3 eye,Vector3 target) => (Eye,Target,_hop,Stopped)=(eye,target,null,null);
 
     /// <summary>Turns right and up by some radians. It stops short of straight up and down, where right is undefined.</summary>
     public void Look(float right, float up)
@@ -73,6 +93,7 @@ internal sealed class WalkCamera
     /// </summary>
     public void Walk(int forward, int right, float seconds, bool fast = false)
     {
+        Stopped = null;
         if (!CanWalk || !Grounded || (forward == 0 && right == 0))
         {
             return;
@@ -85,9 +106,10 @@ internal sealed class WalkCamera
         {
             var from = new Vector2(Eye.X, -Eye.Z);
             var way = Vector3.Normalize((ahead * forward) + (sideways * right)) * (contact.Speed(from) * (fast ? FastFactor : 1) * Math.Min(seconds, LongestStep));
-            foreach (var to in (ReadOnlySpan<Vector2>)[new(from.X + way.X, from.Y - way.Z), new(from.X + way.X, from.Y), new(from.X, from.Y - way.Z)])
+            foreach (var part in Ways(way))
             {
-                if (to != from && contact.TryMove(from, to))
+                var to = new Vector2(from.X + part.X, from.Y - part.Z);
+                if (to != from && Clear(to.X, -to.Y) && contact.TryMove(from, to))
                 {
                     Eye = Eye with { X = to.X, Z = -to.Y };
                     Target = Eye + direction;
@@ -99,9 +121,11 @@ internal sealed class WalkCamera
         }
 
         var step = Vector3.Normalize((ahead * forward) + (sideways * right)) * (_stage.WalkSpeed * (fast ? FastFactor : 1) * Math.Min(seconds, LongestStep));
-        if (TryStand(Eye.X + step.X, Eye.Z + step.Z) || TryStand(Eye.X + step.X, Eye.Z) || TryStand(Eye.X, Eye.Z + step.Z))
+        foreach (var part in Ways(step))
         {
+            if (!TryStand(Eye.X + part.X, Eye.Z + part.Z)) continue;
             Target = Eye + direction;
+            return;
         }
     }
 
@@ -126,7 +150,7 @@ internal sealed class WalkCamera
     /// </summary>
     public bool Hop()
     {
-        if (_stage.Gravity <= 0 || !Grounded || Ground?.Invoke(Eye.X, -Eye.Z) is not { } ground || !(MathF.Abs(Eye.Y - ground - _stage.EyeHeight) <= StandingSlack))
+        if (_stage.Gravity <= 0 || !Grounded || Underfoot(Eye.X, Eye.Z) is not { } ground || !(MathF.Abs(Eye.Y - ground - _stage.EyeHeight) <= StandingSlack))
         {
             return false;
         }
@@ -154,9 +178,60 @@ internal sealed class WalkCamera
         }
     }
 
+    // The step, then what may be left of it: past the rock that is in the way, or along the end of the ground.
+    private IEnumerable<Vector3> Ways(Vector3 step)
+    {
+        _past = null;
+        yield return step;
+        if (_past is { } past) yield return past;
+        yield return step with { Z = 0 };
+        yield return step with { X = 0 };
+    }
+
+    // Every place on the way too: a fast step is longer than a rock is wide.
+    private bool Clear(float x, float z)
+    {
+        if (Rocks is null) return true;
+        Vector2 from = new(Eye.X, Eye.Z), to = new(x, z);
+        HashSet<int>? inside = null;
+        var looks = Math.Max(1, (int)MathF.Ceiling(Vector2.Distance(from, to) / LookEvery));
+        for (var look = 1; look <= looks; look++)
+        {
+            var place = Vector2.Lerp(from, to, (float)look / looks);
+            while (Touches(place, inside) is { } near)
+            {
+                // Rocks it stands in already, after a flight or a reset, let it out.
+                if (inside is null)
+                {
+                    inside = [];
+                    while (Touches(from, inside) is { } own) inside.Add(own.Rock.Id);
+                    if (inside.Contains(near.Rock.Id)) continue;
+                }
+
+                if (Stopped is null && near.Distance > 0)
+                {
+                    // Pushed back out of the rock. What then is left of the step leads past it; straight at it, nothing.
+                    var past = place + ((place - near.Place) / near.Distance * (BodyRadius + Skin - near.Distance)) - from;
+                    if (past.Length() > 2 * Skin) _past = new(past.X, 0, past.Y);
+                }
+
+                Stopped ??= near.Rock;
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private SolidRocks.Near? Touches(Vector2 place, IReadOnlySet<int>? inside) =>
+        Underfoot(place.X, place.Y) is { } ground ? Rocks!.Nearest(new(place.X, ground, place.Y), BodyRadius, StepOver, inside) : null;
+
+    // The ground, or the dune on it. Neither gives way.
+    private float? Underfoot(float x, float z) => Ground?.Invoke(x, -z) is not { } ground ? null : Rocks?.Top(x, z, sand: true) is { } sand ? MathF.Max(ground, sand) : ground;
+
     private bool TryStand(float x, float z)
     {
-        if (Ground!(x, -z) is not { } ground)
+        if (Underfoot(x, z) is not { } ground || !Clear(x, z))
         {
             return false;
         }

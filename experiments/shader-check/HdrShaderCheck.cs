@@ -25,5 +25,17 @@ internal static class HdrShaderCheck
         // Discriminating mutant: threshold moved to zero, so SDR sample leaks.
         var mutant=ShaderSources.Compile(Path.Combine(folder,"hdr-composite.frag"),ShaderKind.FragmentShader,s=>s.Replace("peak-1.0","peak-0.0",StringComparison.Ordinal));
         check("HDR threshold mutant is caught",new SpirvMath(mutant).Call("hdrBright",[.9f,.3f,.1f]).Any(x=>x>0),"same compiled bright function, valid SDR sample would incorrectly bloom");
+        // The clear light, compiled as the app does. The exposure is a push constant: 3.6 here.
+        byte[] Clear(string bend)=>ShaderSources.Compile(Path.Combine(folder,"hdr-composite.frag"),ShaderKind.FragmentShader,s=>s.Insert(s.IndexOf('\n')+1,"#define CLEAR_LIGHT\n")
+            .Replace("camera.exposure.rgb","vec3(3.6)",StringComparison.Ordinal).Replace("clearBend=0.30",bend,StringComparison.Ordinal));
+        var clear=new SpirvMath(Clear("clearBend=0.30"));previous=-1;
+        foreach(float x in new[]{0f,.01f,.05f,.1f,.115f,.12f,.2f,.35f,.6f,1f,1.5f,4f})
+        {
+            var y=clear.Call("clearLight",[x,x,x]);
+            if(!y.All(float.IsFinite)||y[0]<previous||y[0]>1.000001f||x*3.6f<.3f&&Math.Abs(y[0]-x*3.6f)>1e-5)throw new InvalidOperationException("clear light: exposure below the bend, then under white.");
+            previous=y[0];
+        }
+        var sand=clear.Call("clearLight",[.5f,.33f,.17f]);
+        check("clear light: exposure alone up to .30, then growing and never past white",previous<=1.000001f&&sand[0]>sand[1]&&sand[1]>sand[2]&&sand[0]<1,"12 greys and a pale sand that keeps its order of colours");
     }
 }

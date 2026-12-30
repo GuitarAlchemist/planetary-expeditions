@@ -40,9 +40,23 @@ try {
     Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration -- --coupon
     # Synthetic measured sector in ordinary terrain: drawn-triangle contact, whole-step tests and a walk; real data is local-only.
     Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration -- --sector
+    # Made-up triangles, gaps, numbers that are not finite and random walks: nobody walks where the ground is steeper than the limit.
+    Invoke-DotNet run --project experiments/slope-stop-check --no-build -c $Configuration
+    # Made-up ground: refusals, brightness from a picture, seams and the slope stop; measured data is local-only.
+    Invoke-DotNet run --project experiments/place-walk-check --no-build -c $Configuration
     Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration -- --beauty
     Invoke-DotNet run --project experiments/walk-camera --no-build -c $Configuration -- --margin
     Invoke-DotNet run --project experiments/explore-check --no-build -c $Configuration
+    # Made-up square seen by a camera in the air: refusals, no ground to stand on, limits and seams; measured data is local-only.
+    Invoke-DotNet run --project experiments/camera-place-check --no-build -c $Configuration
+    # The list of places: its keys, its limits, its low camera; the measured places are local-only.
+    Invoke-DotNet run --project experiments/sites-check --no-build -c $Configuration
+    # Its real shaders, compiled beside the renderer with made-up settings: every map read must be the one bound, and the wrong ones refused.
+    Invoke-DotNet run --project experiments/sites-check --no-build -c $Configuration -- --shaders $shaders
+    # The script that opens the list, with a stand-in for dotnet: nothing left over from an earlier run reaches the app.
+    & ./scripts/Test-StartSites.ps1
+    # Made-up rocks: the rover, the drone and the walker stop, climb or go around; the NASA models and measured rocks are local-only.
+    Invoke-DotNet run --project experiments/solid-rocks --no-build -c $Configuration
     Invoke-DotNet run --project experiments/demo-dsl --no-build -c $Configuration
     Invoke-DotNet run --project experiments/msaa-check --no-build -c $Configuration
     Invoke-DotNet run --project experiments/pipeline-cache --no-build -c $Configuration

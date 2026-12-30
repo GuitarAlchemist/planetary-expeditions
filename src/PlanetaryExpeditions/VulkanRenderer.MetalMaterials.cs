@@ -72,7 +72,7 @@ internal sealed unsafe partial class VulkanRenderer
     }
 
     // Caller emits the ordinary gaps and restores the source order.
-    private void DrawSourceMetal(CommandBuffer cb,TerrainPush push,int first,int count)
+    private void DrawSourceMetal(CommandBuffer cb,TerrainPush push,int first,int count,int source)
     {
         if(materialMetal is not { } metal)return;
         cb.BindPipeline(VkPipelineBindPoint.Graphics,metalPipeline);
@@ -80,7 +80,7 @@ internal sealed unsafe partial class VulkanRenderer
         cb.PushConstants(metalLayout,VkShaderStageFlags.VertexBit|VkShaderStageFlags.FragmentBit,offset:0,
             new ReadOnlySpan<byte>(&push,sizeof(TerrainPush)));
         cb.BindVertexBuffer(0,metal.Buffer);
-        cb.Draw(count,1,first,0);
+        DrawRoverSpan(cb,metalLayout,first,count,source);
         cb.BindPipeline(VkPipelineBindPoint.Graphics,pipeline);
         cb.BindDescriptorSets(VkPipelineBindPoint.Graphics,layout,0,[shadowSet],[]);
         cb.PushConstants(layout,VkShaderStageFlags.VertexBit|VkShaderStageFlags.FragmentBit,offset:0,
@@ -95,10 +95,10 @@ internal sealed unsafe partial class VulkanRenderer
             var draw=plan[i];
             if(draw.MaterialOffset is { } offset)
             {
-                DrawSourceMetal(cb,push,offset,draw.Vertices);
+                DrawSourceMetal(cb,push,offset,draw.Vertices,draw.FirstVertex);
                 cb.BindVertexBuffer(0,rover.Buffer);
             }
-            else cb.Draw(draw.Vertices,1,draw.FirstVertex,0);
+            else DrawRoverSpan(cb,layout,draw.FirstVertex,draw.Vertices,draw.FirstVertex);
         }
     }
     private void DestroyRoverMetalMaterials()

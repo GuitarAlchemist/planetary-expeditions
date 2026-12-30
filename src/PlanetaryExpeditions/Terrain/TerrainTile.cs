@@ -26,6 +26,7 @@ internal sealed class TerrainTile
     private TerrainTile(Description tile, float[] elevations, TerrainTile? neighbor = null, int neighborColumn = 0, int neighborRow = 0) =>
         (_tile, _elevations, _neighbor, _neighborColumn, _neighborRow) = (tile, elevations, neighbor, neighborColumn, neighborRow);
 
+    internal string SamplesSha256 => _tile.Sha256;
     public MarsLocation GeographicAnchor => new(_tile.Anchor.LatitudeDeg, _tile.Anchor.LongitudeDegEast);
     // Narrow opt-in capture domain: actual native 1 m Jezero landing product and anchor.
     internal bool IsNativeJezeroLandingTile =>_tile.Source?.ProductId=="JEZ_hirise_soc_006_DTM_MOLAtopography_DeltaGeoid_1m_Eqc_latTs0_lon0_blend40"
@@ -34,16 +35,30 @@ internal sealed class TerrainTile
         &&Math.Abs(_tile.LocalFrame.EastPerColumn-.9486294659548378)<.001
         &&Math.Abs(_tile.LocalFrame.NorthPerRow+1)<.001;
 
+    /// <summary>
+    /// The very tile the app opens on: all that is read of its description, to the last digit, and its samples. Another tile with an anchor
+    /// of its own is not Jezero, and neither is this one with another mark for missing samples, which would open holes in it, or cut elsewhere.
+    /// </summary>
+    internal bool IsJezeroLanding => _tile == JezeroLanding;
+
+    private static readonly Description JezeroLanding = new(512, 512, -3.4028227E+38f, "5f0dbb0b69272fb482cb68a54cd9743de28f421cd0fb0512789e1e9f9b8c6802",
+        new("JEZ_hirise_soc_006_DTM_MOLAtopography_DeltaGeoid_1m_Eqc_latTs0_lon0_blend40", 13250, 13057), new(18.4447, 77.4508, -2569.8335f),
+        new(-243.07960138455172, 256.4865918738095, .9486294659548378, -1.0000000000984528));
+
     /// <summary>Reads the tile's description and its samples, which must be the ones it was written with.</summary>
-    public static TerrainTile Load(string descriptionPath)
+    public static TerrainTile Load(string descriptionPath) => Load(JsonSerializer.Deserialize<Description>(File.ReadAllText(descriptionPath), Names), () => File.ReadAllBytes(Path.ChangeExtension(descriptionPath, ".f32")));
+
+    /// <summary>The same from bytes that somebody has already checked, so that nothing is read twice.</summary>
+    public static TerrainTile Load(byte[] description, byte[] samples) => Load(JsonSerializer.Deserialize<Description>(description, Names), () => samples);
+
+    private static TerrainTile Load(Description? tile, Func<byte[]> samples)
     {
-        var tile = JsonSerializer.Deserialize<Description>(File.ReadAllText(descriptionPath), Names);
         if (tile is not { Columns: > 1, Rows: > 1, Anchor: not null, LocalFrame: { EastPerColumn: > 0, NorthPerRow: < 0 } })
         {
             throw new InvalidDataException("not a terrain tile description");
         }
 
-        var bytes = File.ReadAllBytes(Path.ChangeExtension(descriptionPath, ".f32"));
+        var bytes = samples();
         if (bytes.Length != tile.Columns * tile.Rows * sizeof(float) || Convert.ToHexStringLower(SHA256.HashData(bytes)) != tile.Sha256)
         {
             throw new InvalidDataException("the samples do not match their description; import the tile again");
@@ -272,6 +287,10 @@ internal sealed class TerrainTile
             Console.WriteLine($"GEOLOGY POCKETS: {pockets.Count} illustrative visual-only rocks, {pockets.Sum(p=>p.Count)/3} triangles; contact unchanged.");
         }
 
+        // Every stone is in the mesh and no label yet.
+        var rocks = SolidRocks.Enabled ? SolidRocks.From([.. mesh.Skip(firstRockVertex).Select(v => v.Position)], Height) : null;
+        if (rocks is not null) Console.WriteLine($"SOLID ROCKS: {rocks.Rocks.Count} stones of {SolidRocks.LowestKept * 100:F0} cm or more listed for robots, {rocks.Rocks.Count(RoverDrive.Stops)} of them stop the rover, {rocks.Scenery} lower ones are scenery.");
+
         if (showDiagnosticLabels)
         {
             AddLabel(mesh, "JEZERO HIRISE TERRAIN", row: 0);
@@ -283,9 +302,9 @@ internal sealed class TerrainTile
         {
             // Behind everything else: a frame that refines nothing draws the mesh above, and only that.
             Console.WriteLine($"PEBBLE LOD: {fine.Stones.Count} blocks with {PebbleLod.Levels} finer levels, {fine.Mesh.Count / 3} triangles in store; at most {PebbleLod.TriangleBudget} more drawn per frame.");
-            return StageMesh.WithFiner(mesh, fine.Mesh, fine.Stones, PebbleLod.FixedLevel);
+            return StageMesh.WithFiner(mesh, fine.Mesh, fine.Stones, PebbleLod.FixedLevel, rocks);
         }
-        return new([.. mesh]);
+        return new([.. mesh]) { Rocks = rocks };
     }
 
     /// <summary>
@@ -404,6 +423,11 @@ internal sealed class TerrainTile
         var (x, y) = ((float)(column - c), (float)(row - r));
         return x >= y ? a + ((b - a) * x) + ((d - b) * y) : a + ((d - e) * x) + ((e - a) * y);
     }
+
+    /// <summary>East and north of one sample.</summary>
+    internal Vector2 Post(int column, int row) => column >= 0 && row >= 0 && column < _tile.Columns && row < _tile.Rows
+        ? new((float)(_tile.LocalFrame.FirstPixelEast + (column * _tile.LocalFrame.EastPerColumn)), (float)(_tile.LocalFrame.FirstPixelNorth + (row * _tile.LocalFrame.NorthPerRow)))
+        : throw new InvalidDataException("this tile has no such sample");
 
     // Regional expedition adapter only. The existing renderer/near stage is unchanged.
     // No rocks, labels or visually interpolated terrain in these native meshes.

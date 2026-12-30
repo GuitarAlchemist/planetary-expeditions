@@ -1,0 +1,73 @@
+{
+ "schema": "planetary-lego-graph/1",
+ "root": "ground",
+ "nodes": [
+  {
+   "id": "relief",
+   "block": "site-relief@1",
+   "source": "relief"
+  },
+  {
+   "id": "photos",
+   "block": "site-photos@1",
+   "source": "photos"
+  },
+  {
+   "id": "air",
+   "block": "site-air@1",
+   "source": "air"
+  },
+  {
+   "id": "color-settings",
+   "block": "site-settings@1",
+   "source": "color-settings"
+  },
+  {
+   "id": "grain-settings",
+   "block": "site-settings@1",
+   "source": "grain-settings"
+  },
+  {
+   "id": "stone-settings",
+   "block": "site-settings@1",
+   "source": "stone-settings"
+  },
+  {
+   "id": "color",
+   "block": "site-color@1",
+   "inputs": [
+    "photos",
+    "color-settings"
+   ]
+  },
+  {
+   "id": "grain",
+   "block": "site-grain@6",
+   "inputs": [
+    "relief",
+    "color",
+    "grain-settings"
+   ]
+  },
+  {
+   "id": "stones",
+   "block": "site-stones@12",
+   "inputs": [
+    "relief",
+    "color",
+    "stone-settings"
+   ]
+  },
+  {
+   "id": "ground",
+   "block": "site-ground@9",
+   "inputs": [
+    "relief",
+    "color",
+    "grain",
+    "stones",
+    "air"
+   ]
+  }
+ ]
+}

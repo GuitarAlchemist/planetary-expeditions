@@ -26,6 +26,8 @@
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\TvHud.cs" Link="App\TvHud.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\LocationPopover.cs" Link="App\LocationPopover.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\MarsReferenceMap.cs" Link="App\MarsReferenceMap.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\JezeroPlaces.cs" Link="App\JezeroPlaces.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\JezeroPlaceStories.cs" Link="App\JezeroPlaceStories.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\MarsTopography.cs" Link="App\MarsTopography.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\MarsGlobeOverlay.cs" Link="App\MarsGlobeOverlay.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\CastEntry.cs" Link="App\CastEntry.cs" />
@@ -37,6 +39,7 @@
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\ExploreWheel.cs" Link="App\ExploreWheel.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Geometry.cs" Link="App\Geometry.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\StageMesh.cs" Link="App\StageMesh.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Rocks\SolidRocks.cs" Link="App\SolidRocks.cs" />
     <Compile Include="..\scene-reload\SceneReload.cs" Link="App\SceneReload.cs" />
     <Compile Include="..\scene-reload\ReloadOutcome.cs" Link="App\ReloadOutcome.cs" />
   </ItemGroup>

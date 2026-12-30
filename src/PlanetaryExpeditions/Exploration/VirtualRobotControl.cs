@@ -10,6 +10,7 @@ internal sealed class VirtualRobotControl(RoverDrive? rover,DroneFlight? drone,A
     internal sealed record Pulse(string Kind,string State,int Tick,int TotalTicks,float[] StartPositionM,float[] LastCommandPositionM,float HorizontalDeltaM,float HorizontalTravelM,float VerticalDeltaM,string Outcome,IReadOnlyDictionary<string,int> Limits);
     internal sealed record Tour(float HeadingDegrees,float RequestedDistanceM,float PlannedDistanceM,float[] GoalXZ,float RemainingDistanceM,string PlanningLimit,string State,float HoldSecondsRemaining);
     internal sealed record Observation(Vehicle? Rover,Vehicle? Ingenuity,Pulse? Pulse,Tour? Traverse=null);
+    private static string BlockedLanding=>SolidRocks.ForDrone?"virtual landing blocked above rover or rocks; move clear first":"virtual landing blocked above rover; move clear first";
     private string? kind;
     private string state="IDLE";
     private int tick,total;
@@ -87,10 +88,10 @@ internal sealed class VirtualRobotControl(RoverDrive? rover,DroneFlight? drone,A
                 return Ok("virtual camera view selected");
             case "drone-land":
                 if(drone?.Active!=true)return No("virtual drone not active");
-                Cancel("STOPPED");return drone.Land()?Ok("virtual landing requested"):No("virtual landing blocked above rover; move clear first");
+                Cancel("STOPPED");return drone.Land()?Ok("virtual landing requested"):No(BlockedLanding);
             case "robot-stop":
                 var had=ActivePulse;Cancel("STOPPED");
-                if(drone?.Active==true)return drone.Land()?Ok("virtual drone landing requested"):No("virtual landing blocked above rover; move clear first");
+                if(drone?.Active==true)return drone.Land()?Ok("virtual drone landing requested"):No(BlockedLanding);
                 return had||rover?.Active==true?Ok("virtual rover stick released"):No("no active virtual robot");
             default:return No("unknown virtual robot action");
         }
@@ -152,7 +153,7 @@ internal sealed class VirtualRobotControl(RoverDrive? rover,DroneFlight? drone,A
                 drone.Update(1f/120,droneStick);tick++;Position(drone.Position);
                 foreach(var limit in DroneLimits)
                     if(limit!=DroneFlight.MotionLimit.None&&drone.LastMotionLimit.HasFlag(limit))Record(limit.ToString());
-                if((drone.LastMotionLimit&(DroneFlight.MotionLimit.Radius|DroneFlight.MotionLimit.RoverKeepOut|DroneFlight.MotionLimit.UnknownCurrentGround|DroneFlight.MotionLimit.UnknownNextGround))!=0)
+                if((drone.LastMotionLimit&(DroneFlight.MotionLimit.Radius|DroneFlight.MotionLimit.RoverKeepOut|DroneFlight.MotionLimit.UnknownCurrentGround|DroneFlight.MotionLimit.UnknownNextGround|DroneFlight.MotionLimit.Rock|DroneFlight.MotionLimit.UnknownRocks))!=0)
                 {
                     // The original guard stops horizontal velocity. A bounded initial recovery permits
                     // the prevalidated away-from-obstacle direction to take effect; never crosses the guard.

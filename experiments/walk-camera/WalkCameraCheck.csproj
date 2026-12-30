@@ -31,8 +31,12 @@
     <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RobotPilot.Drone.cs" Link="App\RobotPilot.Drone.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RobotPilot.Rover.cs" Link="App\RobotPilot.Rover.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RoverDrive.cs" Link="App\RoverDrive.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RoverDrive.Climb.cs" Link="App\RoverDrive.Climb.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RoverDrive.Wheels.cs" Link="App\RoverDrive.Wheels.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\RoverSuspension.cs" Link="App\RoverSuspension.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\FlightCameraEase.cs" Link="App\FlightCameraEase.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\DroneFlight.cs" Link="App\DroneFlight.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Ingenuity\DroneFlight.Rocks.cs" Link="App\DroneFlight.Rocks.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\ExploreWheel.cs" Link="App\ExploreWheel.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\ExploreThumbnail.cs" Link="App\ExploreThumbnail.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Telescope\VirtualTelescopeControl.cs" Link="App\VirtualTelescopeControl.cs" />
@@ -73,6 +77,7 @@
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\RegionalExpeditionStage.cs" Link="RegionalExpeditionStage.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\TerrainTile.cs" Link="App\TerrainTile.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/GeologyPockets.cs" Link="App/GeologyPockets.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/SolidRocks.cs" Link="App/SolidRocks.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/GeologyPocketMaterial.cs" Link="App/GeologyPocketMaterial.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Sol3Coupon.cs" Link="App\Sol3Coupon.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\Sol3Coupon.Stereo.cs" Link="App\Sol3Coupon.Stereo.cs" />

@@ -1,0 +1,19 @@
+<Project>
+
+  <!-- The same windowless part of the app as walk-camera, and the files of a camera-only place. -->
+  <Import Project="../walk-camera/WalkCameraCheck.csproj" />
+
+  <ItemGroup>
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\CameraPlace.cs" Link="App\CameraPlace.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\CameraPlaceProfile.cs" Link="App\CameraPlaceProfile.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\CameraPlaceProfile.Pangboche.cs" Link="App\CameraPlaceProfile.Pangboche.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\CameraPlaceProfile.Hellas.cs" Link="App\CameraPlaceProfile.Hellas.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\CameraPlaceProfile.Argyre.cs" Link="App\CameraPlaceProfile.Argyre.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\CameraPlaceProfile.ArgyreFine.cs" Link="App\CameraPlaceProfile.ArgyreFine.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\CameraPlaceProfile.HellasFine.cs" Link="App\CameraPlaceProfile.HellasFine.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\PinnedFolder.cs" Link="App\PinnedFolder.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\PlaceCamera.cs" Link="App\PlaceCamera.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Sites\Circuit\CircuitRail.cs" Link="App\CircuitRail.cs" />
+  </ItemGroup>
+
+</Project>

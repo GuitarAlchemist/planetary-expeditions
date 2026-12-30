@@ -7,7 +7,7 @@ namespace PlanetaryExpeditions;
 
 internal sealed unsafe partial class VulkanRenderer
 {
-    private int MarsHudCapacity => TvHud.Enabled(Environment.GetEnvironmentVariable(TvHud.Variable))?262144:Environment.GetEnvironmentVariable(LocationPopover.Variable)=="1" ? 98304 : compactSectorVertices.Length==0 ? 32768 : 65536;
+    private int MarsHudCapacity => TvHud.Enabled(Environment.GetEnvironmentVariable(TvHud.Variable))?262144:Environment.GetEnvironmentVariable(LocationPopover.Variable)=="1" ? (JezeroPlaces.Enabled?JezeroPlaces.HudCapacity:98304) : compactSectorVertices.Length==0 ? 32768 : 65536;
     private sealed record MarsHudBuffer(VkBuffer Buffer, VkDeviceMemory Memory, nint Address);
     private readonly MarsHudBuffer?[] marsHudBuffers = new MarsHudBuffer?[FramesInFlight];
     private readonly Vertex[]?[] marsHudUploaded = new Vertex[]?[FramesInFlight];
@@ -38,7 +38,7 @@ internal sealed unsafe partial class VulkanRenderer
         forwardHudVertices=MonocycleForwardHud.Build(sample);
         if(forwardHudVertices.Length>0&&forwardHudPipeline is null)
         {
-            var vertex=Shader(device,ShaderSources.Compile(Path.Combine(ShaderSources.Folder,"terrain.vert"),ShaderKind.VertexShader));
+            var vertex=Shader(device,ShaderSources.TerrainVertex(ShaderSources.Folder));
             try
             {
                 var fragment=Shader(device,ShaderSources.Compile(PilotShaderSources.PathOf(ShaderSources.Folder,"monocycle-forward-hud.frag"),ShaderKind.FragmentShader));

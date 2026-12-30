@@ -13,14 +13,16 @@ internal sealed unsafe partial class VulkanRenderer
     private VkImageView sceneColorView;
 
     private bool Multisampled => sceneSamples != SceneMultisampling.Off;
+    /// <summary>The window's own pass. One sample when the scene is drawn apart first: only the scene has edges to smooth.</summary>
+    private bool WindowMultisampled => Multisampled && !hdrEnabled;
 
     /// <summary>Asks the GPU itself, for these formats and uses, before any device or image exists.</summary>
-    private static string? MultisamplingRefusal(PhysicalDevice gpu, VkSampleCountFlags samples)
+    private static string? MultisamplingRefusal(PhysicalDevice gpu, VkSampleCountFlags samples, VkFormat color)
     {
         if (samples == SceneMultisampling.Off) return null;
         var limits = gpu.GetProperties().Limits;
         return SceneMultisampling.Refusal(samples, limits.FramebufferColorSampleCounts, limits.FramebufferDepthSampleCounts,
-            FormatSamples(gpu, ColorFormat, SceneMultisampling.ColorUsage), FormatSamples(gpu, DepthFormat, VkImageUsageFlags.DepthStencilAttachmentBit));
+            FormatSamples(gpu, color, SceneMultisampling.ColorUsage), FormatSamples(gpu, DepthFormat, VkImageUsageFlags.DepthStencilAttachmentBit));
     }
 
     private static VkSampleCountFlags FormatSamples(PhysicalDevice gpu, VkFormat format, VkImageUsageFlags usage)
@@ -38,7 +40,7 @@ internal sealed unsafe partial class VulkanRenderer
     // Made and destroyed with the swapchain, so it always has the window's size. The device is idle both times.
     private void CreateSceneColor()
     {
-        if (!Multisampled) return;
+        if (!WindowMultisampled) return;
         sceneColorImage = device.CreateImage(DepthImage(extent.Width, extent.Height) with { Format = ColorFormat, Samples = sceneSamples, Usage = SceneMultisampling.ColorUsage }, null);
         sceneColorMemory = device.AllocateMemory(physical, sceneColorImage, VkMemoryPropertyFlags.DeviceLocalBit, null);
         device.BindImageMemory(sceneColorImage, sceneColorMemory, ByteSize.Zero);
@@ -47,7 +49,7 @@ internal sealed unsafe partial class VulkanRenderer
 
     private void DestroySceneColor()
     {
-        if (!Multisampled) return;
+        if (!WindowMultisampled) return;
         device.DestroyImageView(sceneColorView, null);
         device.DestroyImage(sceneColorImage, null);
         device.FreeMemory(sceneColorMemory, null);

@@ -9,7 +9,7 @@ internal static class PilotShaderSources
     public static byte[] FlightVertex(string root,string filename,bool lean) => ShaderSources.Compile(PathOf(root,filename),ShaderKind.VertexShader,
         lean ? source=>source.Replace("#include \"flight-pose.glsl\"","#include \"flight-pose-lean.glsl\"") : null);
 
-    public static byte[] MoonSurfaceFragment(string root) => ShaderSources.Compile(Path.Combine(root,"terrain.frag"),ShaderKind.FragmentShader,source =>
+    public static byte[] MoonSurfaceFragment(string root) => SlangTerrain.Enabled ? SlangTerrain.Read(root,"moonFragment") : ShaderSources.Compile(Path.Combine(root,"terrain.frag"),ShaderKind.FragmentShader,source =>
     {
         const string main="void main()", normal="vec3 n = normalize(inNormal);", color="outColor = vec4(inColor * (";
         if(!source.Contains(main,StringComparison.Ordinal)||!source.Contains(normal,StringComparison.Ordinal)||!source.Contains(color,StringComparison.Ordinal))
@@ -19,6 +19,21 @@ internal static class PilotShaderSources
             .Replace(color,"outColor = vec4(material * (",StringComparison.Ordinal);
     });
 
+    /// <summary>One of the shared vertex stages, for a rover wheel that turns on its axle. Where the wheels are comes from the mesh on screen.</summary>
+    public static byte[] RolledWheelVertex(string root,string file,System.Numerics.Vector3[] middles,System.Numerics.Vector3 axle)=>
+        ShaderSources.Compile(Path.Combine(root,file),ShaderKind.VertexShader,source=>
+        {
+            const string main="void main()";
+            if(source.Split(main).Length!=2)throw new InvalidDataException($"{file} has no single {main}.");
+            var names=file.EndsWith("ingenuity.vert",StringComparison.Ordinal)?("position","normal"):("inPos","inNormal");
+            return source.Replace(main,FormattableString.Invariant($"const vec3 AXLE = {Vec(axle)};\nconst vec3 MIDDLES[{middles.Length}] = vec3[]({string.Join(", ",middles.Select(Vec))});\n")
+                +$"#define WHEEL_POSITION {names.Item1}\n#define WHEEL_NORMAL {names.Item2}\n#include \"{(file.Contains('/')?"":"pilot/")}rover-wheel.glsl\"\n#define {names.Item1} wheelPosition()\n#define {names.Item2} wheelNormal()\n{main}",StringComparison.Ordinal);
+            static string Vec(System.Numerics.Vector3 v)=>FormattableString.Invariant($"vec3({v.X:F7}, {v.Y:F7}, {v.Z:F7})");
+        });
+
+    /// <summary>Which wheel, and how far it has turned, in the one number of the push constants that a robot does not use.</summary>
+    public static float RolledWheel(int wheel,float roll)=>(16*wheel)+8+roll;
+
     // The functions of mars-clouds.glsl that can color the sky pass in place of dustySky. They need the atmosphere.
     public const string RegionalLithologyVariable = "PLANETARY_REGIONAL_LITHOLOGY";
     public const string ScopeFootprintVariable = "PLANETARY_SCOPE_FOOTPRINT";
@@ -26,11 +41,11 @@ internal static class PilotShaderSources
     public const string DirectionalSoilVariable = "PLANETARY_DIRECTIONAL_SOIL";
     public const string CloudySky="cloudySky", CloudProbe="cloudProbe", MovingCloudySky="movingCloudySky";
 
-    public static byte[] Terrain(string root,bool dust,bool grain,bool centerTap=false,bool probe=false,bool shift=false,bool soil=false,bool relief=false,bool atmosphere=false,string? cloudSky=null,bool geologyPocketMaterial=false) =>
+    public static byte[] Terrain(string root,bool dust,bool grain,bool centerTap=false,bool probe=false,bool shift=false,bool soil=false,bool relief=false,bool atmosphere=false,string? cloudSky=null,bool geologyPocketMaterial=false,string skyHue="") =>
         ShaderSources.Compile(PathOf(root,"jezero-look.frag"),ShaderKind.FragmentShader,source =>
             WithDefines(source,
                 $"#define JEZERO_CONFIGURED\n#define JEZERO_DUST {Literal(dust)}\n#define JEZERO_GRAIN {Literal(grain)}\n" +
-                $"#define JEZERO_CENTER_TAP {Literal(centerTap)}\n#define JEZERO_PROBE {Literal(probe)}\n#define JEZERO_SHADOW_SHIFT {(shift?"0.5":"0.0")}\n" + (cloudSky == MovingCloudySky ? "#define WEATHER_MOVING_CLOUDS\n" : "") +
+                $"#define JEZERO_CENTER_TAP {Literal(centerTap)}\n#define JEZERO_PROBE {Literal(probe)}\n#define JEZERO_SHADOW_SHIFT {(shift?"0.5":"0.0")}\n" + (cloudSky == MovingCloudySky ? "#define WEATHER_MOVING_CLOUDS\n" : "") + (cloudSky is not null && Environment.GetEnvironmentVariable("PLANETARY_MARS_CLOUDS") == "2" ? "#define CLOUDY_DAY\n" : "") +
                 (Environment.GetEnvironmentVariable(RegionalLithologyVariable)=="1" && !probe ? "#define REGIONAL_LITHOLOGY\n" : "") +
                 (soil && Environment.GetEnvironmentVariable(ScopeFootprintVariable) == "1" &&
                     Environment.GetEnvironmentVariable("PLANETARY_ROCK_LOOK") is not ("mask" or "ids") ? "#define SCOPE_FOOTPRINT\n" : "") +
@@ -40,10 +55,25 @@ internal static class PilotShaderSources
                     Environment.GetEnvironmentVariable("PLANETARY_ROCK_LOOK") is not ("mask" or "ids") ? "#define DIRECTIONAL_SOIL\n" : ""))
             .Replace("// @DaySkyGradient.DustTransitionGlsl@",DaySkyGradient.DustTransitionGlsl,StringComparison.Ordinal)
             .Replace("// @ATMOSPHERE_DECLARATIONS@",atmosphere?DaySkyGradient.PalettesGlsl+"\n#include \"mars-atmosphere.glsl\""+(cloudSky is null?"":"\n#include \"mars-clouds.glsl\""):"",StringComparison.Ordinal)
-            .Replace("// @ATMOSPHERE_SKY@",atmosphere?$"if (isSkyPass()) {{ outColor = vec4({cloudSky??"dustySky"}(normalize(viewRay(vPos.xy)), -normalize(pc.LightDepth.xyz)), 1.0); return; }}":"",StringComparison.Ordinal)
+            .Replace("// @ATMOSPHERE_SKY@",atmosphere?$"if (isSkyPass()) {{ outColor = vec4({cloudSky??"dustySky"}(normalize(viewRay(vPos.xy)), -normalize(pc.LightDepth.xyz)){skyHue}, 1.0); return; }}":"",StringComparison.Ordinal)
             .Replace("// @ATMOSPHERE_BLEND@",atmosphere?"litTerrain = throughAir(litTerrain, toSun);":"",StringComparison.Ordinal)
             .Replace("// @SOIL_DECLARATIONS@",soil?(relief?PebbleLayout.Glsl+RockLook.Glsl+(geologyPocketMaterial?GeologyPocketMaterial.Glsl:""):"")+GravelPrototype.Chosen?.Glsl+"#include \"local-soil.glsl\"":"",StringComparison.Ordinal)
             .Replace("// @SOIL_BLEND@",soil?"litTerrain = localSurface(litTerrain,n,toSun,visibility,sky);":"",StringComparison.Ordinal));
+
+    /// <summary>The same look with one site's bricks in place of the local soil. Constants come first, so none has a default.</summary>
+    public static byte[] SiteTerrain(string root,string constants,string blend,bool atmosphere,string more="") =>
+        ShaderSources.Compile(PathOf(root,"jezero-look.frag"),ShaderKind.FragmentShader,source =>
+        {
+            const string declarations="// @SOIL_DECLARATIONS@", at="// @SOIL_BLEND@";
+            if(!source.Contains(declarations,StringComparison.Ordinal)||!source.Contains(at,StringComparison.Ordinal))
+                throw new InvalidDataException("The pilot shader no longer has the soil's two insertion points.");
+            return WithDefines(source,"#define JEZERO_CONFIGURED\n#define JEZERO_DUST false\n#define JEZERO_GRAIN false\n#define JEZERO_CENTER_TAP false\n#define JEZERO_PROBE false\n#define JEZERO_SHADOW_SHIFT 0.0\n")
+                .Replace("// @DaySkyGradient.DustTransitionGlsl@",DaySkyGradient.DustTransitionGlsl,StringComparison.Ordinal)
+                .Replace("// @ATMOSPHERE_DECLARATIONS@",atmosphere?DaySkyGradient.PalettesGlsl+"\n#include \"mars-atmosphere.glsl\"":"",StringComparison.Ordinal)
+                .Replace("// @ATMOSPHERE_BLEND@",atmosphere?"litTerrain = throughAir(litTerrain, toSun);":"",StringComparison.Ordinal)
+                .Replace(declarations,constants+"#include \"site/site-bricks.glsl\""+(more.Length==0?"":"\n"+more),StringComparison.Ordinal)
+                .Replace(at,$"litTerrain = {blend};",StringComparison.Ordinal);
+        });
 
     // #version must remain the first directive; inject generated definitions immediately after it.
     private static string WithDefines(string source, string definitions)

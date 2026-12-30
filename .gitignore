@@ -3,6 +3,8 @@
 /bin/
 /obj/
 *.user
+/experiments/camera-place-check/bin/
+/experiments/camera-place-check/obj/
 /experiments/gravel-prototype/bin/
 /experiments/gravel-prototype/obj/
 /experiments/real-text-check/bin/
@@ -20,3 +22,9 @@
 /experiments/ridge-stop/context-receipt.json
 /experiments/terrain-zones/landing-receipt.json
 /experiments/terrain-zones/neretva-receipt.json
+/experiments/place-walk-check/bin/
+/experiments/place-walk-check/obj/
+/experiments/slope-stop-check/bin/
+/experiments/slope-stop-check/obj/
+experiments/sites-check/bin/
+experiments/sites-check/obj/

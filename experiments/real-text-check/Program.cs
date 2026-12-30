@@ -111,6 +111,7 @@ foreach(var (w,h) in new[]{(650,400),(1280,720),(1920,1080)})
     state.Sync(LocationWorld.Phobos);
     Check(!state.Open&&state.Selected is null,"moon switch clears station selection and has no map");
 }
+JezeroPlacesCheck.Run(Check);
 Environment.SetEnvironmentVariable(MarsTopography.Variable,null);
 Check(MarsTopography.FromEnvironment() is null,"map topography off unless explicit local source");
 var plane=new float[]{10,12,14,16};
@@ -198,6 +199,7 @@ if (!File.Exists(RealText.DefaultFont))
 using (var text = RealText.FromEnvironment() ?? throw new Exception("FAIL the installed font does not open"))
 {
     TvHudCheck.Run(text,Check);
+    JezeroPlacesCheck.Draw(text,Check,detailsMars,MarsGlobeOverlay.Build(globe).Length+CompactSectorHud.Build(1280,720).Length+CastEntry.BuildBadge(1280,720).Length,topography,topoPreview);
     foreach(var sample in new[]{detailsMars,detailsMoon,detailsMars with {Width=650,Height=400},detailsMoon with {World=LocationWorld.Deimos,Width=650,Height=400}})
     {
         var card=LocationDetailsOverlay.Build(sample);
@@ -348,6 +350,7 @@ Environment.SetEnvironmentVariable(RealText.LanguageVariable, "fr");
 using (var text = RealText.FromEnvironment() ?? throw new Exception("FAIL the font does not open twice"))
 {
     TvHudCheck.Run(text,Check);
+    JezeroPlacesCheck.Draw(text,Check,detailsMars,MarsGlobeOverlay.Build(globe).Length+CompactSectorHud.Build(1280,720).Length+CastEntry.BuildBadge(1280,720).Length,topography,topoPreview);
     Check(LocationDetailsOverlay.Build(detailsMars).Length>0&&detailsMars.Lines(true).Any(l=>l.Contains("RÉFÉRENCE")),"French location details use real font/accents");
     if(topography is not null)
     {

@@ -1,0 +1,15 @@
+<Project>
+
+  <!-- The same windowless part of the app as walk-camera, and the files of a place on foot. -->
+  <Import Project="../walk-camera/WalkCameraCheck.csproj" />
+
+  <ItemGroup>
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\MeasuredPlace.cs" Link="App\MeasuredPlace.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\PinnedFolder.cs" Link="App\PinnedFolder.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\CandorCapture.cs" Link="App\CandorCapture.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\PlaceWalk.cs" Link="App\PlaceWalk.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\SlopeStop.cs" Link="App\SlopeStop.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\WalkGrid.cs" Link="App\WalkGrid.cs" />
+  </ItemGroup>
+
+</Project>

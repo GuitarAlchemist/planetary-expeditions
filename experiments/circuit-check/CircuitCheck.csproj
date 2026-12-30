@@ -1,0 +1,11 @@
+<Project>
+
+  <!-- The demo's round without a window: the rails, the order of the shots and every way out. -->
+  <Import Project="../walk-camera/WalkCameraCheck.csproj" />
+
+  <ItemGroup>
+    <Compile Include="..\..\src\PlanetaryExpeditions\Sites\Circuit\Circuit.cs" Link="App\Circuit.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Sites\Circuit\CircuitRail.cs" Link="App\CircuitRail.cs" />
+  </ItemGroup>
+
+</Project>

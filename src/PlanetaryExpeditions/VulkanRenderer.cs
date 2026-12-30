@@ -126,7 +126,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     public VulkanRenderer(GlfwWindow window, TerrainShaders shaders, VkSampleCountFlags samples = SceneMultisampling.Off, WeatherMotion? weatherMotion = null)
     {
         sceneSamples = samples;
-        hdrEnabled=HdrComposite.Parse(Environment.GetEnvironmentVariable(HdrComposite.Variable),samples);
+        hdrEnabled=HdrComposite.Parse(Environment.GetEnvironmentVariable(HdrComposite.Variable),Environment.GetEnvironmentVariable(HdrComposite.ClearVariable),samples);
         var glfwExtensions = Glfw.GetRequiredInstanceExtensions(out var extensionCount);
         var extensions = new HashSet<string>();
         for (var i = 0; i < extensionCount; i++)
@@ -160,7 +160,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         var gpuProperties=physical.GetProperties();
         Console.WriteLine($"GPU type {gpuProperties.DeviceType}; Vulkan physical device {VulkanApiPolicy.Version.Decode(gpuProperties.ApiVersion)}; effective core API {VulkanApiPolicy.Effective(api,gpuProperties.ApiVersion)}");
         var rockMode=RockIndirectPlan.Parse(Environment.GetEnvironmentVariable(RockIndirectPlan.Variable));
-        if (MultisamplingRefusal(physical, samples) is { } refusal)
+        if (MultisamplingRefusal(physical, samples, hdrEnabled ? HdrComposite.Format : ColorFormat) is { } refusal)
         {
             instance.DestroySurfaceKHR(surface, null);
             instance.Dispose();
@@ -210,7 +210,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             throw new NotSupportedException("The window offers no sRGB BGRA format");
         }
 
-        renderPass = hdrEnabled?CreateHdrScenePass(device):CreateRenderPass(device, samples);
+        renderPass = hdrEnabled?CreateHdrScenePass(device,samples):CreateRenderPass(device, samples);
         InitializeHdrComposite();
         CreateSwapchain(physical.GetSurfaceCapabilitiesKHR(surface));
 
@@ -396,10 +396,12 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             throw new ArgumentException("A vertex buffer needs at least one vertex.", nameof(vertices));
 
         var size = new ByteSize(checked((nuint)vertices.Length * (nuint)sizeof(Vertex)));
+        CardStep?.Invoke("vertex buffer");
         var buffer = device.CreateBuffer(new VkBufferCreateInfo { Size = size, Usage = VkBufferUsageFlags.VertexBufferBit, SharingMode = VkSharingMode.Exclusive }, null);
         VkDeviceMemory? memory = null;
         try
         {
+            CardStep?.Invoke("vertex memory");
             var allocation = AllocateForVertices(buffer);
             memory = allocation;
             device.BindBufferMemory(buffer, allocation, memoryOffset: ByteSize.Zero);
@@ -491,7 +493,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             }
         }
 
-        mesh?.Lod?.Update(viewProjection, extent.Height);
+        if (visited is null) mesh?.Lod?.Update(viewProjection, extent.Height);
         var slot = frame % FramesInFlight;
         device.WaitForFences([fences[slot]], true, -1);
         rockIndirect?.VerifyCompleted(slot);
@@ -505,7 +507,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         PrepareMarsHud(slot);
         PrepareFictionalRobots(slot);
         PrepareFlightPose(slot); // fence above guarantees that this mapped slot is no longer in use.
-        rockIndirectSlot=rockIndirect?.Prepare(slot,rockIndirectPlan,mesh?.Lod,viewProjection,Wireframe)>0?slot:-1;
+        rockIndirectSlot=visited is null&&rockIndirect?.Prepare(slot,rockIndirectPlan,mesh?.Lod,viewProjection,Wireframe)>0?slot:-1;
         if(rockIndirectSlot>=0&&!reportedRockIndirect){Console.WriteLine("ROCK INDIRECT: camera-only compute → indirect draw for existing rock LOD ranges; shadow draws unchanged.");reportedRockIndirect=true;}
         device.ResetFences([fences[slot]]);
         device.ResetCommandPool(pools[slot], VkCommandPoolResetFlags.None);
@@ -541,6 +543,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }
 
         cb.EndRenderPass();
+        DrawCloseShadow(cb, push);
         Stamp(cb, 1);
 
         var clears = stackalloc VkClearValue[2];
@@ -557,6 +560,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         cb.BindPipeline(VkPipelineBindPoint.Graphics, Wireframe ? wirePipeline!.Value : moonDestination is null ? pipeline : airlessPipeline);
         cb.BindDescriptorSets(VkPipelineBindPoint.Graphics, layout, TerrainShaderBindings.ShadowSet, [shadowSet], []);
         SetArea(cb, extent);
+        if (DrawPlace(cb, push, distantViewProjection, slot, imageIndex)) goto drawn;
         if (moonDestination is null && daySky is not null && !Wireframe)
         {
             // Reuse the existing unlit screen-space vertex path, in normalized rather than pixel coordinates.
@@ -586,14 +590,19 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             // Distant terrain first with its own depth range, then a fresh depth for everything near.
             var far = new TerrainPush(distantViewProjection,push.LightX,push.LightY,push.LightDepth,push.Viewport);
             cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&far, sizeof(TerrainPush)));
-            cb.BindVertexBuffer(0, distant.Buffer);
-            cb.Draw(distant.Count, 1, 0, 0);
+            if (!DrawSiteGround(cb, far, distant))
+            {
+                cb.BindVertexBuffer(0, distant.Buffer);
+                cb.Draw(distant.Count, 1, 0, 0);
+            }
             cb.ClearAttachments(
                 [new VkClearAttachment { AspectMask = VkImageAspectFlags.DepthBit, ClearValue = new VkClearValue { DepthStencil = new VkClearDepthStencilValue { Depth = 1f } } }],
                 [new VkClearRect { Rect = new VkRect2D { Extent = extent }, LayerCount = 1 }]);
             cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&push, sizeof(TerrainPush)));
         }
 
+        // Labels and map share one depth and the first drawn stays: the open catalogue map goes first, the scene's notice behind it. HDR already does so.
+        if(JezeroPlaces.Enabled&&LocationMapOpen&&!hdrEnabled&&moonDestination is null)DrawMarsHud(cb);
         DrawMeshes(cb, push, sceneColor: true);
         if (moonDestination is null && materialHelicopter is not null && !Wireframe && (sampledFlight is null || flightMaterialParts is null))
         {
@@ -605,6 +614,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }
         DrawDustDevil(cb,push);
         BeginHdrDisplay(cb,slot,imageIndex,push);
+        DrawPlaceMenu(cb);
         if(LocationMapOpen) DrawMarsHud(cb); // opaque map in front of world labels
         if(hdrEnabled&&hdrStageLabels is {} labels)Draw(cb,labels);
         if ((exploreHud ?? (moonDestination is null && tvHudVertices.Length==0 ? robotHud ?? overlay : null)) is { } visibleOverlay)
@@ -615,6 +625,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         if(!LocationMapOpen) DrawMarsHud(cb);
         DrawFictionalRobotNotice(cb);
         DrawTelescopeOverlay(cb);
+        drawn:
+        DrawCircuitVeil(cb);
         cb.EndRenderPass();
         Stamp(cb, 2);
         if (capturePath is not null)
@@ -675,15 +687,16 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
     private void DrawMeshes(CommandBuffer cb, TerrainPush push, bool sceneColor=false)
     {
-        if (DrawMoonDestination(cb,sceneColor))return;
+        if (DrawPlaceShadows(cb) || DrawMoonDestination(cb,sceneColor))return;
         foreach (var part in neighbors.Append(mesh!).Append(pilotRover).Append(sampledFlight is not null || sceneColor && materialHelicopter is not null && !Wireframe ? null : pilotHelicopter))
         {
             if (part is null) continue;
-            if (ReferenceEquals(part,mesh) && sceneColor && DrawTexturedTerrain(cb,push)) continue;
+            if (sceneColor && (DrawSiteGround(cb,push,part) || (ReferenceEquals(part,mesh) && DrawTexturedTerrain(cb,push)))) continue;
             if (ReferenceEquals(part,pilotRover)) DrawRover(cb,part,push,sceneColor);
             else if(sceneColor&&ReferenceEquals(part,mesh)&&TryDrawRockIndirect(cb,part))continue;
             else Draw(cb, part);
         }
+        if (!sceneColor && siteStones is not null) Draw(cb,siteStones); // their shadows
         DrawFictionalRobots(cb,sceneColor);
         DrawFlightParts(cb, sceneColor, push);
         DrawMonocycle(cb,push,sceneColor);
@@ -706,6 +719,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         visualTiming?.Dispose();
         Destroy(mesh);
         neighbors.ForEach(Destroy);
+        DestroySiteBricks();
         DestroyLocalTerrainMaterial();
         DestroyMaterialPilot();
         DestroyRoverWheelMaterials();
@@ -722,6 +736,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         DestroyRobotHud();
         Destroy(pilotRover);
         DestroyFlightParts();
+        DestroyRolledWheels();
         DestroyMonocycle();
         Destroy(pilotHelicopter);
         Destroy(distant);
@@ -795,7 +810,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         device.GetSwapchainImagesKHR_Write(swapchain, images);
 
         CreateSceneColor();
-        depthImage = device.CreateImage(DepthImage(extent.Width, extent.Height) with { Samples = sceneSamples }, null);
+        depthImage = device.CreateImage(DepthImage(extent.Width, extent.Height) with { Samples = WindowMultisampled ? sceneSamples : SceneMultisampling.Off }, null);
         depthMemory = device.AllocateMemory(physical, depthImage, VkMemoryPropertyFlags.DeviceLocalBit, null);
         device.BindImageMemory(depthImage, depthMemory, ByteSize.Zero);
         depthView = device.CreateImageView(View(depthImage, DepthFormat, VkImageAspectFlags.DepthBit), null);
@@ -807,12 +822,12 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         for (var i = 0; i < images.Length; i++)
         {
             views[i] = device.CreateImageView(View(images[i], ColorFormat, VkImageAspectFlags.ColorBit), null);
-            attached[0] = Multisampled ? sceneColorView : views[i];
+            attached[0] = WindowMultisampled ? sceneColorView : views[i];
             attached[2] = views[i]; // read only when multisampled
             framebuffers[i] = device.CreateFramebuffer(new VkFramebufferCreateInfo
             {
                 RenderPass = DisplayPass,
-                AttachmentCount = Multisampled ? 3 : 2,
+                AttachmentCount = WindowMultisampled ? 3 : 2,
                 Attachments = attached,
                 Width = extent.Width,
                 Height = extent.Height,
@@ -872,7 +887,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     }
 
     /// <summary>A mesh in memory the GPU can read. The renderer frees it once it is drawn.</summary>
-    internal sealed record GpuMesh(VkBuffer Buffer, VkDeviceMemory Memory, int Count, PebbleLod? Lod = null, int? Painted = null);
+    internal sealed record GpuMesh(VkBuffer Buffer, VkDeviceMemory Memory, int Count, PebbleLod? Lod = null, int? Painted = null, int Dunes = 0);
 
     /// <summary>The first GPU, discrete ones first, with a queue family that draws and presents to the window.</summary>
     private static (PhysicalDevice Gpu, int Family) PickGpu(Instance instance, VkSurfaceKHR surface)
@@ -1018,7 +1033,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     /// A mesh pipeline uses its pass's sample count. Without a fragment shader it writes biased shadow depths at 1x.
     /// addLight adds light; veil also dims what is behind by its alpha. Neither writes depth.
     /// </summary>
-    private VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill, bool addLight=false, bool veil=false, bool instancePose=false, bool fictionalSurface=false,bool vertexless=false)
+    private VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill, bool addLight=false, bool veil=false, bool instancePose=false, bool fictionalSurface=false,bool vertexless=false,bool oneSample=false)
     {
         if(instancePose&&fictionalSurface||vertexless&&(instancePose||fictionalSurface))throw new ArgumentException("Exclusive vertex binding variants.");
         var entry = "main"u8;
@@ -1067,7 +1082,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
                 DepthBiasConstantFactor = 2f,
                 DepthBiasSlopeFactor = 2.5f,
             };
-            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = SceneMultisampling.PipelineSamples(fragment is not null, sceneSamples) };
+            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = SceneMultisampling.PipelineSamples(fragment is not null && !oneSample, sceneSamples) };
             var depth = new VkPipelineDepthStencilStateCreateInfo { DepthTestEnable = true, DepthWriteEnable = !(addLight || veil), DepthCompareOp = VkCompareOp.Less };
             var blendAttachment = new VkPipelineColorBlendAttachmentState
             {

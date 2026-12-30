@@ -120,45 +120,69 @@ internal sealed unsafe partial class VulkanRenderer
         }
         if(data.Length!=offset) throw new InvalidDataException($"Wrong texture payload length: {name}");
         var size=new ByteSize((nuint)data.Length);
-        var staging=device.CreateBuffer(new VkBufferCreateInfo {Size=size,Usage=VkBufferUsageFlags.TransferSrcBit,
-            SharingMode=VkSharingMode.Exclusive},null);
-        var memory=device.AllocateMemory(physical,staging,VkMemoryPropertyFlags.HostVisibleBit|VkMemoryPropertyFlags.HostCoherentBit,null);
-        device.BindBufferMemory(staging,memory,ByteSize.Zero);
+        // What exists so far, so that a card that refuses a later step gets the earlier ones back.
+        VkBuffer? staging=null; VkDeviceMemory? memory=null, imageMemory=null; VkImage? image=null; VkImageView? view=null; CommandBuffer? upload=null;
+        var whole=false;
         try
         {
-            var mapped=(byte*)device.MapMemory<byte>(new MapInfo(memory) {Region=new MapRegion {Size=size}});
+            CardStep?.Invoke($"{name}, staging buffer");
+            var from=device.CreateBuffer(new VkBufferCreateInfo {Size=size,Usage=VkBufferUsageFlags.TransferSrcBit,
+                SharingMode=VkSharingMode.Exclusive},null);
+            staging=from;
+            CardStep?.Invoke($"{name}, staging memory");
+            var held=device.AllocateMemory(physical,from,VkMemoryPropertyFlags.HostVisibleBit|VkMemoryPropertyFlags.HostCoherentBit,null);
+            memory=held;
+            device.BindBufferMemory(from,held,ByteSize.Zero);
+            var mapped=(byte*)device.MapMemory<byte>(new MapInfo(held) {Region=new MapRegion {Size=size}});
             try { data.CopyTo(new Span<byte>(mapped,data.Length)); }
-            finally { device.UnmapMemory(memory); }
+            finally { device.UnmapMemory(held); }
 
-            var image=device.CreateImage(new VkImageCreateInfo {ImageType=VkImageType._2D,Format=format,
+            CardStep?.Invoke($"{name}, image");
+            var made=device.CreateImage(new VkImageCreateInfo {ImageType=VkImageType._2D,Format=format,
                 Extent=new VkExtent3D {Width=width,Height=height,Depth=1},MipLevels=levelCount,ArrayLayers=layers,
                 Samples=VkSampleCountFlags._1Bit,Tiling=VkImageTiling.Optimal,Usage=VkImageUsageFlags.TransferDstBit|VkImageUsageFlags.SampledBit,
                 SharingMode=VkSharingMode.Exclusive,InitialLayout=VkImageLayout.Undefined},null);
-            var imageMemory=device.AllocateMemory(physical,image,VkMemoryPropertyFlags.DeviceLocalBit,null);
-            device.BindImageMemory(image,imageMemory,ByteSize.Zero);
+            image=made;
+            CardStep?.Invoke($"{name}, image memory");
+            var own=device.AllocateMemory(physical,made,VkMemoryPropertyFlags.DeviceLocalBit,null);
+            imageMemory=own;
+            device.BindImageMemory(made,own,ByteSize.Zero);
             var subresources=new VkImageSubresourceRange {AspectMask=VkImageAspectFlags.ColorBit, LevelCount=levelCount, LayerCount=layers};
-            var view=device.CreateImageView(new VkImageViewCreateInfo {Image=image,ViewType=VkImageViewType._2DArray,Format=format,
+            CardStep?.Invoke($"{name}, view");
+            var seen=device.CreateImageView(new VkImageViewCreateInfo {Image=made,ViewType=VkImageViewType._2DArray,Format=format,
                 SubresourceRange=subresources},null);
-            var upload=device.AllocateCommandBuffer(new VkCommandBufferAllocateInfo { CommandPool=pools[0],Level=VkCommandBufferLevel.Primary });
-            upload.Begin(new VkCommandBufferBeginInfo {Flags=VkCommandBufferUsageFlags.OneTimeSubmitBit});
-            var toCopy=Barrier(image,VkImageLayout.Undefined,VkImageLayout.TransferDstOptimal,default,VkAccessFlags.TransferWriteBit);
+            view=seen;
+            CardStep?.Invoke($"{name}, commands");
+            var orders=device.AllocateCommandBuffer(new VkCommandBufferAllocateInfo { CommandPool=pools[0],Level=VkCommandBufferLevel.Primary });
+            upload=orders;
+            orders.Begin(new VkCommandBufferBeginInfo {Flags=VkCommandBufferUsageFlags.OneTimeSubmitBit});
+            var toCopy=Barrier(made,VkImageLayout.Undefined,VkImageLayout.TransferDstOptimal,default,VkAccessFlags.TransferWriteBit);
             toCopy.SubresourceRange=subresources;
-            upload.PipelineBarrier(VkPipelineStageFlags.TopOfPipeBit,VkPipelineStageFlags.TransferBit,VkDependencyFlags.None,[],[],[toCopy]);
-            upload.CopyBufferToImage(staging,image,VkImageLayout.TransferDstOptimal,regions);
-            var toRead=Barrier(image,VkImageLayout.TransferDstOptimal,VkImageLayout.ShaderReadOnlyOptimal,
+            orders.PipelineBarrier(VkPipelineStageFlags.TopOfPipeBit,VkPipelineStageFlags.TransferBit,VkDependencyFlags.None,[],[],[toCopy]);
+            orders.CopyBufferToImage(from,made,VkImageLayout.TransferDstOptimal,regions);
+            var toRead=Barrier(made,VkImageLayout.TransferDstOptimal,VkImageLayout.ShaderReadOnlyOptimal,
                 VkAccessFlags.TransferWriteBit,VkAccessFlags.ShaderReadBit);
             toRead.SubresourceRange=subresources;
-            upload.PipelineBarrier(VkPipelineStageFlags.TransferBit,VkPipelineStageFlags.FragmentShaderBit,VkDependencyFlags.None,[],[],[toRead]);
-            upload.End();
-            var handle=upload.Handle;
+            orders.PipelineBarrier(VkPipelineStageFlags.TransferBit,VkPipelineStageFlags.FragmentShaderBit,VkDependencyFlags.None,[],[],[toRead]);
+            orders.End();
+            CardStep?.Invoke($"{name}, submission");
+            var handle=orders.Handle;
             queue.Submit([new VkSubmitInfo {CommandBufferCount=1,CommandBuffers=&handle}],default);
             device.WaitIdle();
-            return new MaterialTexture(image,imageMemory,view);
+            whole=true;
+            return new MaterialTexture(made,own,seen);
         }
         finally
         {
-            device.DestroyBuffer(staging,null);
-            device.FreeMemory(memory,null);
+            if(upload is { } used) device.FreeCommandBuffers(pools[0],[used]);
+            if(staging is { } old) device.DestroyBuffer(old,null);
+            if(memory is { } room) device.FreeMemory(room,null);
+            if(!whole)
+            {
+                if(view is { } half) device.DestroyImageView(half,null);
+                if(image is { } empty) device.DestroyImage(empty,null);
+                if(imageMemory is { } unused) device.FreeMemory(unused,null);
+            }
         }
     }
 

@@ -161,6 +161,34 @@ The optional CPU diagram mode emits regional and selected maps as actual
 Segoe vertex raster previews; these are not GPU screenshots.
 If an observer and a NASA station project to the same small map area, the green observer icon is offset with a leader to its exact chart point; the station pin remains selectable.
 
+### Optional Jezero places
+
+Set `PLANETARY_JEZERO_PLACES=1` together with `PLANETARY_LOCATION_DETAILS=1`,
+the globe and the real text. The card then shows 29 numbered places along the
+Perseverance traverse: the four stations above, unmoved, and 25 more. The
+chart is wider, from -15 km to +1.4 km east and -1.5 km to +4.1 km north of
+the landing waypoint. Without the variable, the chart, its four stations and
+its vertices stay exactly as they were.
+
+The places come from the read-only descriptive catalogue
+a separate list, not in this repository (SHA-256
+`c336803fb415315ebc4a7d9adc4e7db64a9c79286e3aacb871cff8d4a2742319`).
+The CPU check pins their positions, kinds and uncertainty. A place is a dated
+rover stop, a reconstruction anchor, a point read on the relief, an inferred
+point or an approximate sector. None is the exact outcrop, a live rover
+position or a travel target. The parachute and the last Ingenuity airfield
+are rings, because no official coordinates were found. The code adds no
+terrain, collision, teleport, robot or object.
+
+Click a marker for its name and what to see there. Click a tight group again
+to go to its next place. Six places are named on a wide card, the others show
+their number. On a card of 860 pixels or more, the selected place also tells
+its date, why it matters, one measured fact, what is only interpretation, and
+its distance and height from the landing, copied from the same catalogue. The
+open map now covers the scene's yellow notice, which comes back on closing.
+With the catalogue on, the Mars HUD keeps room for 163,840 vertices instead
+of 98,304, since the renderer refuses to draw past its capacity.
+
 ### Optional original CTX topography
 
 Set `PLANETARY_LOCATION_TOPOGRAPHY` to the local original USGS GeoTIFF
