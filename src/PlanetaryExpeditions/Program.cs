@@ -1055,6 +1055,9 @@ internal static partial class Program
         {
             sites.Opened = () => { controls.Clear(); droneControls?.Clear(); quit.Cancel(); };
             sites.Returned = () => { controls.Clear(); ShowTitle(); };
+            // The demo's round begins only where a person at rest could open the list, and never behind a hidden or a filming window.
+            sites.MayStartCircuit = () => window.IsFocused && Modes().Escape == EscapeAction.AskQuit && !quit.Open && !locationPopover.Open && !explore.Open && !controls.IsInteracting && mailbox?.CinemaActive != true;
+            if (!options.Hidden && options.CaptureDirectory is null && !sites.Touring && sites.OpenCircuit() is not null) Console.WriteLine("CIRCUIT ready: it starts by itself when nobody touches anything; any key, the mouse or another window ends it at once.");
             if (locationEnabled && JezeroPlaces.Enabled) sites.OpenMap = () =>
             {
                 var (width, height) = renderer.Size;
@@ -1665,6 +1668,7 @@ internal static partial class Program
                 {
                     bool Jezero(string path) => renderer.DrawFrame(ViewProjection(stage, camera, renderer.Size), DistantViewProjection(stage, camera, renderer.Size), Geometry.SunView(sun, stage.ShadowCenter, stage.ShadowRadius), path);
                     if (sites.Tour == "1") SiteTour.Run(sites, renderer, tour, Jezero);
+                    else if (sites.Tour.Split(':') is ["circuit", var fps, var from, var to, var each]) sites.FilmCircuit(tour, double.Parse(fps, CultureInfo.InvariantCulture), (int.Parse(from, CultureInfo.InvariantCulture), int.Parse(to, CultureInfo.InvariantCulture), int.Parse(each, CultureInfo.InvariantCulture)), Jezero);
                     else SiteTour.Refusals(sites, renderer, tour, Jezero, sites.Tour.Split(':', 2) is [_, var some] ? some.Split(',') : []);
                     return;
                 }

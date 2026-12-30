@@ -42,6 +42,19 @@ internal sealed class PlaceCamera
 
     public void Reset() => (Eye, Direction, Stopped) = (_stage.Eye, Vector3.Normalize(_stage.Target - _stage.Eye), false);
 
+    /// <summary>The whole pose at once, for a shot laid beforehand. Where the camera may not be, nothing changes.</summary>
+    public bool Put(Vector3 eye, Vector3 direction, bool film)
+    {
+        if (!(film ? Film(eye) : Free(eye))) return false;
+        (Eye, Direction, Stopped) = (eye, Vector3.Normalize(direction), false);
+        return true;
+    }
+
+    /// <summary>The same limits, but for the height: a visitor stays above the coarse relief, a shot judged picture by picture may pass between the stones.</summary>
+    public bool Film(Vector3 eye) => Inside(eye) && CircuitGround.ClearForFilm(Relief, eye) && (_alsoClear?.Invoke(eye) ?? true);
+
+    public float? Relief(float east, float north) => _place.ReliefUp(east, north);
+
     public void Turn(float right, float up)
     {
         var heading = MathF.Atan2(Direction.X, -Direction.Z) + right;
@@ -79,7 +92,7 @@ internal sealed class PlaceCamera
     public bool Free(Vector3 eye)
     {
         var (east, north) = (eye.X, -eye.Z);
-        if (!(east >= _place.West + EdgeMeters && east <= _place.East - EdgeMeters && north >= _place.South + EdgeMeters && north <= _place.North - EdgeMeters && eye.Y <= Ceiling)) return false;
+        if (!Inside(eye)) return false;
         for (var i = 0; i < 9; i++)
         {
             // Under the camera and at eight places a metre off: a boulder's side can rise 4 m in one.
@@ -89,6 +102,8 @@ internal sealed class PlaceCamera
 
         return _alsoClear?.Invoke(eye) ?? true;
     }
+
+    private bool Inside(Vector3 eye) => eye.X >= _place.West + EdgeMeters && eye.X <= _place.East - EdgeMeters && -eye.Z >= _place.South + EdgeMeters && -eye.Z <= _place.North - EdgeMeters && eye.Y <= Ceiling;
 
     private bool Clear(Vector3 from, Vector3 to)
     {

@@ -13,7 +13,7 @@ namespace PlanetaryExpeditions;
 /// places. One key, F5, opens the list; all other keys it uses mean something only while the list is open or at a place,
 /// and then the ordinary scene does not see them.
 /// </summary>
-internal sealed class SiteGuide : IDisposable
+internal sealed partial class SiteGuide : IDisposable
 {
     public const string Variable = "PLANETARY_SITES";
     public const string TourVariable = "PLANETARY_SITES_TOUR";
@@ -43,14 +43,17 @@ internal sealed class SiteGuide : IDisposable
         _reader = new(Read, Arrive);
         _french = RealText.Active!.IsFrench;
         _live = Environment.GetEnvironmentVariable(SiteBricksTuner.Variable) == "1";
-        window.OnFocus += (_, _) => LetGo();
+        window.OnFocus += (_, _) => { StopCircuit("the window's focus"); LetGo(); };
         window.OnMouseButton += (w, button, action, _) =>
         {
+            StopCircuit("a mouse button");
             _dragged = Away && !_menu.Open && action == GlfwButtonAction.Press ? w.CursorPos : null;
             if (_menu.Open && button == GlfwMouseButton.Left && action == GlfwButtonAction.Press && Pixel(w.CursorPos) is { } at) Click(at);
         };
+        window.OnScroll += (_, _) => StopCircuit("the wheel");
         window.OnCursorPos += (_, position) =>
         {
+            CircuitPointer(position);
             if (_menu.Open && Pixel(position) is { } at && SiteMenu.RowAt(_renderer.Size, Rows().Count, at, _renderer.HasEarthWhites) is >= 0 and var row && Rows()[row].Enabled) _menu.Point(row);
             if (_dragged is not { } last) return;
             _look += new Vector2((float)(position.X - last.X), (float)(last.Y - position.Y)) * 0.003f;
@@ -62,11 +65,11 @@ internal sealed class SiteGuide : IDisposable
     public bool Away => _scene is not null;
 
     /// <summary>While true, keys and mouse belong to the list or to the place, not to the ordinary scene.</summary>
-    public bool Busy => Away || _menu.Open;
+    public bool Busy => Away || _menu.Open || CircuitRunning;
 
-    public bool Touring => Tour is "1" || Tour.StartsWith("refusals", StringComparison.Ordinal);
+    public bool Touring => Tour is "1" || Tour.StartsWith("refusals", StringComparison.Ordinal) || Tour.StartsWith("circuit", StringComparison.Ordinal);
 
-    /// <summary>"1": every way between two places. "refusals", or "refusals:place,place": the card refuses each step of opening one.</summary>
+    /// <summary>"1": every way between two places. "circuit:FPS:FROM:TO:EACH": the demo's round as pictures. "refusals", or "refusals:place,place": the card refuses each step of opening one.</summary>
     internal string Tour { get; private init; } = "";
 
     /// <summary>For a demonstration: also in a free visit, a place without what it wears is refused instead of shown with a warning.</summary>
@@ -105,6 +108,7 @@ internal sealed class SiteGuide : IDisposable
     /// <param name="free">Whether one plainly stands at Jezero: not driving, flying, on a moon, in the telescope or in a menu.</param>
     public bool Takes(GlfwKey key, GlfwKeyAction action, bool free)
     {
+        if (CircuitTakes(action)) return true;
         if (action == GlfwKeyAction.Release) _held.Remove(key);
         if (!Busy && !(key == MenuKey && action == GlfwKeyAction.Press)) return false;
         if (action != GlfwKeyAction.Press) return true;
@@ -154,6 +158,7 @@ internal sealed class SiteGuide : IDisposable
     public bool Frame(double now, float seconds)
     {
         _reader.Frame();
+        if (CircuitFrame(now, seconds) is { } drawn) return drawn;
 
         ShowMenu();
         if (_scene is not { } scene) return false;
@@ -185,6 +190,7 @@ internal sealed class SiteGuide : IDisposable
 
     public void Dispose()
     {
+        EndCircuit();
         _reader.Dispose(); // back only when nothing is being read any more
         _renderer.CloseSites();
     }
@@ -320,13 +326,15 @@ internal sealed class SiteGuide : IDisposable
         (false, true) => "C   Colors: NASA white balance, whites as on Earth   (C: as the eye sees)",
     };
 
-    private SiteScene Read(SiteEntry entry, CancellationToken stop)
+    private SiteScene Read(SiteEntry entry, CancellationToken stop) => Read(entry, stop, whole: false);
+
+    private SiteScene Read(SiteEntry entry, CancellationToken stop, bool whole)
     {
         var clock = Stopwatch.StartNew();
         var scene = Load(entry, FolderOf(entry), _french, stop);
         stop.ThrowIfCancellationRequested();
         if (scene.Id != entry.Id) throw new InvalidDataException($"the place says it is {scene.Id}");
-        if (Touring || WholeOnly) Whole(scene, _french);
+        if (whole || Touring || WholeOnly) Whole(scene, _french);
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"SITES {entry.Id}: read and checked in {clock.Elapsed.TotalMilliseconds:F0} ms, {scene.Near.Length / 3} triangles, {(scene.Around?.Length ?? 0) / 3} around, {(scene.Bricks?.Stones.Length ?? 0) / 3} of invented stones; {entry.Limit.En}."));
         return scene;
     }

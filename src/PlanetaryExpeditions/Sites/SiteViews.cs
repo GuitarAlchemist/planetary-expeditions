@@ -35,6 +35,13 @@ internal interface ISiteView
     Matrix4x4 Near((int Width, int Height) size);
 
     Matrix4x4 Around((int Width, int Height) size);
+
+    /// <summary>What a shot of the demo may ask of this place, under the same limits as a visitor.</summary>
+    CircuitGround ForShots { get; }
+
+    /// <summary>The whole pose at once. False where a visitor could not be: nothing changes then.</summary>
+    /// <param name="film">Under the limits of a film's camera, lower than a visitor's, and only for a shot that was judged with them.</param>
+    bool Put(Vector3 eye, Vector3 direction, bool film);
 }
 
 internal static class SiteViews
@@ -67,6 +74,10 @@ internal sealed class PlaceView(PlaceCamera camera) : ISiteView
     public Matrix4x4 Near((int Width, int Height) size) => camera.SquareProjection(size);
 
     public Matrix4x4 Around((int Width, int Height) size) => camera.AroundProjection(size);
+
+    public CircuitGround ForShots => new(camera.Relief, camera.Free, null) { Film = camera.Film };
+
+    public bool Put(Vector3 eye, Vector3 direction, bool film) => camera.Put(eye, direction, film);
 }
 
 /// <summary>
@@ -97,6 +108,20 @@ internal sealed class StandingView(PlaceWalk walk) : ISiteView
     public Matrix4x4 Near((int Width, int Height) size) => SiteViews.Projection(Eye, Direction, walk.Stage.FieldOfView, size, 0.1f, walk.Stage.ViewDistance);
 
     public Matrix4x4 Around((int Width, int Height) size) => walk.AroundProjection(size);
+
+    // A visitor turns and takes no step; the camera of a film may cross the ground without being a walk: it carries nobody, and the next visit begins where it always did.
+    public CircuitGround ForShots => new(Relief, eye => eye == Eye, Eye) { Film = Film };
+
+    private Func<float, float, float?> Relief => walk.Stage.Ground ?? ((_, _) => null);
+
+    private bool Film(Vector3 eye) => CircuitGround.ClearForFilm(Relief, eye);
+
+    public bool Put(Vector3 eye, Vector3 direction, bool film)
+    {
+        if (!(film ? Film(eye) : eye == Eye)) return false;
+        walk.Camera.SetView(eye, eye + Vector3.Normalize(direction));
+        return Eye == eye;
+    }
 }
 
 /// <summary>
@@ -182,10 +207,14 @@ internal sealed class TileView : ISiteView
 
     public Matrix4x4 Around((int Width, int Height) size) => SiteViews.Projection(Eye, Direction, _fieldOfView, size, _farthest > 25_000 ? 10 : 0.1f, _farthest);
 
+    private bool Inside(Vector3 eye) => eye.X >= _low.X + EdgeMeters && eye.X <= _high.X - EdgeMeters && -eye.Z >= _low.Y + EdgeMeters && -eye.Z <= _high.Y - EdgeMeters && eye.Y <= _ceiling;
+
+    private bool Film(Vector3 eye) => Inside(eye) && CircuitGround.ClearForFilm(_relief, eye) && (_over?.Invoke(eye) ?? true);
+
     public bool Free(Vector3 eye)
     {
         var (east, north) = (eye.X, -eye.Z);
-        if (!(east >= _low.X + EdgeMeters && east <= _high.X - EdgeMeters && north >= _low.Y + EdgeMeters && north <= _high.Y - EdgeMeters && eye.Y <= _ceiling)) return false;
+        if (!Inside(eye)) return false;
         for (var i = 0; i < 9; i++)
         {
             var (sin, cos) = i == 0 ? (0, 0) : MathF.SinCos(i * MathF.PI / 4);
@@ -194,6 +223,15 @@ internal sealed class TileView : ISiteView
         }
 
         return _over?.Invoke(eye) ?? true;
+    }
+
+    public CircuitGround ForShots => new(_relief, Free, null) { Film = Film };
+
+    public bool Put(Vector3 eye, Vector3 direction, bool film)
+    {
+        if (!(film ? Film(eye) : Free(eye))) return false;
+        (Eye, Direction, Stopped) = (eye, Vector3.Normalize(direction), false);
+        return true;
     }
 
     private Vector3 Lifted(Vector3 way) => _relief(Eye.X + way.X, -(Eye.Z + way.Z)) is { } there && there + Clearance + 0.01f - Eye.Y is > 0 and var rise && rise <= 2 * new Vector2(way.X, way.Z).Length()

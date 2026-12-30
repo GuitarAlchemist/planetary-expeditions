@@ -134,6 +134,7 @@ internal sealed unsafe partial class VulkanRenderer
         device.WaitIdle();
         Destroy(siteMenu);
         siteMenu = null;
+        CloseCircuitVeil();
         while (retiredWords.TryDequeue(out var old)) Destroy(old.Mesh);
     }
 

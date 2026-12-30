@@ -626,6 +626,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         DrawFictionalRobotNotice(cb);
         DrawTelescopeOverlay(cb);
         drawn:
+        DrawCircuitVeil(cb);
         cb.EndRenderPass();
         Stamp(cb, 2);
         if (capturePath is not null)
