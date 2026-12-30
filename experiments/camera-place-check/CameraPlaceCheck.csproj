@@ -13,6 +13,7 @@
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\CameraPlaceProfile.HellasFine.cs" Link="App\CameraPlaceProfile.HellasFine.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Terrain\PinnedFolder.cs" Link="App\PinnedFolder.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\PlaceCamera.cs" Link="App\PlaceCamera.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Sites\Circuit\CircuitRail.cs" Link="App\CircuitRail.cs" />
   </ItemGroup>
 
 </Project>
