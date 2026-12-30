@@ -19,6 +19,7 @@ internal static partial class SolidRocksCheck
         {
             var site = SiteBricks.Load(folder, tile.SamplesSha256);
             var rocks = SolidRocks.From([.. site.Stones.Select(v => v.Position)], ground);
+            if (site.Dunes.Length > 0 && SiteStones.Dunes) rocks = rocks.And(SolidRocks.Dunes([.. site.Dunes.Select(v => v.Position)], ground));
             Console.WriteLine($"{Path.GetFileName(Path.TrimEndingDirectorySeparator(folder))}: {rocks.Rocks.Count + rocks.Scenery} stones, the highest {rocks.Rocks.Max(r => r.Height) * 100:F0} cm");
             foreach (var climb in new[] { false, true })
             {

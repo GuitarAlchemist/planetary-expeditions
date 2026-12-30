@@ -22,16 +22,21 @@ internal sealed class SolidRocks
 
     /// <param name="Height">From the ground under it to its top, in metres.</param>
     /// <param name="Name">Of an obstacle that was added; a rock of the mesh has none.</param>
-    internal readonly record struct Rock(int Id, Vector3 Low, Vector3 High, float Height, int First, int Count, string? Name = null)
+    /// <param name="Sand">A piece of a small dune: a robot goes over it or lands beside it, a walker walks on it.</param>
+    internal readonly record struct Rock(int Id, Vector3 Low, Vector3 High, float Height, int First, int Count, string? Name = null, bool Sand = false)
     {
         /// <summary>The longer side of its box, seen from above.</summary>
         public float Width => MathF.Max(High.X - Low.X, High.Z - Low.Z);
+
+        /// <summary>What it is and how high, to read on screen.</summary>
+        public string Label(bool french) => Name ?? $"{(Sand ? "dune" : french ? "roche" : "rock")} {MathF.Round(Height * 100)} cm";
     }
 
     /// <summary>Which rocks stop a robot: all from <paramref name="Always"/> up, and from <paramref name="Low"/> up those at least so wide. An added obstacle always does.</summary>
-    internal readonly record struct Limit(float Low, float Wide, float Always)
+    /// <param name="Sand">From this height up a piece of a dune counts too, however narrow. A piece has no height of its own to compare with a stone's.</param>
+    internal readonly record struct Limit(float Low, float Wide, float Always, float Sand = 0)
     {
-        public bool Stops(Rock rock) => rock.Name is not null || rock.Height >= Always || (rock.Height >= Low && rock.Width >= Wide);
+        public bool Stops(Rock rock) => rock.Sand ? rock.Height >= Sand : rock.Name is not null || rock.Height >= Always || (rock.Height >= Low && rock.Width >= Wide);
     }
 
     /// <param name="Depth">How far the rock's top reaches into the robot, at the deepest place.</param>
@@ -127,6 +132,36 @@ internal sealed class SolidRocks
             while (parent[i] != i) i = parent[i] = parent[parent[i]];
             return i;
         }
+    }
+
+    /// <summary>
+    /// Small dunes, by the square metre: no outline of theirs matters, only the surface that is drawn. Nothing sinks into them and
+    /// nothing slides: that is not simulated.
+    /// </summary>
+    /// <param name="surface">Three corners for each triangle, as drawn. What lies under the ground all over is left out.</param>
+    public static SolidRocks Dunes(IReadOnlyList<Vector3> surface, Func<float, float, float?> ground)
+    {
+        if (surface.Count % 3 != 0) throw new ArgumentException("The dunes are not made of whole triangles.");
+        var (pieces, corners) = (new List<Rock>(), new List<Vector3>());
+        foreach (var piece in Enumerable.Range(0, surface.Count / 3).GroupBy(t => (surface[t * 3] + surface[(t * 3) + 1] + surface[(t * 3) + 2]) / 3 is var m ? (ToBin(m.X), ToBin(m.Z)) : default).OrderBy(p => p.Key))
+        {
+            var start = corners.Count;
+            var (low, high, height) = (new Vector3(float.MaxValue), new Vector3(float.MinValue), 0f);
+            foreach (var t in piece)
+                for (var k = 0; k < 3; k++)
+                {
+                    var p = surface[(t * 3) + k];
+                    corners.Add(p);
+                    (low, high) = (Vector3.Min(low, p), Vector3.Max(high, p));
+                    if (ground(p.X, -p.Z) is { } g) height = MathF.Max(height, p.Y - g);
+                }
+
+            if (!float.IsFinite(low.X + low.Y + low.Z + high.X + high.Y + high.Z)) throw new InvalidDataException("A dune has a corner that is not a number.");
+            if (height > 0) pieces.Add(new(pieces.Count, low, high, height, start, corners.Count - start, Sand: true));
+            else corners.RemoveRange(start, corners.Count - start);
+        }
+
+        return new([.. pieces], [.. corners], 0, ground);
     }
 
     private static Dictionary<(int, int), int[]> Binned(Rock[] rocks)
@@ -243,14 +278,15 @@ internal sealed class SolidRocks
     }
 
     /// <summary>The highest point of any rock right over or under a place, by the scene's x and z, or null if there is no rock.</summary>
-    public float? Top(float x, float z)
+    /// <param name="sand">Only the dunes: what a walker stands on.</param>
+    public float? Top(float x, float z, bool sand = false)
     {
         float? top = null;
         if (!_bins.TryGetValue((ToBin(x), ToBin(z)), out var bin)) return null;
         foreach (var id in bin)
         {
             var rock = Rocks[id];
-            if (x < rock.Low.X || x > rock.High.X || z < rock.Low.Z || z > rock.High.Z || rock.High.Y <= top) continue;
+            if ((sand && !rock.Sand) || x < rock.Low.X || x > rock.High.X || z < rock.Low.Z || z > rock.High.Z || rock.High.Y <= top) continue;
             for (var i = rock.First; i < rock.First + rock.Count; i += 3)
             {
                 Vector3 a = _corners[i], ab = _corners[i + 1] - a, ac = _corners[i + 2] - a;

@@ -8,10 +8,14 @@ namespace PlanetaryExpeditions;
 /// </summary>
 internal static class SiteStones
 {
-    private static Vector3[]? _corners;
+    private static Vector3[]? _corners, _dunes;
     private static SolidRocks? _listed;
 
-    public static void Found(SiteBricks site) => (_corners, _listed) = (SolidRocks.Enabled ? [.. site.Stones.Select(v => v.Position)] : null, null);
+    /// <summary>Whether the small dunes are in the list too, for whoever stops at rocks. Off, everybody goes through them.</summary>
+    public const string DunesVariable = "PLANETARY_DUNE_CONTACT";
+    internal static bool Dunes => RobotSwitches.On(DunesVariable);
+
+    public static void Found(SiteBricks site) => (_corners, _dunes, _listed) = (SolidRocks.Enabled ? [.. site.Stones.Select(v => v.Position)] : null, SolidRocks.Enabled && Dunes ? [.. site.Dunes.Select(v => v.Position)] : null, null);
 
     public static SolidRocks? With(SolidRocks? ofTheMesh, Func<float, float, float?>? ground)
     {
@@ -21,6 +25,14 @@ internal static class SiteStones
             _corners = null;
             _listed = SolidRocks.From(corners, ground);
             Console.WriteLine($"SOLID ROCKS of the bricks: {_listed.Rocks.Count} listed, {_listed.Rocks.Count(RoverDrive.Stops)} of them stop the rover, {_listed.Scenery} lower ones are scenery.");
+            if (_dunes is { Length: > 0 } dunes)
+            {
+                var sand = SolidRocks.Dunes(dunes, ground);
+                _listed = _listed.And(sand);
+                Console.WriteLine($"SOLID DUNES: {sand.Rocks.Count} square metres of small dunes carry the wheels and the walker, {sand.Rocks.Max(r => r.Height) * 100:F0} cm high at most.");
+            }
+
+            _dunes = null;
         }
 
         return _listed is null ? ofTheMesh : ofTheMesh.And(_listed);

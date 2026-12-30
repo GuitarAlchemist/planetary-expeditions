@@ -294,6 +294,9 @@ internal sealed partial class OrbitalDress
         }
     }
 
+    private SitePicture Shade(FinerCandor finer, Vector3 toSun, Func<float, float, float?> ground) =>
+        FarShade.Paint(Seated(Invent()).Select((s, i) => (s.Place, s.Width, FinerStones.Tall(s, i < finer.BoulderHeights.Count ? finer.BoulderHeights[i] : null))), finer.ShadeFirst, toSun, ground);
+
     internal static int Mix(int x, int y) => unchecked((int)(((uint)x * 0x9e3779b9u) ^ (((uint)y * 0x85ebca6bu) + 0x7feb352du)) * 16777619) & int.MaxValue;
 }
 

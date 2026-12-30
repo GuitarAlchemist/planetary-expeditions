@@ -9,6 +9,8 @@ internal static class SiteShaders
 {
     // What VulkanRenderer.SiteBricks.cs binds: the shadow map, then the three maps of the place. All combined image samplers.
     private static readonly string[] Bound = ["set 0 binding 0: 2D depth", "set 1 binding 0: 2D array", "set 1 binding 1: 2D array", "set 1 binding 2: 2D array"];
+    // With the detail seen in the photo, the measured ground has a set of its own: VulkanRenderer.SiteMeasured.cs.
+    private static readonly string[] BoundWithDetail = [.. Bound, "set 2 binding 0: 2D array", "set 2 binding 1: 2D array"];
     private static readonly (string Look, string Blend)[] Looks = [("ground", "siteSurface(litTerrain,n,toSun,visibility,sky)"), ("stones", "standingStone(n,toSun,visibility,sky)")];
 
     /// <summary>Needs the shaders alone: settings that nobody measured, once with every newer one absent and once with all of them.</summary>
@@ -28,7 +30,7 @@ internal static class SiteShaders
             foreach (var name in SiteBricks.Numbers.Concat(newer ? SiteBricks.Newer : [])) constants[name] = 1f;
             using var file = JsonDocument.Parse(JsonSerializer.Serialize(new { constants }));
             var glsl = SiteBricks.Settings(file.RootElement, out _);
-            Check(id, glsl, shaders, check);
+            Check(id, glsl, shaders, check, "const vec3 SOL_SLAB = vec3(0.3);\nconst vec3 SOL_SAND = vec3(0.2);\nconst float SOL_SHARE = 0.5;\nconst int SOL_STATES = 0;\n");
             // The witness: the same bricks as the picture study compiles them, with plain pictures that the app never binds.
             var study = glsl.Replace("#define SITE_IN_ENGINE\n", "", StringComparison.Ordinal);
             foreach (var (look, blend) in Looks)
@@ -43,10 +45,19 @@ internal static class SiteShaders
     // Vulkan would let a shader read less than is bound. This does not: the app's own never do, and a shader that lost a map would pass unseen.
     private static bool Same(string[] read) => read.SequenceEqual(Bound, StringComparer.Ordinal);
 
-    public static void Check(string id, string glsl, string shaders, Action<string, bool, string> check)
+    public static void Check(string id, string glsl, string shaders, Action<string, bool, string> check, string? measured = null)
     {
         foreach (var air in new[] { false, true })
         {
+            if (measured is not null)
+            {
+                var read = Read(PilotShaderSources.SiteTerrain(shaders, glsl + measured, "measuredGround(n,toSun,visibility,sky)", air, VulkanRenderer.MeasuredInclude(false)));
+                check($"{id}: the shader of ground measured in a rover's photos reads what is bound{(air ? ", in the air of Mars" : "")}", Same(read), string.Join("; ", read));
+                if (measured.Contains("SOL_FINE", StringComparison.Ordinal)) throw new InvalidOperationException($"run this without {MeasuredGround.DetailVariable}: it is tried here both ways");
+                var sharp = Read(PilotShaderSources.SiteTerrain(shaders, glsl + measured + "const vec4 SOL_FINE = vec4(0, 0, 8, 0.004);\nconst vec4 SOL_SEEN = vec4(0, 0, 32, 0.02);\nconst float SOL_SOWN = 1.0;\n", "measuredGround(n,toSun,visibility,sky)", air, VulkanRenderer.MeasuredInclude(true)));
+                check($"{id}: the same with the detail seen in the photo{(air ? ", in the air of Mars" : "")}", sharp.SequenceEqual(BoundWithDetail, StringComparer.Ordinal), string.Join("; ", sharp));
+            }
+
             foreach (var (look, blend) in Looks)
             {
                 var code = PilotShaderSources.SiteTerrain(shaders, glsl, blend, air);

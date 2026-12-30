@@ -108,7 +108,9 @@ One more file, `dunes.f32`. A folder that does not name it keeps its picture to 
 
 - Triangles over the terrain, in the ground's color, so the ground's shader draws them: outline, shade in the shadow map, small stones half
   buried. Their slope comes from the near map (blue), on the ground and on the dune alike, so no line shows at the foot.
-- For the eye only. The stones' list never holds a dune: no wheel, foot or landing meets one, so a rover drives through them.
+- The stones' list never holds a dune. `SolidRocks.Dunes` reads the same triangles apart: Perseverance's wheels and the walker go over them,
+  Ingenuity lands beside them. Sand that gives way is not simulated. Only with
+  `PLANETARY_DUNE_CONTACT=1` and a switch for rocks (docs/sites-menu.md); otherwise everything goes through them.
 - MEASURED: where each crest is, its length, width and direction, seen alike in three orbital photos. A fourth photo, not used, agrees better with
   the ground after than before (0.49 against 0.15). ESTIMATED: heights, from the light, times 0.6. SUPPOSED: the profile, a crest and two flanks that
   soften at the foot, and the fine ripples on it. Memory: 40 MB at Jezero. Cost on a graphics card: not measured.
@@ -156,3 +158,74 @@ Their blocks are closed shapes with ragged outlines, broken on every side. Chips
 - 1: worked out from the dust the engine already assumes, which sends light forward: `exp(0.86 cos(sun) n)`, within 0.1 of the sum up to 60 degrees of slope. For the ground's small relief only: flat ground, hillsides and stones keep the light they had.
 - WORKED OUT by single scattering, a quarter of the light ASSUMED even. Not measured.
 - With `SITE_CLEAN_SAND` and `SITE_TINT` together, sand the wind moves gets no crumbs, only its ripples.
+
+## Small ripples far off
+
+`SITE_RIPPLE_FAR`, 0 when a folder does not name it: older folders keep their picture to the byte. Recipes: `graphs/mars-far-ripples.json`, `graphs/mars-far-ripples-and-beds.json`, `graphs/mars-sand-sea-far-ripples.json` (Gale).
+
+- 0: one look at the middle of each pixel. Far off, the crests bend inside a pixel and make rows of dots that turn as the eye moves.
+- 1: four looks along the pixel, then the crests fade between 12 and 4 pixels each, and all of them where a pixel is 10 to 28 cm long on the ground.
+- A filter: it takes detail away far off and adds none. Close by, nothing changes.
+
+## Stones half taken by a dune
+
+`SITE_STONE_SUNK`, 0 when a folder does not name it: older folders keep their picture to the byte. Recipe: `graphs/mars-sunk-stones.json`.
+
+- 0: the shade of a stone starts from the plane it was set on. Where a small dune is drawn over its foot, the shade came out too long, or was missing where the sand took more than 0.6 of the stone.
+- 1: the map of stones carries the depth of that sand, and only what stands out of it gives shade. It needs `SITE_STONE_FORM` and `SITE_STONE_SKY` at 1.
+- WORKED OUT, not measured: the stones are INVENTED, the height of the dunes ESTIMATED. For the eye only, no contact changes.
+
+## Small stones that keep still
+
+`SITE_GRAVEL_CALM`, 0 when a folder does not name it: older folders keep their picture to the byte. Recipes: `graphs/mars-calm-gravel.json`, `graphs/mars-calm-gravel-and-beds.json`, `graphs/mars-sand-sea-calm-gravel.json` (Gale).
+
+- 0: the edges of a small stone, drawn by the ground's shader, get no help from the engine's own smoothing. Some take less than a pixel and flicker when the eye turns.
+- 1: outline, cuts and shade each take about two pixels, from how fast the edge comes across the ray. A filter: no stone more, none less, no new detail.
+
+## The photo's own brightness, kept
+
+`SITE_KEEP_MEAN`, 0 when a folder does not name it: older folders keep their picture to the byte. Recipes: `graphs/mars-kept-mean.json`, `graphs/mars-kept-mean-and-beds.json`, `graphs/mars-sand-sea-kept-mean.json` (Gale).
+
+- 0: the tone read from the photo already holds what is darker in a hollow, and the soil was darkened there a second time, by up to 13 %. The small pits of the rock took off 3 % more.
+- 1: a hollow changes the soil's hue only, and the pits are drawn around their own mean. Checked by `essais/clarte-moyenne.py` in the brick chain.
+
+## Shade that keeps still
+
+`SITE_SHADE_CALM`, 0 when a folder does not name it: older folders keep their picture to the byte. Recipes: `graphs/mars-calm-shade.json`, `graphs/mars-calm-shade-and-beds.json`, `graphs/mars-sand-sea-calm-shade.json` (Gale).
+
+- 0: the edge of a stone's shade is spread over a pixel as if only the height of the sun set how fast it comes. Beside a steep stone it was sharper than that and flickered.
+- 1: two more looks at the stone's shape give its slope where it stops the ray, and the edge is spread by that. A filter, no new detail.
+- The outline of the stones themselves is triangles: only the engine's own `PLANETARY_MSAA` smooths it.
+
+## Small stones on a dune's side
+
+`SITE_PEBBLE_PLANE`, 0 when a folder does not name it: older folders keep their picture to the byte. Recipe: `graphs/mars-gravel-on-dunes.json`.
+
+- 0: a small stone drawn by the ground's shader starts from the slope of the measured ground. A small dune lies on top of it, and the shader only knows its light: on its side a stone came out up to twice too tall, its shade too short.
+- 1: it starts from the triangle that is drawn, where the two slopes differ by more than about 2 to 5 degrees. Elsewhere nothing changes.
+- GEOMETRY: no stone more, none less. The stones are INVENTED, the height of the dunes ESTIMATED. For the eye only.
+
+## Soil strewn with small stones
+
+`SITE_PEBBLED`, 0 when a folder does not name it: older folders keep their picture to the byte. Recipe: `graphs/mars-strewn-soil.json`.
+
+- 0: gravel gathers in clumps, small ripples run over all the sand, and the soil's grit is drawn on squares. Under low sun that looked like woven cloth.
+- 1: pale broken stones 1 to 4.5 cm wide everywhere but on the small dunes, crumbs of 4 to 10 mm between them, ripples on the small dunes only, and a grit with no thread in it.
+- Seen on PIA24430 (NASA/JPL-Caltech), the first ground photo from Perseverance's front hazard camera: many small pale stones, no small ripples between the slabs. Its scale is NOT measured, so share and sizes are CHOSEN by the look. Every place is INVENTED. For the eye only.
+
+## Uneven soil and loose stones
+
+`SITE_SOIL_RELIEF` and `SITE_COBBLES`, 0 when a folder does not name them: older folders keep their picture to the byte. Recipe: `graphs/mars-uneven-soil.json`.
+
+- `SITE_SOIL_RELIEF`: the survey says nothing below a metre or two, so bare soil lay as flat as a sheet. Swells and hollows of 0.2 to 5 m, about 8 % as high as wide, for the light only.
+- `SITE_COBBLES`: loose fields of stones 4.5 to 20 cm wide, on top of what the law of sizes leaves to the ground's shader.
+- Both are INVENTED. No height changes, nothing to touch. For the eye only.
+
+## Ground drawn in polygons
+
+`SITE_POLYGONS`, width in metres, 0 when a folder does not name it: older folders keep their picture to the byte. Recipe: `graphs/mars-polygons.json`.
+
+- Low domes between shallow troughs, as on the frozen plains of Mars. On at Phoenix only.
+- PUBLISHED for Phoenix: polygons of 3 to 6 m (Mellon and others 2008). Outlines, places and the depth of 1 to 9 cm are INVENTED.
+- For the light only: no height changes, nothing to touch.
+- The same change turns `SITE_PEBBLED`, `SITE_SOIL_RELIEF` and `SITE_COBBLES` on at InSight, Phoenix, Eagle (soil relief only), Spirit, both Vikings and Pathfinder. Their strength is CHOSEN by the look, not measured.

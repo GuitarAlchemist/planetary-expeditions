@@ -153,7 +153,7 @@ internal static partial class SolidRocksCheck
 
         var inside = Climber(null);
         inside.Rocks = Stones(Stone(1.06f, 1.1f, .3f));
-        Check("told of a rock in its wheel, it stays as it is", inside.Arms is null && inside.Lifts.All(l => l == 0));
+        Check("told of a 30 cm rock in its wheel, it stays as it is", inside.Arms is null && inside.Lifts.All(l => l == 0));
         Over(inside, Back, 200);
         var back = Over(inside, Ahead, 300);
         Check("it leaves the rock, and then goes over it", back.Highest is > .28f and < .32f, $"{back.Highest * 100:F0} cm");
@@ -200,6 +200,27 @@ internal static partial class SolidRocksCheck
         return MathF.Max(0, deepest);
     }
 
+    // Told of stones where it already stands, as the app does right after the start.
+    private static void InventedParked()
+    {
+        var pebble = Stones(Stone(1.06f, 1.095f, .04f, .2f));
+        var drive = Climber(null);
+        drive.Rocks = pebble;
+        var (put, sunk) = (drive.Lifts[5], InWheels(drive, pebble));
+        var deepest = 0f;
+        var turned = Over(drive, Right, 60, _ => deepest = MathF.Max(deepest, InWheels(drive, pebble)));
+        var off = Over(drive, Ahead, 240, _ => deepest = MathF.Max(deepest, InWheels(drive, pebble)));
+        Check("parked on a pebble it stands on it, turns on it and leaves it", put is > .035f and < .05f && sunk < .006f && deepest < .01f && !turned.Refused && !off.Refused && drive.Lifts.All(l => l == 0) && drive.Position.Z > 1.5f, $"{put * 100:F1} cm up, at most {deepest * 1000:F1} mm in the wheel");
+        drive = Climber(null);
+        drive.Rocks = Stones(Stone(1.06f, 1.095f, .45f));
+        var free = drive.Lifts.All(l => l == 0);
+        Over(drive, Back, 300);
+        Check("parked in a stone it would not go over, it stays down and may leave", free && drive.Blocked == RoverBlock.None && drive.Position.Z < -2, $"z {drive.Position.Z:F2}, {drive.Reason()}");
+        drive = Climber(null);
+        drive.AddObstacle("wall", Box(new(.9f, 0, .9f), new(1.2f, .06f, 1.2f)).ToArray());
+        Check("a mission's obstacle under a wheel does not lift it", drive.Lifts.All(l => l == 0));
+    }
+
     // ---------------------------------------------------------------- the engine's own rover, ground and rocks
 
     private static void EngineClimb(string assets, string terrain)
@@ -244,6 +265,26 @@ internal static partial class SolidRocksCheck
 
         var (free, _) = EightWays(robots, stage, rocks);
         Check("from where it is parked it gets as far as when it went through rocks", free > 100, $"{free:F0} of 120 m in eight straight ways");
+
+        // Where the scene parks it, a front wheel already is in a pebble.
+        var parked = robots.CreateRoverDrive(stage, null)!;
+        parked.Rocks = rocks;
+        parked.Enter(default);
+        var inside = InDrawnParts(parked, rocks);
+        var (first, up) = (inside, parked.Lifts.Max());
+        for (var i = 0; i < 60; i++)
+        {
+            parked.Tick(i < 28 ? Right : Ahead);
+            inside = MathF.Max(inside, InDrawnParts(parked, rocks));
+        }
+
+        Check("where the scene parks it no stone is in a wheel, nor when it starts to turn", inside <= 2 * SolidRocks.Touch && up is > .003f and < .08f, $"parked {first * 1000:F1} mm, then at most {inside * 1000:F1} mm; {up * 1000:F0} mm up");
+        float InDrawnParts(RoverDrive drive, SolidRocks known)
+        {
+            if (drive.Place(new(drive.Position.X, drive.Position.Z), drive.Heading, out var pose) != RoverBlock.None) return 9;
+            var shape = arms.Solve([.. drive.Lifts], [.. drive.Steers]);
+            return Enumerable.Range(0, RoverSuspension.Wheels).Max(w => arms.Rest(shape, w, pose, known, null) is (var rise, not null) ? rise : 0);
+        }
 
         var samples = new List<double>();
         var timed = robots.CreateRoverDrive(stage, null)!;

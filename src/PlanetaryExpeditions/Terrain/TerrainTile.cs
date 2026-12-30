@@ -424,6 +424,11 @@ internal sealed class TerrainTile
         return x >= y ? a + ((b - a) * x) + ((d - b) * y) : a + ((d - e) * x) + ((e - a) * y);
     }
 
+    /// <summary>East and north of one sample.</summary>
+    internal Vector2 Post(int column, int row) => column >= 0 && row >= 0 && column < _tile.Columns && row < _tile.Rows
+        ? new((float)(_tile.LocalFrame.FirstPixelEast + (column * _tile.LocalFrame.EastPerColumn)), (float)(_tile.LocalFrame.FirstPixelNorth + (row * _tile.LocalFrame.NorthPerRow)))
+        : throw new InvalidDataException("this tile has no such sample");
+
     // Regional expedition adapter only. The existing renderer/near stage is unchanged.
     // No rocks, labels or visually interpolated terrain in these native meshes.
     internal Vertex[] RegionalNativeGroundMesh()

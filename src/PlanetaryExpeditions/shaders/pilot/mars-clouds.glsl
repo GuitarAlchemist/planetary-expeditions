@@ -14,7 +14,11 @@ const float shellGapKm2 = cloudHeightKm * (2.0 * marsRadiusKm + cloudHeightKm); 
 const float limbSine = -sqrt(shellGapKm2) / (marsRadiusKm + cloudHeightKm);
 const float sunHalfWidthSine = 0.00305; // half the sun's disc seen from Mars, 0.175 degrees
 
+#ifdef CLOUDY_DAY
+const float thickestOpticalDepth = 0.55;                   // assumed: a day with clouds one sees at a glance, as on the photos of sols 691 and 738
+#else
 const float thickestOpticalDepth = 0.12;                   // assumed, straight through the densest streak
+#endif
 const vec3 directIceLight = 0.75 * vec3(0.92, 0.95, 1.0);  // assumed, looking right at the sun; not a calibrated color
 const float diffuseShare = 0.3;                            // assumed part of the sky's own light the ice sends on
 

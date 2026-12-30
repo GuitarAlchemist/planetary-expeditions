@@ -451,6 +451,7 @@ internal static partial class SolidRocksCheck
         var ground = stage.Ground!;
         var robots = new RobotPilot(assets, stage);
         var site = SiteBricks.Load(folder, tile.SamplesSha256);
+        Environment.SetEnvironmentVariable(SiteStones.DunesVariable, "0"); // the stones alone first
         SiteStones.Found(site);
         var rocks = SiteStones.With(stage.BuildMesh(new LandingMarker(0, 0)).Rocks, ground)!;
         var high = rocks.Rocks.Where(r => r.Height >= WalkCamera.StepOver).ToArray();
@@ -529,6 +530,7 @@ internal static partial class SolidRocksCheck
 
         Check("bricks: wherever it lands, the drone stands clear", float.IsFinite(worst) && clear + aside > 80, $"{clear} times where it was, {aside} times up to {worst:F2} m aside, {refused} times refused");
         BricksClimb(assets, stage, rocks);
+        BricksDunes(assets, stage, rocks, site);
         var began = Stopwatch.GetTimestamp();
         for (var i = 0; i < 20_000; i++) big.Nearest(high[i % high.Length].Low, WalkCamera.BodyRadius, WalkCamera.StepOver);
         Console.WriteLine($"     walker: {Stopwatch.GetElapsedTime(began).TotalMicroseconds / 20_000:F1} us a look beside a large stone");

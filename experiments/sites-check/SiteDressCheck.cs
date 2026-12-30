@@ -142,6 +142,40 @@ internal static class SiteDressCheck
         var even = FinerCandor.Smaller([.. Enumerable.Repeat((byte)77, 13 * 6 * 4)], 13, 6, 4);
         check($"{id}: a picture's smaller sizes keep its brightness", even.Length == 4 * ((13 * 6) + (6 * 3) + (3 * 1) + 1) && even.All(b => b == 77), "");
         check($"{id}: each picture holds all its sizes", dress.Pictures.All(p => p.Texels.Length == p.BytesPerTexel * Enumerable.Range(0, p.Mips ? BitOperations.Log2((uint)Math.Max(p.Width, p.Height)) + 1 : 1).Sum(l => Math.Max(1, p.Width >> l) * Math.Max(1, p.Height >> l))), string.Join(", ", dress.Pictures.Select(p => $"{p.Width} x {p.Height}")));
+        // Shadows past the wide map. A block 2 m wide and 1 m high, the sun 45 degrees up in the west: its shadow goes east.
+        var west = Vector3.Normalize(new(-1, 1, 0));
+        float Ends(float slope) { var x = 0f; while (x < 20 && FarShade.Hides(new(x, 0), x * slope, 2, 1, west)) x += .01f; return x; }
+        var (level, falls) = (Ends(0), Ends(-.3f));
+        check($"{id}: a far shadow is as long as the sun and the slope make it", MathF.Abs(level - MathF.Sqrt(1 + (.92f * .92f))) < .03f && falls > level * 1.2f && !FarShade.Hides(new(-1.2f, 0), 0, 2, 1, west), $"{level:F2} m on flat ground, {falls:F2} m on ground that falls away by 30 %");
+        var (off, count) = (0f, 0);
+        for (var i = 0; i < 400; i++)
+        {
+            var stone = new OrbitalDress.Stone(new(0, 0), .3f + (.004f * i), OrbitalDress.Mix(i, 991), false, i % 3 == 0 ? -1 : i / 400f, .5f, .3f);
+            var alone = new List<Vertex>();
+            FinerStones.Add(alone, stone, .03f, null, (_, _) => 0);
+            off += alone.Max(v => v.Position.Y) / FinerStones.Tall(stone, null);
+            count++;
+        }
+
+        check($"{id}: far shadows count each stone as high as it is drawn", MathF.Abs((off / count) - 1) < .12f, $"{off / count:F2} times on average");
+        var shade = dress.Pictures.Single(p => p.Name == "candor far shade");
+        var places = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(File.ReadAllBytes(Path.Combine(folder, OrbitalDress.Folder, "blocs.f32"))).ToArray();
+        var sun = Geometry.SunDirection(MeasuredPlace.Candor.Sun);
+        var (dark, clear, looked) = (0, 0, 0);
+        for (var i = 0; i < finer.BoulderHeights.Count; i++)
+        {
+            var at = new Vector2(places[3 * i], places[(3 * i) + 1]);
+            if (at.Length() < 60) continue;
+            var away = -Vector2.Normalize(new(sun.X, sun.Z));
+            int Shade(Vector2 p) { var g = (p - finer.ShadeFirst) / FarShade.Step; var (c, r) = ((int)MathF.Round(g.X), (int)MathF.Round(g.Y)); return c < 0 || r < 0 || c >= FarShade.Side || r >= FarShade.Side ? -1 : shade.Texels[(r * FarShade.Side) + c]; }
+            var (behind, before) = (Shade(at + (away * ((.5f * widths[(3 * i) + 2]) + (.3f * finer.BoulderHeights[i])))), Shade(at - (away * ((.8f * widths[(3 * i) + 2]) + .5f))));
+            if (behind < 0 || before < 0) continue;
+            looked++;
+            if (behind > 127) dark++;
+            if (before < 64) clear++;
+        }
+
+        check($"{id}: past the wide map every boulder lays a shadow away from the sun", looked > 300 && dark > .9f * looked && clear > .8f * looked, $"{looked} boulders: {dark} dark behind, {clear} clear before");
         Faults(Path.Combine(folder, OrbitalDress.Folder), Path.Combine(folder, FinerCandor.Folder), shaders, place, check);
     }
 

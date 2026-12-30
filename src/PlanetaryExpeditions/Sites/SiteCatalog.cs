@@ -51,8 +51,16 @@ internal static class SiteCatalog
             ("camera only: not for walking yet", "caméra seule : marche pas encore ouverte ici"), Spirit),
         new("gale-namib", "gale-namib", ("Gale crater, Namib dune", "Cratère Gale, dune Namib"), SiteAccess.CameraOnly,
             ("camera only: not for walking yet", "caméra seule : marche pas encore ouverte ici"), Gale),
+        new("insight", "insight", ("Elysium Planitia, InSight", "Elysium Planitia, InSight"), SiteAccess.CameraOnly,
+            ("camera only: not for walking yet", "caméra seule : marche pas encore ouverte ici"), Insight),
+        new("victoria", "victoria", ("Meridiani, Victoria crater", "Meridiani, cratère Victoria"), SiteAccess.CameraOnly,
+            ("camera only: not for walking yet", "caméra seule : marche pas encore ouverte ici"), Victoria),
+        new("jezero-sol-709", "jezero-sol-709", ("Jezero delta, measured ground, sol 709", "Delta de Jezero, vrai sol du jour 709"), SiteAccess.CameraOnly,
+            ("camera only: a trial", "caméra seule : essai"), MeasuredStop),
     ];
 
+    private const string InsightSamples = "228ed1903ce020ea28860b086b748f4e9d88f934297823ce9f65f7899fafa173";
+    private const string VictoriaSamples = "ab425d390e0197f46827212f964cf9ccd8fde44c98b355393c1ca75d443df5cf";
     // The bricks were made for these very samples.
     private const string DeltaSamples = "ff5ea8e8e4795660139d675b68d83344b3febfd7daccf81a893ed1ace75c8e6f";
     private const string EagleSamples = "bd421893b5d8c6435d44d10eaff4ceef7ed35759ce59a8a5b1c956ad1fa0ac93";
@@ -78,7 +86,7 @@ internal static class SiteCatalog
         if (!Directory.Exists(bricks) && !File.Exists(bricks))
         {
             return FromPlace(place, id, new(250, 30), ("ILLUSTRATIVE: colors, sky, sun", "ILLUSTRATIF : couleurs, ciel, Soleil"),
-                ("REAL RELIEF: HiRISE, 1 m then 20 m; MOLA far away, a step where they meet", "RELIEF RÉEL : HiRISE à 1 m, puis 20 m ; MOLA au loin, décrochement au raccord"));
+                ("REAL RELIEF: HiRISE, 1 m then 20 m; MOLA far away, a step where they meet", "RELIEF RÉEL : HiRISE à 1 m, puis 20 m ; MOLA au loin, décrochement au raccord"), new("briques", Bare: true));
         }
 
         Same(place.Place.Id, id);
@@ -147,20 +155,23 @@ internal static class SiteCatalog
         };
     }
 
-    private static SiteScene FromPlace(CameraPlace place, string id, LightingSettings sun, (string En, string Fr) look, (string En, string Fr) relief)
+    private static SiteScene FromPlace(CameraPlace place, string id, LightingSettings sun, (string En, string Fr) look, (string En, string Fr) relief, MissingDress? missing)
     {
         Same(place.Place.Id, id);
         var camera = new PlaceCamera(place);
         var (near, around) = (Mesh(place.BuildSquare()), place.BuildAround());
         return new()
         {
-            Id = id, Near = near, Around = around, View = new PlaceView(camera), Sun = sun,
+            Id = id, Near = near, Around = around, View = new PlaceView(camera), Sun = sun, Missing = missing,
             Shadow = (_, _) => (camera.Stage.ShadowCenter, camera.Stage.ShadowRadius),
             Lines = french => [Where(id, french, place.Elevation(camera.Eye.X, -camera.Eye.Z, camera.Eye.Y)), Air(french, camera.AboveRelief, camera.Stopped), french ? look.Fr : look.En, french ? relief.Fr : relief.En],
         };
     }
 
-    /// <summary>The camera and the far relief of the sealed profile; under it the whole measured tile, which the bricks were made for.</summary>
+    /// <summary>
+    /// The camera and the far relief of the sealed profile; under it the whole measured tile, which the bricks were made for. Bricks laid on
+    /// the drawn ground come with it: ribs and ledges stand out as the photo lights them, and throw their shadows farther than small stones.
+    /// </summary>
     private static SiteScene Hellas(string folder, CancellationToken stop)
     {
         const string id = "hellas-rubans";
@@ -174,15 +185,22 @@ internal static class SiteCatalog
         stop.ThrowIfCancellationRequested();
         var camera = new PlaceCamera(place);
         var seam = FarSeam.Load(folder, place.Place, stop);
+        var (quiet, near) = (LaidOnQuietGround(laid), tile.RegionalNativeGroundMesh());
+        var sun = quiet ? new LightingSettings(320, 20) : new LightingSettings(317, 25); // on the drawn ground, the sun of the HiRISE photo: 319.6 and 20 degrees
+        if (quiet != Directory.Exists(Path.Combine(folder, QuietGround.Folder))) throw new InvalidDataException("the bricks of hellas-rubans were not laid on this drawn ground");
+        if (quiet) near = QuietGround.Draw(near, QuietGround.Load(folder, 641, id, stop), 641);
         return new()
         {
-            Id = id, Near = tile.RegionalNativeGroundMesh(), Around = seam is null ? place.BuildAround() : place.BuildAround(seam), View = new PlaceView(camera), Sun = new(317, 25),
-            Shadow = (eye, texels) => FollowingShadow(eye, new(317, 25), texels),
+            Id = id, Near = near, Around = seam is null ? place.BuildAround() : place.BuildAround(seam), View = new PlaceView(camera), Sun = sun,
+            Shadow = (eye, texels) => quiet ? FollowingShadow(eye, sun, texels, BoulderShadows(camera.AboveRelief, camera.Stage.ShadowRadius)) : FollowingShadow(eye, sun, texels),
             Look = SiteLook.Bricks, Bricks = SiteBricks.Load(laid, HellasSamples), BricksFolder = bricks,
+            Missing = seam is null ? new(FarSeam.Folder, Bare: false) : null,
             Lines = french =>
             [
                 Where(id, french, place.Elevation(camera.Eye.X, -camera.Eye.Z, camera.Eye.Y)), Air(french, camera.AboveRelief, camera.Stopped),
-                french ? "SUPPOSÉ : teinte, pierres, croûte, grain. RÉEL : relief, dessin du sol, contraste accentué" : "ASSUMED: hue, stones, crust, grain. REAL: relief, drawing of the ground, contrast raised",
+                quiet
+                    ? french ? "RÉEL : relief. POUR L'OEIL : petites bosses. SUPPOSÉ : teinte, pierres, croûte" : "REAL: relief. FOR THE EYE: small bumps. ASSUMED: hue, stones, crust"
+                    : french ? "SUPPOSÉ : teinte, pierres, croûte, grain. RÉEL : relief, dessin du sol, contraste accentué" : "ASSUMED: hue, stones, crust, grain. REAL: relief, drawing of the ground, contrast raised",
                 (french, seam is null) switch
                 {
                     (true, true) => "HiRISE à 1, 2 puis 20 m ; MOLA au loin, fausse marche d'environ 43 m à l'ouest",
@@ -218,7 +236,46 @@ internal static class SiteCatalog
         };
     }
 
-    /// <summary>From where Opportunity's lander stood, towards the bright outcrop.</summary>
+    /// <summary>
+    /// The delta's own tile, from where Perseverance stood on sol 709, under the sun of that photo. 203 m2 of the ground around it were measured
+    /// in the rover's stereo photos; the rest of the square is filled, and says so.
+    /// </summary>
+    private static SiteScene MeasuredStop(string folder, CancellationToken stop)
+    {
+        const string id = "jezero-sol-709";
+        using var whole = SitePins.Open(folder, id, stop);
+        // The detail is a folder of its own: a few files read in place of the same names, the rest from the place as it is.
+        var sharp = MeasuredGround.Detailed ? Path.Combine(folder, MeasuredGround.DetailFolder) : null;
+        using var over = sharp is null ? null : SitePins.Open(sharp, $"{id}/{MeasuredGround.DetailFolder}", stop, whole);
+        var held = over ?? whole;
+        var tile = Tile(held, "relief", DeltaSamples);
+        var ground = MeasuredGround.Load(held, tile, DeltaSamples);
+        var mesh = tile.RegionalNativeGroundMesh();
+        var (low, high) = (new Vector2(mesh.Min(v => v.Position.X), -mesh.Max(v => v.Position.Z)), new Vector2(mesh.Max(v => v.Position.X), -mesh.Min(v => v.Position.Z)));
+        var view = new TileView(ground.Height, low, high, ground.Photo.Eye, ground.Photo.Axis, ceiling: 80, fieldOfView: float.DegreesToRadians(55));
+        var middle = Geometry.World(ground.Rover.X, ground.Rover.Y, ground.Height(ground.Rover.X, ground.Rover.Y) ?? throw new InvalidDataException("no ground at the stop"));
+        return new()
+        {
+            Id = id, Near = ground.Cut(mesh), Measured = ground, View = view, Sun = ground.Sun,
+            // Close to the square the shadow map covers little more than it, so that an edge of a few centimetres throws its shadow.
+            Shadow = (eye, texels) => FollowingShadow(eye, ground.Sun, texels, Vector3.Distance(eye, middle) < 20 && view.AboveRelief < 6 ? 20 : 60),
+            Look = SiteLook.Bricks, Bricks = SiteBricks.Load(held, DeltaSamples, ground.Exposure), BricksFolder = sharp ?? folder,
+            Lines = french =>
+            [
+                Where(id, french, -2522.1693676731734 + view.Eye.Y), Air(french, view.AboveRelief, view.Stopped),
+                french ? "MESURÉ : 203 m² de sol, photos de Perseverance. RÉEL : HiRISE à 1 m, fini à 130 m à l'ouest" : "MEASURED: 203 m2 of ground, Perseverance's photos. REAL: HiRISE, 1 m, ends 130 m to the west",
+                (french, sharp) switch
+                {
+                    (true, null) => "INVENTÉ : le reste du carré, pierres debout et grain",
+                    (false, null) => "INVENTED: the rest of the square, standing stones, grain",
+                    (true, _) => "VU EN PHOTO : bords et gravier. INVENTÉ : le reste, pierres debout, grain",
+                    _ => "SEEN IN A PHOTO: edges, gravel. INVENTED: the rest, standing stones, grain",
+                },
+            ],
+        };
+    }
+
+    /// <summary>From where Opportunity's lander stood, towards the bright outcrop. The tile holds the very samples of the one prepared for walking to Endurance.</summary>
     private static SiteScene Eagle(string folder, CancellationToken stop) => Landing(folder, stop, "opportunity-eagle", EagleSamples, -1386.36, (
         "760eead8e9b83212c02706526bcd8e400abb460b9e0487f7327734eb889d3b33", "0148a6563c0968254081910ce6ddf6a9823722c9cca93e6996ad93a10de9a761"), new(250, 30), new(0, 0), 1.7f, 315,
         french => french ? "PUBLIÉ : teintes. LU D'ORBITE : roche claire. INVENTÉ : pierres, grain" : "PUBLISHED: hues. READ FROM ORBIT: bright rock. INVENTED: stones, grain",
@@ -266,10 +323,36 @@ internal static class SiteCatalog
         french => french ? "RELIEF RÉEL : HiRISE à 1 m, puis plus large ; HRSC et MOLA au loin" : "REAL RELIEF: HiRISE, 1 m, then coarser; HRSC and MOLA far away",
         beyond: "d75fd9147b5031676861f8ecd0941fa7fc2cc8283c542b592fc1191a9083bf60");
 
+    /// <summary>
+    /// From where InSight stands, in its shallow hollow. The published coordinates belong to a frame 273 m away from this relief's:
+    /// the place was found again by fourteen small craters around the lander, and the relief there has the published height within 0.1 m.
+    /// </summary>
+    private static SiteScene Insight(string folder, CancellationToken stop) => Landing(folder, stop, "insight", InsightSamples, -2613.36, (
+        "7f04a2bc29f707a4a45cd2eb155a0ba1d1c69f1cf4f0de374071ec6d214b51d8", "2147e2939b2fc19f0c5bc4a1c142e5a86ac73add5448a08a9215805c4f76d475"), new(280, 34), new(0, 0), 1.7f, 90,
+        french => french ? "PUBLIÉ : part des pierres. LU D'ORBITE : clair et sombre. SUPPOSÉ : teintes. INVENTÉ : pierres" : "PUBLISHED: share of stones. READ FROM ORBIT: light and dark. ASSUMED: hues. INVENTED: stones",
+        french => french ? "RELIEF RÉEL : HiRISE à 1 m, puis 4 m ; MOLA au loin. Atterrisseur non dessiné" : "REAL RELIEF: HiRISE, 1 m then 4 m; MOLA far away. Lander not drawn");
+
+    /// <summary>
+    /// On the rim of Victoria, beside Duck Bay, over the whole crater: 750 m across, 75 m deep. The cliffs throw their shadows across the
+    /// tile, so all of it is in the shadow map. Under 5.6 m the bumps of this survey show in neither of its two photos (agreement 0.03 to
+    /// 0.23 on the slopes, none on the dunes): they are smoothed when drawn, by 2.5 m at most. Hues are those published for Eagle, 6 km away on the same plain.
+    /// </summary>
+    private static SiteScene Victoria(string folder, CancellationToken stop) => Landing(folder, stop, "victoria", VictoriaSamples, -1376, (
+        "a2d1a0ae727c74bf81f11e8448d1b5266ed1eac8e4157c927fd2c4aec83a499f", "80d71dd3bcaaccb5aafef216bcec0454bda977e461b3947ccb4c4c19b3086f40"), new(292, 36), new(-339, 146), 2.2f, 84,
+        french => french ? "LU D'ORBITE : 67 blocs, roche claire. SUPPOSÉ : teintes d'Eagle. INVENTÉ : pierres, grain" : "READ FROM ORBIT: 67 rocks, bright rock. ASSUMED: Eagle's hues. INVENTED: stones, grain",
+        french => french ? "RELIEF RÉEL : HiRISE à 1 m, bosses du relevé adoucies POUR L'ŒIL ; MOLA au loin" : "REAL RELIEF: HiRISE, 1 m, the survey's bumps smoothed FOR THE EYE; MOLA far away", boulders: true, shadows: 500, smoothed: VictoriaDrawn(folder, stop), pitch: -.17f);
+
+
+    private static SmoothedRelief VictoriaDrawn(string folder, CancellationToken stop)
+    {
+        using var held = SitePins.Open(Path.Combine(folder, "adouci"), "victoria/adouci", stop);
+        return new(held.Bytes("victoria-adouci.f32"), 960, 900, 2.5f);
+    }
+
     /// <summary>A landing place with bricks: the measured tile, then 4 m and 40 m grids to the horizon, and a camera at a lander's height.</summary>
     /// <param name="boulders">Real rocks stand here, some taller than the eye: the camera goes over them, and their shadows reach farther.</param>
     /// <param name="beyond">The samples of a third, still wider grid, "loin", where a mountain or a rim stands behind the horizon's.</param>
-    private static SiteScene Landing(string folder, CancellationToken stop, string id, string samples, double elevation, (string Tour, string Horizon) far, LightingSettings sun, Vector2 start, float eyeHeight, float bearing, Func<bool, string> look, Func<bool, string> relief, bool boulders = false, string? beyond = null)
+    private static SiteScene Landing(string folder, CancellationToken stop, string id, string samples, double elevation, (string Tour, string Horizon) far, LightingSettings sun, Vector2 start, float eyeHeight, float bearing, Func<bool, string> look, Func<bool, string> relief, bool boulders = false, string? beyond = null, float shadows = 0, SmoothedRelief? smoothed = null, float pitch = -.12f)
     {
         using var held = SitePins.Open(folder, id, stop);
         var tile = Tile(held, id, samples);
@@ -278,14 +361,15 @@ internal static class SiteCatalog
         var site = SiteBricks.Load(laid, samples);
         var mesh = tile.RegionalNativeGroundMesh();
         var (low, high) = (new Vector2(mesh.Min(v => v.Position.X), -mesh.Max(v => v.Position.Z)), new Vector2(mesh.Max(v => v.Position.X), -mesh.Min(v => v.Position.Z)));
-        var up = tile.DrawnHeight(start.X, start.Y) ?? throw new InvalidDataException("no relief at the start");
+        var ground = smoothed?.Higher(tile.DrawnHeight, mesh) ?? tile.DrawnHeight;
+        var up = ground(start.X, start.Y) ?? throw new InvalidDataException("no relief at the start");
         var (sin, cos) = MathF.SinCos(float.DegreesToRadians(bearing));
-        var view = new TileView(tile.DrawnHeight, low, high, Geometry.World(start.X, start.Y, up + eyeHeight), Geometry.World(sin, cos, -.12f), ceiling: 30, fieldOfView: float.DegreesToRadians(43), over: boulders ? new StoneTops(site.Stones, LowOver).Clear : null, farthest: beyond is null ? 25_000 : 100_000);
+        var view = new TileView(ground, low, high, Geometry.World(start.X, start.Y, up + eyeHeight), Geometry.World(sin, cos, pitch), ceiling: 30, fieldOfView: float.DegreesToRadians(43), over: boulders ? new StoneTops(site.Stones, LowOver).Clear : null, farthest: beyond is null ? 25_000 : 100_000);
         return new()
         {
-            Id = id, Near = mesh, Around = [.. Tile(held, "tour", far.Tour).BuildDistantMesh(2), .. Tile(held, "horizon", far.Horizon).BuildDistantMesh(1),
+            Id = id, Near = smoothed?.Draw(mesh) ?? mesh, Around = [.. Tile(held, "tour", far.Tour).BuildDistantMesh(2), .. Tile(held, "horizon", far.Horizon).BuildDistantMesh(1),
                 .. beyond is null ? [] : Tile(held, "loin", beyond).BuildDistantMesh(1)],
-            View = view, Sun = sun, Shadow = (eye, texels) => FollowingShadow(eye, sun, texels, boulders ? 80 : 60),
+            View = view, Sun = sun, Shadow = (eye, texels) => FollowingShadow(eye, sun, texels, shadows > 0 ? shadows : boulders ? 80 : 60),
             Look = SiteLook.Bricks, Bricks = site, BricksFolder = bricks,
             Lines = french => [Where(id, french, elevation + view.Eye.Y), Air(french, view.AboveRelief, view.Stopped), look(french), relief(french)],
         };
@@ -305,6 +389,7 @@ internal static class SiteCatalog
             Id = id, Near = dress?.Ground ?? Mesh(walk.Mesh), Around = dress?.Around ?? walk.Around, View = new StandingView(walk), Sun = sun, Dress = dress,
             Shadow = (eye, texels) => dress is null ? (MeasuredPlace.ShadowCenter(eye, sun, texels), MeasuredPlace.ShadowRadius) : (foot, OrbitalDress.WideShadow),
             Look = SiteLook.ThinAir, AnchorElevation = walk.Place.ElevationMeters,
+            Missing = dress is null ? new(OrbitalDress.Folder, Bare: true) : dress.Pictures.Count == 0 ? new(FinerCandor.Folder, Bare: false) : null,
             Lines = french =>
             [
                 Where(id, french, walk.Measured.Elevation(walk.Camera.Eye.X, -walk.Camera.Eye.Z, walk.Camera.Eye.Y - walk.Stage.EyeHeight)),

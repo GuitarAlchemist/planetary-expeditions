@@ -59,26 +59,16 @@ vec4 ripplePhase(vec2 p)
     return vec4(phase, ends);
 }
 
-// Slope to add to the soil's (xy), change of tone (z), share of the sun left by the ripples' own shade (w).
-// sandy: 1 in dust, 0 where gravel gathers. dx, dy: how far one pixel goes on the ground.
-vec4 sandRipples(vec2 p, vec2 dx, vec2 dy, float sandy, vec3 toSun)
+// The ripples at one point: what sandRipples gives back.
+vec4 ripplesAt(vec2 p, vec2 dx, vec2 dy, float strength, vec3 toSun)
 {
-    vec4 none = vec4(0.0, 0.0, 0.0, 1.0);
-    // Patches, not a carpet: the edges fade over several crests.
-    float patches = turnedBand(p, vec2(0.64, 0.77), vec2(-27.1, 15.7), 0.0, 5.9).x
-                  + 0.45 * turnedBand(p, vec2(-0.42, 0.91), vec2(9.9, 51.3), 0.0, 1.9).x;
-    // Worn: no crest keeps its height for long, and dust has filled some of them.
-    float worn = turnedBand(p, vec2(0.55, -0.84), vec2(63.7, 5.3), 0.0, 0.29).x + 0.8 * turnedBand(p, vec2(0.99, 0.14), vec2(-3.9, 71.1), 0.0, 0.83).x;
-    float strength = mix(smoothstep(0.35, 0.80, sandy) * smoothstep(0.0, 0.34, patches + 0.16 * worn), smoothstep(0.12, 0.95, sandy) * smoothstep(-0.42, 0.40, patches + 0.16 * worn), SITE_RIPPLE_REACH) * clamp(0.62 + 0.95 * worn, 0.12, 1.0);
-    float cycles = max(length(dx), length(dy)) / RIPPLE_WAVE;
-    if (strength <= 0.0 || cycles > 4.0) return none;
-
     vec4 phase = ripplePhase(p);
     // How many crests one pixel covers, across the crests: seen along them, they last much farther. Beside a loose end
     // the phase stands still at one point: the plain crests' own count keeps that point from staying behind alone.
     const float turns = 6.2831853 / RIPPLE_WAVE;
     vec2 most = max(abs(vec2(dot(phase.yz, dx), dot(phase.yz, dy))), turns * abs(vec2(dot(RIPPLE_WIND, dx), dot(RIPPLE_WIND, dy))));
     float keep = 1.0 - smoothstep(0.18, 0.50, max(most.x, most.y) / 6.2831853);
+    if (SITE_RIPPLE_FAR > 0.0) keep = mix(keep, 1.0 - smoothstep(.08, .26, max(most.x, most.y) / 6.2831853), SITE_RIPPLE_FAR); // under three pixels a crest, they only sparkle
     // Closer crests are lower, so no slope gets steeper than the shape allows.
     float height = RIPPLE_HALF * strength * phase.w * min(1.0, turns / max(length(phase.yz), 1.0));
     vec2 shape = rippleShape(phase.x);
@@ -96,4 +86,30 @@ vec4 sandRipples(vec2 p, vec2 dx, vec2 dy, float sandy, vec3 toSun)
     }
     float lit = clamp(1.0 + over, 0.0, 1.0);
     return vec4(keep * height * shape.y * phase.yz, -0.05 * keep * strength * phase.w * shape.x, mix(1.0, lit, keep));
+}
+
+// Slope to add to the soil's (xy), change of tone (z), share of the sun left by the ripples' own shade (w).
+// sandy: 1 in dust, 0 where gravel gathers. dx, dy: how far one pixel goes on the ground.
+vec4 sandRipples(vec2 p, vec2 dx, vec2 dy, float sandy, vec3 toSun)
+{
+    vec4 none = vec4(0.0, 0.0, 0.0, 1.0);
+    // Patches, not a carpet: the edges fade over several crests.
+    float patches = turnedBand(p, vec2(0.64, 0.77), vec2(-27.1, 15.7), 0.0, 5.9).x
+                  + 0.45 * turnedBand(p, vec2(-0.42, 0.91), vec2(9.9, 51.3), 0.0, 1.9).x;
+    // Worn: no crest keeps its height for long, and dust has filled some of them.
+    float worn = turnedBand(p, vec2(0.55, -0.84), vec2(63.7, 5.3), 0.0, 0.29).x + 0.8 * turnedBand(p, vec2(0.99, 0.14), vec2(-3.9, 71.1), 0.0, 0.83).x;
+    float strength = mix(smoothstep(0.35, 0.80, sandy) * smoothstep(0.0, 0.34, patches + 0.16 * worn), smoothstep(0.12, 0.95, sandy) * smoothstep(-0.42, 0.40, patches + 0.16 * worn), SITE_RIPPLE_REACH) * clamp(0.62 + 0.95 * worn, 0.12, 1.0);
+    float cycles = max(length(dx), length(dy)) / RIPPLE_WAVE;
+    if (strength <= 0.0 || cycles > (SITE_RIPPLE_FAR > 0.0 ? 12.0 : 4.0)) return none;
+    // SITE_RIPPLE_FAR  1: far off, a pixel is long on the ground and the crests bend inside it. One look at its middle beats against the pixels
+    // and turns as the eye moves: look at four places along it and give back their mean.
+    if (SITE_RIPPLE_FAR > 0.0 && cycles > 0.5)
+    {
+        bool down = dot(dy, dy) > dot(dx, dx);
+        vec2 far = down ? dy : dx, part = 0.25 * far;
+        vec4 mean = vec4(0.0, 0.0, 0.0, 0.0);
+        for (int k = 0; k < 4; k++) mean += 0.25 * ripplesAt(p + (0.25 * float(k) - 0.375) * far, down ? dx : part, down ? part : dy, strength, toSun);
+        return vec4(mean.xyz, mean.w - 1.0) * (1.0 - smoothstep(0.10, 0.28, length(far))) + vec4(0.0, 0.0, 0.0, 1.0);
+    }
+    return ripplesAt(p, dx, dy, strength, toSun);
 }

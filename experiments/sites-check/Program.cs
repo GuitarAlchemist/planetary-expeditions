@@ -23,6 +23,13 @@ internal static class SitesCheck
             return 0;
         }
 
+        // Only what the descriptions count, in a minute or two: --counts FOLDER.
+        if (args is ["--counts", var counted])
+        {
+            CountsCheck.Places(counted, Check);
+            return Done("the counts of the places", 1);
+        }
+
         // The real shaders with settings nobody measured, so that a machine without any place still reads them: --shaders <a built app's folder>.
         if (args is ["--shaders", var built])
         {
@@ -39,17 +46,22 @@ internal static class SitesCheck
         ForgedCheck.Rules(Check);
         Stopped();
         ReaderCheck.Rules(Check);
+        DressingCheck.Rules(Check);
         if (args.Length > 0) foreach (var entry in SiteCatalog.All) Place(entry, args[0]);
         if (args.Length > 0) SiteDressCheck.Place(Path.Combine(args[0], "valles-candor"), args.Length > 3 ? args[3] : null, Check);
         if (args.Length > 0) SeamCheck.Hellas(Path.Combine(args[0], "hellas-rubans"), Check);
         if (args.Length > 0) ForgedCheck.Places(args[0], Check);
+        if (args.Length > 0) DetailCheck.Place(Path.Combine(args[0], "jezero-sol-709"), Check);
         if (args.Length > 0) ReaderCheck.Places(args[0], Check);
+        if (args.Length > 0) DressingCheck.Places(args[0], Check);
+        if (args.Length > 0) CountsCheck.Places(args[0], Check);
         if (args.Length > 0) QuietCheck.Argyre(Path.Combine(args[0], "argyre-galle"), Check);
+        if (args.Length > 0) QuietCheck.Hellas(Path.Combine(args[0], "hellas-rubans"), Check);
         if (args.Length > 1) OnlyJezero(args[0], args[1]);
         if (args.Length > 2) BricksStones(args[1], args[2]);
         if (args.Length > 3)
         {
-            foreach (var entry in SiteCatalog.All) if (entry.Load(Path.Combine(args[0], entry.Folder)).Bricks is { } site) SiteShaders.Check(entry.Id, site.Glsl, Path.GetFullPath(args[3]), Check);
+            foreach (var entry in SiteCatalog.All) if (entry.Load(Path.Combine(args[0], entry.Folder)) is { Bricks: { } site } scene) SiteShaders.Check(entry.Id, site.Glsl, Path.GetFullPath(args[3]), Check, scene.Measured?.Glsl);
             SiteShaders.Check("jezero", SiteBricks.Load(args[2], TerrainTile.Load(args[1]).SamplesSha256).Glsl, Path.GetFullPath(args[3]), Check);
             SiteShaders.MadeUp(Path.GetFullPath(args[3]), Check);
             DunesCheck.Ledges(args[0], Check);
@@ -110,6 +122,7 @@ internal static class SitesCheck
         Check("each says its name and its limit in both languages", all.All(e => new[] { e.Name.En, e.Name.Fr, e.Limit.En, e.Limit.Fr }.All(t => !string.IsNullOrWhiteSpace(t))));
         Check("each limit is told as it was decided", all.All(e => e.Access == SiteAccess.LookOnly ? e.Limit.Fr.Contains("regarder seulement") : e.Limit.Fr.Contains("caméra seule")));
         LandersCheck.List(Check);
+        LandersCheck.Smoothed(Check);
     }
 
     // Nobody needs the files for this: a place that is given up before it begins must not look for any of them.

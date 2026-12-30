@@ -19,6 +19,7 @@
     <Compile Include="../../src/PlanetaryExpeditions/Rendering/VulkanApiPolicy.cs" Link="App/VulkanApiPolicy.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Rendering/SceneMultisampling.cs" Link="App/SceneMultisampling.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Rendering/HdrComposite.cs" Link="App/HdrComposite.cs" />
+    <Compile Include="../../src/PlanetaryExpeditions/Sites/PlaceExposure.cs" Link="App/PlaceExposure.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Geometry.cs" Link="App/Geometry.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Terrain/StageMesh.cs" Link="App/StageMesh.cs" />
     <Compile Include="../../src/PlanetaryExpeditions/Terrain/Rocks/SolidRocks.cs" Link="App/SolidRocks.cs" />

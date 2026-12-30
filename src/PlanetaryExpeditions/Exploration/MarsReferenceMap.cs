@@ -163,6 +163,11 @@ internal static class MarsReferenceOverlay
                 (fr?"Simulés locaux : rover ":"Local simulated: rover ")+(sample.RoverMetres is {} r?$"~{r} m":"–")+(fr?" / hélico ":" / heli ")+(sample.HeliMetres is {} helicopter?$"~{helicopter} m":"–")];
         }
         for(int i=0;i<details.Length;i++) Word(details[i],new(card.X+11,bottom+12+17*i),i==0?14:12,i==0?Accent:Ink,Panel);
+        if(JezeroPlaces.Enabled&&sample.Selected is {} told&&card.Width>=JezeroPlaceStories.NarrowestCard&&JezeroPlaceStories.All.TryGetValue(told,out var story))
+        {
+            var lines=story.Lines(fr);
+            for(int i=0;i<lines.Length;i++) Word(lines[i],new(card.X+JezeroPlaceStories.Column,bottom+12+17*i),12,i==0?Accent:Ink,Panel);
+        }
         Word(JezeroPlaces.Enabled?(fr?"Rond : rover | Losange : ancre | Anneau : approximatif":"Circle: rover | Diamond: anchor | Ring: approximate"):
             fr?"Diamant : ancre | Cercle : passage | Flèche : vue":"Diamond: anchor | Circle: waypoint | Arrow: view",new(card.X+11,card.Y+card.Height-16),11,Accent,Panel);
         Box(new(card.X,card.Y,3,card.Height),Accent);

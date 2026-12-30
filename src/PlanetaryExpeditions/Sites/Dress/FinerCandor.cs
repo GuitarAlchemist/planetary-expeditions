@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Brutal.VulkanApi;
@@ -68,6 +69,9 @@ internal sealed class FinerCandor
 
     public IReadOnlyList<SitePicture> Pictures { get; }
 
+    /// <summary>Where the picture of far shadows begins: with the photo.</summary>
+    public Vector2 ShadeFirst => new(site.PhotoFirstX, site.PhotoFirstZ);
+
     /// <summary>Metres above the ground, read in the length of each boulder's shadow, in the order of the first look's list.</summary>
     public IReadOnlyList<float> BoulderHeights { get; }
 
@@ -91,6 +95,7 @@ internal sealed class FinerCandor
         const float BEDS_LOW = {site.BedLow:F4};
         const float BEDS_SPAN = {site.BedHigh - site.BedLow:F4};
         const vec4 HILLS_AT = vec4({site.Hills.FirstX:F4}, {site.Hills.FirstZ:F4}, {site.Hills.Step:F4}, {site.Hills.Side}.0);
+        const float SHADE_ACROSS = {FarShade.Side * FarShade.Step:F4};
         const vec4 MOUNTAIN_AT = vec4({site.Mountain.FirstX:F4}, {site.Mountain.FirstZ:F4}, {site.Mountain.Step:F4}, {site.Mountain.Side}.0);
 
         """);

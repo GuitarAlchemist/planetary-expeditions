@@ -15,6 +15,7 @@ internal sealed record PinnedForm(int Bytes, string Sha256);
 internal sealed class PinnedFolder : IDisposable
 {
     private readonly string _folder;
+    private readonly PinnedFolder? _under;
     private readonly List<FileStream> _open = [];
     private readonly Dictionary<string, byte[]> _bytes = [];
     private const int Block = 4 << 20; // read before looking again whether to stop
@@ -22,10 +23,11 @@ internal sealed class PinnedFolder : IDisposable
     /// <summary>For the checks: called on the reading thread after each block, with the file's name and how much of it was read.</summary>
     [ThreadStatic] internal static Action<string, int>? BlockRead;
 
-    public PinnedFolder(string folder, IEnumerable<PinnedFile> files, CancellationToken stop = default)
+    /// <param name="under">Read for a name this folder does not hold: a few newer files over a whole folder that stays as it is. Its owner closes it.</param>
+    public PinnedFolder(string folder, IEnumerable<PinnedFile> files, CancellationToken stop = default, PinnedFolder? under = null)
     {
         stop.ThrowIfCancellationRequested();
-        _folder = folder;
+        (_folder, _under) = (folder, under);
         try
         {
             Straight(folder);
@@ -44,7 +46,7 @@ internal sealed class PinnedFolder : IDisposable
 
     public string PathOf(string name) => _bytes.ContainsKey(name) ? Path.Combine(_folder, name) : throw new InvalidDataException($"the app knows no file called {name}");
 
-    public byte[] Bytes(string name) => _bytes.TryGetValue(name, out var bytes) ? bytes : throw new InvalidDataException($"the app knows no file called {name}");
+    public byte[] Bytes(string name) => _bytes.TryGetValue(name, out var bytes) ? bytes : _under is not null ? _under.Bytes(name) : throw new InvalidDataException($"the app knows no file called {name}");
 
     public void Dispose() => _open.ForEach(f => f.Dispose());
 

@@ -6,6 +6,9 @@
 //   SITE_STONE_SLOTS  stones looked up in each cell, 1 to 3.
 //   SITE_STONE_FORM   1: the sun's shade follows the stone's own shape. 0: half an egg, the older way.
 //   SITE_STONE_SKY    1: so does the share of sky that the stone hides at its foot. 0: a ring, the older way.
+//   SITE_STONE_SUNK   1: the last number of layer 2k+1 is the depth of drawn sand over the stone's foot, metres; needs FORM and SKY at 1. 0: the egg's radius, as before.
+//   SITE_SHADE_CALM   0: the edge of a stone's shade is spread over a pixel as if the sun alone set how fast it comes: beside a steep stone it was
+//                     sharper than a pixel and flickered. 1: the stone's own slope there counts too. A filter, no new detail.
 // Layers 2k and 2k+1, one cell per texel, stone k: offset from the cell's middle x, z, width, height; cosine, sine, shape, egg's radius.
 // Layers from 6: the shapes, one metre wide, 48 texels each. x: height of the top over the ground, on +-0.56 m. y: share of sky left, on +-1.2 m.
 //   SITE_STONE_TAIL      1: loose sand gathers behind a stone, a tail that dies out in two stone widths. 0: none.
@@ -34,12 +37,14 @@ vec2 stoneShape(int shape, vec2 q, float reach)
 
 // How far the sun's ray from q passes under the shape's top, in stone widths. Below 0: it passes over.
 // It starts one texel of the shape away: the edge of the shape, blurred over that texel, drew a black line on the sunny side.
-float stoneBlocks(int shape, vec2 q, vec2 towards, float climb, float top)
+// sunk: sand over the stone's foot, in stone widths. The ground drawn is that sand, so the ray starts there and only what stands out of it gives shade.
+float stoneBlocks(int shape, vec2 q, vec2 towards, float climb, float top, float sunk, out float steep)
 {
+    steep = 0.0;
     const float reach = 0.72;
     float middle = -dot(q, towards), off = dot(q, q) - middle * middle;
     if (off > reach * reach) return -1.0;
-    float half_ = sqrt(reach * reach - off), from = max(middle - half_, 0.03), to = min(middle + half_, top / max(climb, 1e-3));
+    float half_ = sqrt(reach * reach - off), from = max(middle - half_, 0.03), to = min(middle + half_, (top - sunk) / max(climb, 1e-3));
     if (to <= from) return -1.0;
     float most = -1.0, best = from, pace = (to - from) / 12.0;
     for (int i = 0; i < 12; i++)
@@ -47,15 +52,25 @@ float stoneBlocks(int shape, vec2 q, vec2 towards, float climb, float top)
         float t = from + (float(i) + 0.5) * pace, under = stoneShape(shape, q + towards * t, 0.56).x - climb * t;
         if (under > most) { most = under; best = t; }
     }
+    float stop = best;
     // Four finer looks around the best one: a crest between two looks would shorten the shade.
     for (int i = 0; i < 4; i++)
     {
         float t = clamp(best + (float(i) - 1.5) * 0.4 * pace, from, to);
-        most = max(most, stoneShape(shape, q + towards * t, 0.56).x - climb * t);
+        float under = stoneShape(shape, q + towards * t, 0.56).x - climb * t;
+        if (under > most) { most = under; stop = t; }
+    }
+    if (SITE_SHADE_CALM > 0.0)
+    {
+        // How fast the shape falls away beside the ray, there where it stops it: the side of a stone is steeper than the sun's ray.
+        // Only for shade that falls away from the stone: at its foot there is nothing to calm, and a ring of half shade came around it under a high sun.
+        vec2 beside = vec2(-towards.y, towards.x) * 0.03, there = q + towards * stop;
+        steep = abs(stoneShape(shape, there + beside, 0.56).x - stoneShape(shape, there - beside, 0.56).x) / 0.06 * smoothstep(0.03, 0.60, stop);
     }
     // Ground seen where the shape says there is stone: the soil stands higher there than the plane the stone was set on.
     // The ray starts from that soil. Without it a thin black line stayed on the sunny side, where the ground is uneven.
-    if (SITE_STONE_GRAIN > 0.0) most -= max(stoneShape(shape, q, 0.56).x, 0.0);
+    if (SITE_STONE_GRAIN > 0.0) most -= max(stoneShape(shape, q, 0.56).x, sunk);
+    else most -= sunk;
     return most;
 }
 
@@ -93,7 +108,8 @@ vec2 stoneShade(vec2 p, vec3 n, vec3 toSun, float footprint, out vec4 tail)
                 if (stone.z <= 0.0) break;
                 vec2 away = (vec2(at) + 0.5) * cell - SITE_STONE_HALF + stone.xy - p;
                 float near = dot(away, away), side = away.x * towards.y - away.y * towards.x;
-                if (SITE_STONE_TAIL > 0.0 && far == 0 && stone.z > 0.06)
+                float sunk = SITE_STONE_SUNK > 0.0 ? stoneCell(ivec3(at, 2 * k + 1)).w : 0.0;
+                if (SITE_STONE_TAIL > 0.0 && far == 0 && stone.z > 0.06 && sunk < 0.6 * stone.w)
                 {
                     vec4 one = sandTail(-away / stone.z, behind, ragged);
                     if (one.z * stone.z > tail.z) tail = vec4(one.xy, one.z * stone.z, one.w);
@@ -105,8 +121,9 @@ vec2 stoneShade(vec2 p, vec3 n, vec3 toSun, float footprint, out vec4 tail)
                 sun = vec2(sun.x * turn.x + sun.y * turn.y, sun.y * turn.x - sun.x * turn.y);
                 if (SITE_STONE_FORM > 0.5)
                 {
-                    float soft = 0.010 + 0.6 * footprint / stone.z * max(climb, 0.7);
-                    open.x = min(open.x, 1.0 - smoothstep(-soft, soft, stoneBlocks(int(turn.z), q, sun, climb, stone.w / stone.z)));
+                    float steep, blocks = stoneBlocks(int(turn.z), q, sun, climb, stone.w / stone.z, sunk / stone.z, steep);
+                    float soft = 0.010 + 0.6 * footprint / stone.z * max(max(climb, 0.7), SITE_SHADE_CALM * steep);
+                    open.x = min(open.x, 1.0 - smoothstep(-soft, soft, blocks));
                 }
                 else
                 {
@@ -116,7 +133,7 @@ vec2 stoneShade(vec2 p, vec3 n, vec3 toSun, float footprint, out vec4 tail)
                     float miss = sqrt(max(dot(to, to) - along * along, 0.0));
                     if (along > -0.3 * turn.w) open.x = min(open.x, smoothstep(turn.w - soft, turn.w + soft, miss));
                 }
-                if (SITE_STONE_SKY > 0.5) { if (far == 0 && max(abs(q.x), abs(q.y)) < 1.2) open.y = min(open.y, stoneShape(int(turn.z), q, 1.2).y); }
+                if (SITE_STONE_SKY > 0.5) { if (far == 0 && max(abs(q.x), abs(q.y)) < 1.2) open.y = min(open.y, mix(stoneShape(int(turn.z), q, 1.2).y, 1.0, clamp(sunk / stone.w, 0.0, 1.0))); }
                 else open.y = min(open.y, mix(0.45, 1.0, smoothstep(0.7, 1.9, sqrt(near) / turn.w)));
             }
         }

@@ -182,9 +182,12 @@ terrain, collision, teleport, robot or object.
 
 Click a marker for its name and what to see there. Click a tight group again
 to go to its next place. Six places are named on a wide card, the others show
-their number. With the catalogue on, the Mars HUD keeps room for 131,072
-vertices instead of 98,304, since the renderer refuses to draw past its
-capacity.
+their number. On a card of 860 pixels or more, the selected place also tells
+its date, why it matters, one measured fact, what is only interpretation, and
+its distance and height from the landing, copied from the same catalogue. The
+open map now covers the scene's yellow notice, which comes back on closing.
+With the catalogue on, the Mars HUD keeps room for 163,840 vertices instead
+of 98,304, since the renderer refuses to draw past its capacity.
 
 ### Optional original CTX topography
 

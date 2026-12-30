@@ -58,7 +58,7 @@ internal sealed class WalkCamera
     public SolidRocks.Rock? Stopped { get; private set; }
 
     /// <summary>What stands in the way, to read on screen. Empty if nothing.</summary>
-    public string Reason(bool french = false) => Stopped is { } rock ? rock.Name ?? $"{(french ? "roche" : "rock")} {MathF.Round(rock.Height * 100)} cm" : "";
+    public string Reason(bool french = false) => Stopped is { } rock ? rock.Label(french) : "";
 
     /// <summary>False on a stage without walkable ground, whose view is fixed.</summary>
     public bool CanWalk => Ground is not null;
@@ -150,7 +150,7 @@ internal sealed class WalkCamera
     /// </summary>
     public bool Hop()
     {
-        if (_stage.Gravity <= 0 || !Grounded || Ground?.Invoke(Eye.X, -Eye.Z) is not { } ground || !(MathF.Abs(Eye.Y - ground - _stage.EyeHeight) <= StandingSlack))
+        if (_stage.Gravity <= 0 || !Grounded || Underfoot(Eye.X, Eye.Z) is not { } ground || !(MathF.Abs(Eye.Y - ground - _stage.EyeHeight) <= StandingSlack))
         {
             return false;
         }
@@ -224,11 +224,14 @@ internal sealed class WalkCamera
     }
 
     private SolidRocks.Near? Touches(Vector2 place, IReadOnlySet<int>? inside) =>
-        Ground!(place.X, -place.Y) is { } ground ? Rocks!.Nearest(new(place.X, ground, place.Y), BodyRadius, StepOver, inside) : null;
+        Underfoot(place.X, place.Y) is { } ground ? Rocks!.Nearest(new(place.X, ground, place.Y), BodyRadius, StepOver, inside) : null;
+
+    // The ground, or the dune on it. Neither gives way.
+    private float? Underfoot(float x, float z) => Ground?.Invoke(x, -z) is not { } ground ? null : Rocks?.Top(x, z, sand: true) is { } sand ? MathF.Max(ground, sand) : ground;
 
     private bool TryStand(float x, float z)
     {
-        if (Ground!(x, -z) is not { } ground || !Clear(x, z))
+        if (Underfoot(x, z) is not { } ground || !Clear(x, z))
         {
             return false;
         }

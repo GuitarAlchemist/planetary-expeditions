@@ -5,14 +5,14 @@ using PlanetaryExpeditions.SceneReload;
 /// <summary>Without a setting nothing of this is there: no list of rocks, no arms, no turning wheels, and the rover drives where it drove.</summary>
 internal static partial class SolidRocksCheck
 {
-    private static readonly string[] Switches = [SolidRocks.Variable, "PLANETARY_DRONE_ROCKS", "PLANETARY_WALK_ROCKS", RoverSuspension.Variable, RoverSuspension.RollVariable, RoverSuspension.SteerVariable, "PLANETARY_SOLID_ROCKS"];
+    private static readonly string[] Switches = [SolidRocks.Variable, "PLANETARY_DRONE_ROCKS", "PLANETARY_WALK_ROCKS", RoverSuspension.Variable, RoverSuspension.RollVariable, RoverSuspension.SteerVariable, SiteStones.DunesVariable, RobotSwitches.All];
 
     private static void AsBefore(string? assets, string? terrain)
     {
         var given = Switches.Select(Environment.GetEnvironmentVariable).ToArray();
         foreach (var name in Switches) Environment.SetEnvironmentVariable(name, null);
         Check("defaults: no rocks are listed for anybody", !SolidRocks.Enabled);
-        Check("defaults: the rover goes over nothing, its wheels neither turn nor steer", !RoverSuspension.Enabled && !RoverSuspension.Rolls && !RoverSuspension.Steers);
+        Check("defaults: the rover goes over nothing, its wheels neither turn nor steer", !RoverSuspension.Enabled && !RoverSuspension.Rolls && !RoverSuspension.Steers && !SiteStones.Dunes);
         OneByOne();
         if (assets is not null && terrain is not null)
         {
@@ -43,7 +43,7 @@ internal static partial class SolidRocksCheck
 
     private static void OneByOne()
     {
-        Func<bool>[] read = [() => SolidRocks.ForRover, () => SolidRocks.ForDrone, () => SolidRocks.ForWalker, () => RoverSuspension.Enabled, () => RoverSuspension.Rolls, () => RoverSuspension.Steers];
+        Func<bool>[] read = [() => SolidRocks.ForRover, () => SolidRocks.ForDrone, () => SolidRocks.ForWalker, () => RoverSuspension.Enabled, () => RoverSuspension.Rolls, () => RoverSuspension.Steers, () => SiteStones.Dunes];
         var alone = true;
         for (var i = 0; i < read.Length; i++)
         {

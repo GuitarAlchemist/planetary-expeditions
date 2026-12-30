@@ -102,6 +102,7 @@ internal static class SiteTour
         foreach (var entry in SiteCatalog.All.Where((e, i) => guide.Rows()[i + 1].Enabled && (wanted.Count == 0 || wanted.Contains(e.Id))))
         {
             var scene = entry.Load(guide.FolderOf(entry));
+            SiteGuide.Whole(scene, french: false);
             var steps = new List<string>();
             while (true)
             {

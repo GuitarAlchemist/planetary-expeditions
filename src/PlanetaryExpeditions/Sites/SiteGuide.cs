@@ -17,7 +17,9 @@ internal sealed class SiteGuide : IDisposable
 {
     public const string Variable = "PLANETARY_SITES";
     public const string TourVariable = "PLANETARY_SITES_TOUR";
+    public const string WholeVariable = "PLANETARY_SITES_WHOLE";
     public const GlfwKey MenuKey = GlfwKey.F5; // beside F6, F7 and F8, which go to the moons and back
+    public const GlfwKey ColoursKey = GlfwKey.C; // only in the list and at a place: as an eye sees Mars, or white-balanced as NASA publishes some pictures
 
     private readonly GlfwWindow _window;
     private readonly VulkanRenderer _renderer;
@@ -49,7 +51,7 @@ internal sealed class SiteGuide : IDisposable
         };
         window.OnCursorPos += (_, position) =>
         {
-            if (_menu.Open && Pixel(position) is { } at && SiteMenu.RowAt(_renderer.Size, Rows().Count, at) is >= 0 and var row && Rows()[row].Enabled) _menu.Point(row);
+            if (_menu.Open && Pixel(position) is { } at && SiteMenu.RowAt(_renderer.Size, Rows().Count, at, _renderer.HasEarthWhites) is >= 0 and var row && Rows()[row].Enabled) _menu.Point(row);
             if (_dragged is not { } last) return;
             _look += new Vector2((float)(position.X - last.X), (float)(last.Y - position.Y)) * 0.003f;
             _dragged = position;
@@ -66,6 +68,9 @@ internal sealed class SiteGuide : IDisposable
 
     /// <summary>"1": every way between two places. "refusals", or "refusals:place,place": the card refuses each step of opening one.</summary>
     internal string Tour { get; private init; } = "";
+
+    /// <summary>For a demonstration: also in a free visit, a place without what it wears is refused instead of shown with a warning.</summary>
+    private static bool WholeOnly => Environment.GetEnvironmentVariable(WholeVariable) == "1";
 
     internal string FolderOf(SiteEntry entry) => Path.Combine(_root, entry.Folder);
 
@@ -92,6 +97,7 @@ internal sealed class SiteGuide : IDisposable
         }
 
         Console.WriteLine($"SITES {MenuKey}: the list of places | there: W A S D move, R F up and down, Shift faster, arrows or drag look, Home start again, Escape or F8 Jezero.");
+        foreach (var line in SiteDressing.Report(Path.GetFullPath(root), Environment.GetEnvironmentVariable(SiteBricks.Variable))) Console.WriteLine($"SITES look of {line}");
         return new(window, renderer, Path.GetFullPath(root)) { Tour = Environment.GetEnvironmentVariable(TourVariable) ?? "" };
     }
 
@@ -107,6 +113,12 @@ internal sealed class SiteGuide : IDisposable
             if (_menu.Open) CloseMenu();
             else if (Away || free) OpenMenu();
             else Console.WriteLine("SITES: first come back to walking at Jezero.");
+            return true;
+        }
+
+        if (key == ColoursKey && _renderer.HasEarthWhites)
+        {
+            ChangeColours();
             return true;
         }
 
@@ -205,14 +217,17 @@ internal sealed class SiteGuide : IDisposable
         return _renderer.DrawFrame(scene.View.Near(_renderer.Size), scene.View.Around(_renderer.Size), Geometry.SunView(scene.Sun, center, radius), path);
     }
 
+    /// <summary>What is missing comes first, above everything the place says of itself.</summary>
+    internal static string[] Words(SiteScene scene, bool french) => scene.Missing is { } missing ? [missing.Said(french), .. scene.Lines(french)] : scene.Lines(french);
+
     internal void ShowWords(SiteScene scene)
     {
         var (width, height) = _renderer.Size;
-        var lines = scene.Lines(_french);
+        var lines = Words(scene, _french);
         var key = $"{width}x{height}\n{string.Join('\n', lines)}";
         if (key == _shownWords) return;
         _shownWords = key;
-        _window.Title = $"Planetary Expeditions - {lines[0]}";
+        _window.Title = $"Planetary Expeditions - {(scene.Missing is null ? lines[0] : $"{lines[1]} - {lines[0]}")}";
         var mesh = new List<Vertex>();
         foreach (var (row, line) in lines.Index()) RealText.Active!.AddLabel(mesh, line, row);
         _renderer.SetPlaceWords([.. mesh]);
@@ -284,19 +299,54 @@ internal sealed class SiteGuide : IDisposable
 
     private void Click(Vector2 at)
     {
-        var row = SiteMenu.RowAt(_renderer.Size, Rows().Count, at);
+        var row = SiteMenu.RowAt(_renderer.Size, Rows().Count, at, _renderer.HasEarthWhites);
         if (row >= 0) Choose(row);
-        else if (!SiteMenu.Frame(_renderer.Size, Rows().Count).Contains(at)) CloseMenu();
+        else if (_renderer.HasEarthWhites && SiteMenu.OnColours(_renderer.Size, Rows().Count, at)) ChangeColours();
+        else if (!SiteMenu.Frame(_renderer.Size, Rows().Count, _renderer.HasEarthWhites).Contains(at)) CloseMenu();
     }
+
+    /// <summary>The whole picture, here and in every place, from the next frame on. The words over it keep their own colours.</summary>
+    internal void ChangeColours()
+    {
+        _renderer.EarthWhites = !_renderer.EarthWhites;
+        Console.WriteLine($"SITES colours: {(_renderer.EarthWhites ? "white-balanced, as under the Earth's daylight" : "as an eye would see them on Mars")}.");
+    }
+
+    private string? Colours => !_renderer.HasEarthWhites ? null : (_french, _renderer.EarthWhites) switch
+    {
+        (true, false) => "C   Couleurs : comme à l'œil   (C : corrigées NASA)",
+        (true, true) => "C   Couleurs : corrigées NASA, blancs comme sur Terre   (C : comme à l'œil)",
+        (false, false) => "C   Colors: as the eye sees   (C: NASA white balance)",
+        (false, true) => "C   Colors: NASA white balance, whites as on Earth   (C: as the eye sees)",
+    };
 
     private SiteScene Read(SiteEntry entry, CancellationToken stop)
     {
         var clock = Stopwatch.StartNew();
-        var scene = entry.Load(Path.Combine(_root, entry.Folder), stop);
+        var scene = Load(entry, FolderOf(entry), _french, stop);
         stop.ThrowIfCancellationRequested();
         if (scene.Id != entry.Id) throw new InvalidDataException($"the place says it is {scene.Id}");
+        if (Touring || WholeOnly) Whole(scene, _french);
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"SITES {entry.Id}: read and checked in {clock.Elapsed.TotalMilliseconds:F0} ms, {scene.Near.Length / 3} triangles, {(scene.Around?.Length ?? 0) / 3} around, {(scene.Bricks?.Stones.Length ?? 0) / 3} of invented stones; {entry.Limit.En}."));
         return scene;
+    }
+
+    /// <summary>Loads it, and when it cannot open for want of a whole folder, names that folder instead of the first file that was not found.</summary>
+    internal static SiteScene Load(SiteEntry entry, string folder, bool french, CancellationToken stop = default)
+    {
+        try { return entry.Load(folder, stop); }
+        catch (Exception e) when (e is IOException or InvalidDataException && Directory.Exists(folder) && SiteDressing.Absent(entry.Id, folder) is { Length: > 0 })
+        {
+            var absent = string.Join(", ", SiteDressing.Absent(entry.Id, folder));
+            throw new InvalidDataException(french ? $"dossier absent : {absent}" : $"folder not there: {absent}", e);
+        }
+    }
+
+    /// <summary>What nobody stands beside to read, a tour or a demonstration, never shows a place without what it wears.</summary>
+    /// <exception cref="InvalidDataException">Something is missing, and what.</exception>
+    internal static void Whole(SiteScene scene, bool french)
+    {
+        if (scene.Missing is { } missing) throw new InvalidDataException(missing.Said(french));
     }
 
     private void Arrive(SiteEntry entry, Task<SiteScene> read)
@@ -335,6 +385,7 @@ internal sealed class SiteGuide : IDisposable
         }
 
         Console.WriteLine($"SITES at {next.Id}, {_renderer.PlaceBytes / 1e6:F0} MB on the card");
+        if (next.Missing is { } missing) Console.WriteLine($"SITES {next.Id}: {missing.Said(french: false)}");
     }
 
     private void LetGo()
@@ -359,10 +410,10 @@ internal sealed class SiteGuide : IDisposable
         }
 
         var rows = Rows();
-        var key = $"{_renderer.Size}|{_menu.Selected}|{_status}|{string.Join('|', rows)}";
+        var key = $"{_renderer.Size}|{_menu.Selected}|{_status}|{Colours}|{string.Join('|', rows)}";
         if (key == _shownMenu) return;
         _shownMenu = key;
         _renderer.SetPlaceMenu(_menu.Build(_renderer.Size, rows, _french ? "ALLER À" : "GO TO", _status,
-            _french ? "Flèches et Entrée, chiffres ou souris. F5 ou Échap : fermer." : "Arrows and Enter, digits or mouse. F5 or Escape: close.", RealText.Active!));
+            _french ? "Flèches et Entrée, chiffres ou souris. F5 ou Échap : fermer." : "Arrows and Enter, digits or mouse. F5 or Escape: close.", RealText.Active!, Colours));
     }
 }

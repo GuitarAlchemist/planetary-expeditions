@@ -10,7 +10,7 @@ namespace PlanetaryExpeditions;
 internal sealed partial class DroneFlight
 {
     /// <summary>Every rock of 5 cm or more, however narrow: a foot would stand askew on it. Lower ones are scenery.</summary>
-    public static readonly SolidRocks.Limit Rocky = new(.05f, 0, .05f);
+    public static readonly SolidRocks.Limit Rocky = new(.05f, 0, .05f, .05f);
 
     internal const float LandingReach = 3; // metres it may move by itself to find a clear place
     private const float LandingGrid = .25f;
@@ -47,7 +47,7 @@ internal sealed partial class DroneFlight
         if (!Active) return "";
         if (Rock is not { } hit) return LastMotionLimit.HasFlag(MotionLimit.UnknownRocks) ? french ? "roches inconnues" : "unknown rocks" : "";
         string[] parts = french ? ["corps", "pied", "pied", "pied", "pied", "rotor"] : ["body", "foot", "foot", "foot", "foot", "rotor"];
-        var what = $"{hit.Rock.Name ?? $"{(french ? "roche" : "rock")} {MathF.Round(hit.Rock.Height * 100)} cm"}, {(hit.Part < parts.Length ? parts[hit.Part] : "?")}";
+        var what = $"{hit.Rock.Label(french)}, {(hit.Part < parts.Length ? parts[hit.Part] : "?")}";
         return _clearPlace is null ? what : what + (french ? " : se décale" : ": moving aside");
     }
 

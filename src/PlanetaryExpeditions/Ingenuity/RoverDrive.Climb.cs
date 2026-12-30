@@ -11,11 +11,12 @@ internal sealed partial class RoverDrive
 {
     private const float ClimbRate = .5f * (float)TickSeconds, SinkRate = 1f * (float)TickSeconds; // metres a tick, for one wheel
     private const float LargestSideStep = LargestGap; // on the spot a wheel meets rocks with its side: it goes up no more than this at once
+    private const float HighestDune = .6f; // of a dune the slope counts: that is judged by how far the body leans
     private const float HighestLift = RoverSuspension.Highest + .03f; // on a rock at the limit a leaning wheel stands on its rim, a little higher than the rock
     private const float Close = .0005f; // metres: at rest
 
     // At the first touch, whatever part of it is lower: a rock higher than the limit, and what a mission put there.
-    private static readonly SolidRocks.Limit Barrier = new(RoverSuspension.Highest, 0, RoverSuspension.Highest);
+    private static readonly SolidRocks.Limit Barrier = new(RoverSuspension.Highest, 0, RoverSuspension.Highest, float.PositiveInfinity);
 
     private float[] _lifts = new float[RoverSuspension.Wheels];
     private RoverSuspension.Shape? _shape; // null on even ground with straight wheels
@@ -169,7 +170,7 @@ internal sealed partial class RoverDrive
     private bool TooHigh(float[] lifts, SolidRocks.Hit?[] under)
     {
         for (var i = 0; i < lifts.Length; i++)
-            if (lifts[i] > HighestLift && under[i] is { } rock)
+            if (under[i] is { } rock && lifts[i] > (rock.Rock.Sand ? HighestDune : HighestLift))
             {
                 Rock = rock;
                 return true;
@@ -240,6 +241,26 @@ internal sealed partial class RoverDrive
         if (needed.Where((lift, i) => lift < _lifts[i] - Close).Any()
             && Hold(_pose, Heading, Slowly(_pose, _steers, needed, [.. _lifts.Select(lift => lift - SinkRate)]), _steers, out var there) == RoverBlock.None) Stand(there);
         Rock = rock;
+    }
+
+    // Told of pebbles or a dune where it is parked, it is put on them, or at least on the dune. A larger stone in it is another matter: that one it may only leave.
+    private void StandOnThem()
+    {
+        foreach (var onlySand in (ReadOnlySpan<bool>)[false, true])
+        {
+            var under = _leaving.Where(id => _rocks!.Rocks[id] is var rock && (rock.Sand || (!onlySand && rock.Name is null && rock.Height <= LargestGap))).ToArray();
+            if (under.Length == 0) continue;
+            _leaving.ExceptWith(under);
+            var (needed, rocks) = Rest(_pose, _steers);
+            if (!TooHigh(needed, rocks) && Hold(_pose, Heading, needed, _steers, out var there) == RoverBlock.None)
+            {
+                Stand(there);
+                return;
+            }
+
+            Rock = null;
+            _leaving.UnionWith(under);
+        }
     }
 
     // A rock that is really in the rover as it stands, not one that carries it.

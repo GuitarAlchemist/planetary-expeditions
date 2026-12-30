@@ -19,6 +19,7 @@ struct SiteRead
     float tone;    // 1 = the site's sand
     float rock;    // 0..1
     float inside;  // 1 on the near map, 0 past it
+    float dune;    // 1 where a large ripple or a small dune stands, read in the photo; 0 where the site does not use it
     float hollow;  // -1 on a rise, 1 in a hollow, read in the relief over 6 m; 0 where the site does not use it
 };
 
@@ -46,6 +47,7 @@ SiteRead readSite(vec2 p)
     float far = mix(textureLod(siteFar, SITE_AT(vec2(0.5)), 16.0).r, texture(siteFar, SITE_AT(p / (2.0 * SITE_FAR_HALF) + 0.5)).r, known);
     s.tone = mix(far, read.r, s.inside);
     s.rock = mix(smoothstep(1.1, 1.8, s.tone), read.g, s.inside);
+    s.dune = SITE_PEBBLED > 0.0 ? smoothstep(0.02, 0.09, read.b) * s.inside : 0.0;
     s.hollow = SITE_HOLLOW * read.a * s.inside; // HYPOTHESIS: what the wind leaves where. Not measured.
     return s;
 }

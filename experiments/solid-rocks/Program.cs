@@ -30,7 +30,9 @@ internal static partial class SolidRocksCheck
         InventedFlight();
         InventedWalk();
         InventedClimb();
+        InventedParked();
         InventedWheels();
+        InventedDunes();
         if (args.Length is 2 or 3)
         {
             Environment.SetEnvironmentVariable("PLANETARY_ROBOT_ASSETS", Path.GetFullPath(args[0])); // as in the app: no diagnostic post and labels among the stones

@@ -24,7 +24,7 @@ internal sealed partial class RoverDrive
     /// 5 cm, a tenth of the wheel's 0.53 m, only those at least 15 cm wide: a smaller stone disappears under the 0.4 m
     /// wide wheel. That leaves all gravel and nearly all pebbles as scenery, and stops it at every slab.
     /// </summary>
-    public static readonly SolidRocks.Limit Rocky = new(.05f, .15f, LargestGap);
+    public static readonly SolidRocks.Limit Rocky = new(.05f, .15f, LargestGap, .05f);
 
     private const float LongestFrame = .10f;
     private const float SlopeSample = .7f; // metres each way, as for the parked rover
@@ -83,6 +83,7 @@ internal sealed partial class RoverDrive
             if (_rocks is null) OnEvenGround();
             if (_rocks is null || _underside is null) return;
             while ((Suspension is null ? _rocks.Deepest(_underside, _pose, Rocky, _leaving) : Intruder(_leaving)) is { } hit) _leaving.Add(hit.Rock.Id);
+            if (Suspension is not null) StandOnThem();
         }
     }
 
@@ -126,7 +127,7 @@ internal sealed partial class RoverDrive
         // Part 0 is the body; then the right and the left wheels, each from the rear one to the front one.
         string[] parts = french ? ["châssis", "roue ar. D", "roue mil. D", "roue av. D", "roue ar. G", "roue mil. G", "roue av. G", "suspension"]
             : ["body", "rear right wheel", "middle right wheel", "front right wheel", "rear left wheel", "middle left wheel", "front left wheel", "suspension"];
-        return $"{hit.Rock.Name ?? $"{(french ? "roche" : "rock")} {MathF.Round(hit.Rock.Height * 100)} cm"}, {(hit.Part < parts.Length ? parts[hit.Part] : "?")}";
+        return $"{hit.Rock.Label(french)}, {(hit.Part < parts.Length ? parts[hit.Part] : "?")}";
     }
 
     public long Ticks { get; private set; }

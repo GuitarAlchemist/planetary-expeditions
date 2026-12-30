@@ -2,7 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using PlanetaryExpeditions;
 
-/// <summary>The quiet ground of Argyre may change what is drawn of the tile, and nothing else.</summary>
+/// <summary>The quiet ground of a place may change what is drawn of the tile, and nothing else.</summary>
 internal static class QuietCheck
 {
     private const int Side = 641;
@@ -45,17 +45,45 @@ internal static class QuietCheck
         }
     }
 
-    public static void Argyre(string folder, Action<string, bool, string> check)
+    public static void Argyre(string folder, Action<string, bool, string> check) => Whole(folder, "argyre-galle", check);
+
+    /// <summary>Only when its bricks were laid on the drawn ground: older bricks still show the measured one.</summary>
+    public static void Hellas(string folder, Action<string, bool, string> check)
     {
-        const string id = "argyre-galle";
+        const string id = "hellas-rubans";
+        if (!Directory.Exists(Path.Combine(folder, QuietGround.Folder))) return;
+        Whole(folder, id, check);
+        var copy = Directory.CreateTempSubdirectory("planetary-quiet-").FullName;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Where(f => !f.Contains(Path.DirectorySeparatorChar + QuietGround.Folder + Path.DirectorySeparatorChar)))
+            {
+                var to = Path.Combine(copy, Path.GetRelativePath(folder, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.Copy(file, to);
+            }
+
+            var refused = false;
+            try { SiteCatalog.All.Single(e => e.Id == id).Load(copy); }
+            catch (InvalidDataException) { refused = true; }
+            check($"{id}: these bricks without the ground they were laid on are refused", refused, "");
+        }
+        finally
+        {
+            Directory.Delete(copy, true); // the new folder only
+        }
+    }
+
+    private static void Whole(string folder, string id, Action<string, bool, string> check)
+    {
         var scene = SiteCatalog.All.Single(e => e.Id == id).Load(folder);
-        var tile = TerrainTile.Load(Path.Combine(folder, "argyre-galle.json"));
-        var (plain, added) = (tile.RegionalNativeGroundMesh(), QuietGround.Load(folder, Side));
+        var tile = TerrainTile.Load(Path.Combine(folder, $"{id}.json"));
+        var (plain, added) = (tile.RegionalNativeGroundMesh(), QuietGround.Load(folder, Side, id));
         check($"{id}: the screen says the small bumps are smoothed for the eye", string.Join(" ", scene.Lines(true)).Contains("POUR L'OEIL") && string.Join(" ", scene.Lines(false)).Contains("FOR THE EYE"), "");
         UpAndDown(id, plain, scene.Near, added, check);
 
         // What stands on the ground stands on the ground that is drawn.
-        var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, "argyre-galle-2m-camera.json"));
+        var place = CameraPlace.LoadForTheMenu(Path.Combine(folder, $"{id}-2m-camera.json"));
         var (one, two, apart) = (scene.View, new PlaceView(new PlaceCamera(place)), 0);
         var random = new Random(5);
         for (var i = 0; i < 20_000; i++)

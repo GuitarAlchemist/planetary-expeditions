@@ -14,9 +14,10 @@ scene: **F5**, the list of places. Without it nothing is read, no key is taken a
 | --- | --- | --- |
 | Jezero, arrival | walk and drive | the ordinary scene; its bricks still come from `PLANETARY_SITE_BRICKS` |
 | Jezero, front of the delta | low camera, 1.6 m clear | walking not decided; the relief ends about 300 m away |
+| Jezero, front of the delta, sol 709 | low camera, 1.6 m clear | camera only: a trial; 203 m² of ground measured in Perseverance's stereo photos, the rest of the square filled and told apart (`MeasuredGround.cs`); standing stones and grain invented; with `PLANETARY_MEASURED_GROUND_DETAIL=1`, outlines of the slabs and gravel seen in the photo, for the eye only (below) |
 | Valles Marineris, Candor | look around only | walking on hold: `StandingView` has no step to take |
 | Olympus Mons, Pangboche | camera, 5 m clear of the relief, 1 m over the boulders | camera only; with its bricks: boulders and hue read from orbit, their shape, the gravel, the small stones and the grain invented; small bumps of the survey, seen on neither photo, smoothed for the eye only; no dust drawn in the air |
-| Hellas, banded terrain | camera, 5 m clear | camera only; walls of the pit from a grid of 2 m; light and dark of the ground from the HiRISE photo at 51 cm; hue, stones, crust and fine grain assumed; with its folder `raccord`, the far relief is joined for the eye only (`FarSeam.cs`); without it, a false step of about 43 m stands to the west |
+| Hellas, banded terrain | camera, 5 m clear | camera only; walls of the pit from a grid of 2 m; light and dark of the ground from the HiRISE photo at 51 cm; ribs, ledges and small bumps read in the same photo, their height worked out from the light, for the eye only; hue, stones, crust and fine grain assumed; with its folder `raccord`, the far relief is joined for the eye only (`FarSeam.cs`); without it, a false step of about 43 m stands to the west |
 | Argyre, Galle crater | camera, 5 m clear | camera only; cliff from a grid of 2 m; cracks, light and dark of the ground from the HiRISE photo at 28 cm; bumps under 4 m, noise of the survey, smoothed for the eye only; hue, depth of the cracks, stones, crust and fine grain assumed; the refused false hill stays refused |
 | Meridiani, Eagle crater | low camera, 1.6 m clear | camera only here; hues and albedos published for this very place, stones and grain invented |
 | Arctic plain, Phoenix | low camera, 1.6 m clear | camera only here; the published grid is polar and kept: true north lies at azimuth 126; hues assumed |
@@ -25,6 +26,8 @@ scene: **F5**, the list of places. Without it nothing is read, no key is taken a
 | Ares Vallis, Pathfinder | the same | the same; hues worked out from ratios published for this very place |
 | Gusev crater, Spirit | the same | the same; few large rocks, the nearest 114 m away; no colour ratio found for this place, hues assumed |
 | Gale crater, Namib dune | low camera, 1.6 m clear | camera only here; the skyline is not settled against NASA's panorama and nothing was moved to fit it; hour of the sun assumed |
+| Elysium Planitia, InSight | low camera, 1.6 m clear | camera only; the published coordinates belong to a frame 273 m from this relief's, so the place was found by fourteen small craters around it; share of stones published, light and dark read from orbit; hues assumed; every stone invented; the lander is not drawn |
+| Meridiani, Victoria crater | low camera, 1.6 m clear of the measured and of the drawn relief, over the rocks | camera only; the whole crater in one tile; bumps of the survey under 5.6 m, which neither photo shows, smoothed for the eye, 2.5 m at most (`SmoothedRelief.cs`); 67 rocks read under the north wall; hues of Eagle, 6 km away, assumed; slabs, stones and grain invented |
 
 With `PLANETARY_JEZERO_PLACES=1` and the globe on, the list also opens the map of the 29 places. It is a map to read.
 
@@ -33,7 +36,7 @@ With `PLANETARY_JEZERO_PLACES=1` and the globe on, the list also opens the map o
 1. Put its files in a folder of their own under the folder of the places.
 2. In `Sites/SiteCatalog.cs`, add one line to `All` and a function that reads the files, checks them and returns a `SiteScene`:
    triangles near and around, an `ISiteView`, a sun, and four lines of words. Throw when anything is not as known.
-3. Nothing else changes: the list, the keys, the way back, the memory and the checks go by the list. Twelve lines stand at full height on a picture 720 pixels high, the map included; more draw closer together, up to seventeen; the digits go to nine.
+3. Nothing else changes: the list, the keys, the way back, the memory and the checks go by the list. Twelve lines stand at full height on a picture 720 pixels high, the map included; more draw closer together, up to eighteen; the digits go to nine.
 
 `SiteViews.cs` has three eyes: `PlaceView` (the sealed camera profiles), `TileView` (a low camera over any tile; with `StoneTops`, over its rocks too) and
 `StandingView` (turns, never moves). `SiteLook` has three lights: `Plain`, `ThinAir`, `Bricks`.
@@ -57,6 +60,11 @@ While the list is open or one is away, nothing moves at Jezero: the walk, the ro
 `PLANETARY_SITE_BRICKS_LIVE=1` follows the `site.json` of the place on screen, and Jezero's again on return. It is for trying settings:
 a changed file is no longer the known one, so the place is refused at the next visit until the file is put back or its pin is renewed.
 
+`PLANETARY_MEASURED_GROUND_DETAIL=1`, or `Start-Sites.ps1 -MeasuredDetail`, draws the measured ground of sol 709 with the folder
+`affine` beside its files: outlines of the slabs, tone and gravel seen in the photo, colours of that photo, and an exposure of its own.
+No height changes, so wheels go through the drawn pebbles, 2.8 cm high at most. Off until a real card has timed it. Where the light
+shared by every place is on (`PLANETARY_CLEAR_LIGHT`), the place gives up its own exposure, so that it is never brightened twice.
+
 Rocks stop nobody unless asked: with nothing set, the robots and the walker move and look as they did before. Each change has its
 own switch, off until it is `1`, because none has been qualified on a real card yet:
 
@@ -65,6 +73,7 @@ own switch, off until it is `1`, because none has been qualified on a real card 
 | `PLANETARY_ROCK_CONTACT` | the rover stops at rocks |
 | `PLANETARY_DRONE_ROCKS` | the drone keeps out of them and lands beside them |
 | `PLANETARY_WALK_ROCKS` | the walker stops at those higher than 30 cm |
+| `PLANETARY_DUNE_CONTACT` | the small dunes carry the wheels and the walker, the drone lands beside them; needs the switch of each |
 | `PLANETARY_ROVER_CLIMB` | the rover goes over rocks of 40 cm or less; needs `PLANETARY_ROCK_CONTACT` |
 | `PLANETARY_ROVER_ROLL` | its wheels turn |
 | `PLANETARY_ROVER_STEER` | its corner wheels steer; needs the two for rocks and climbing |
@@ -72,6 +81,19 @@ own switch, off until it is `1`, because none has been qualified on a real card 
 `PLANETARY_SOLID_ROCKS=1`, or `Start-Sites.ps1 -SolidRocks`, turns them all on; `0` for one of them then keeps that one out. The
 bricks' own stones are in the same list (`SiteStones.cs`). The script opens Jezero with `jezero-arrivee-roches`, the thinner stones.
 It clears first every setting it knows, so that nothing left over from an earlier run turns rocks on.
+
+## When a place's look is not all there
+
+Pangboche, Candor and Hellas also open without some of the folders they were delivered with. The first line on screen then says so,
+`BARE RELIEF: folder briques is not there`, and so does the log. The tour refuses them instead, and so does a free visit with
+`PLANETARY_SITES_WHOLE=1` or `Start-Sites.ps1 -Whole`, meant for a demonstration. Every other place is refused for want of a folder, by its name.
+At the start the log has a line `SITES look of ...` for Jezero and for each place: are its folders there?
+
+`Start-Sites.ps1 -Places FOLDER -Verifier` starts nothing. It compares every file with `scripts/places.sha256` and says what is missing or
+changed. Whoever changes a place's files renews that list with the pins. `-List` names another list.
+
+A `site.json` also says how many triangles its stones, dunes and ledges make. The app counts them in the files and refuses a description
+that says otherwise, though the picture never depended on it.
 
 ## Candor's look
 
@@ -122,6 +144,10 @@ PIA16800 (NASA/JPL-Caltech/MSSS), taken at Gale. NASA endorses none of this.
 - The wheels go through the small dunes and the ledges: those are for the eye only.
 - No place was compared with a photo taken on its ground. Likeness is not claimed.
 
+A fifth one, painted when the place opens (`FarShade`), holds the shadows of stones past the wide map, 60 m from the start: each
+stone counts as half an egg, as wide and high as it is drawn, under the sun of the photos. Plates come in blocks of one to four
+pieces, half of them whole. The mountain's tone keeps the photo's drawing with 1.9 times its contrast under 8 m, chosen by eye.
+
 ## Checks
 
 - `dotnet run --project experiments/sites-check -c Release -- [PLACES [JEZERO.json BRICKS [SHADERS]]]`: no window. With the built app's
@@ -132,3 +158,14 @@ PIA16800 (NASA/JPL-Caltech/MSSS), taken at Gale. NASA endorses none of this.
   picture wherever one comes from, and Jezero the picture it was. Writes `tour.jsonl` with the memory at each step.
 - `PLANETARY_SITES_TOUR=refusals` or `refusals:place,place`: fails each step of a place on the card in turn, and checks that Jezero comes
   back as it was. Run it under the Vulkan validation layer, which names whatever is left alive.
+
+## Clear light and the colors of the picture
+
+`PLANETARY_CLEAR_LIGHT` shows the whole picture (sky, ground, stones, robots) with one exposure, as a camera set for the ground would, and
+bends the highlights so that nothing turns white. Unset, empty, `0` or `off`: every picture is the same as before, byte for byte. `1`: 3.6
+times brighter at Jezero, less where the ground is pale or the published pictures of the place are darker (`PlaceExposure.cs`); a number above
+1 and up to 4 replaces 3.6. The value is chosen beside a Navcam picture of sol 709 whose own exposure is not known: it measures nothing. It
+works with `PLANETARY_MSAA`, not with `PLANETARY_HDR_COMPOSITE`, and up to 3840 x 2160.
+
+With it on, the list (F5) has one more line, and C, there or at a place, switches the colors: as an eye would see Mars, or white-balanced as
+NASA publishes some pictures. The switch is immediate, stays from place to place, and is back to the eye at each start. The words keep their colors.

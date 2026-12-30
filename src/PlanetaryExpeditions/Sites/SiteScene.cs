@@ -47,6 +47,9 @@ internal sealed class SiteScene
 
     public SiteBricks? Bricks { get; init; }
 
+    /// <summary>With <see cref="Bricks"/>: a square measured from the ground, drawn where <see cref="Near"/> has none.</summary>
+    public MeasuredGround? Measured { get; init; }
+
     /// <summary>Where the settings of the bricks are, for the live tuner.</summary>
     public string? BricksFolder { get; init; }
 
@@ -55,4 +58,7 @@ internal sealed class SiteScene
 
     /// <summary>What the picture must say of itself, in English or in French: where, what one may do, what is real, what is not.</summary>
     public required Func<bool, string[]> Lines { get; init; }
+
+    /// <summary>What it opened without, though it was delivered with it. Null: it wears everything.</summary>
+    public MissingDress? Missing { get; init; }
 }

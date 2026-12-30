@@ -24,6 +24,9 @@ internal static class JezeroPlacesCheck
             JezeroPlaces.All.Where(p=>p.Kind==JezeroPlaceKind.ApproximateSector).Select(p=>p.Id).SequenceEqual([MarsSite.LandingGear,MarsSite.ValinorHills]),"unpublished precision is not invented; parachute and Ingenuity stay approximate sectors");
         check(JezeroPlaces.All.All(p=>JezeroPlaces.Details(p,true)[4].Contains("Non navigable")&&JezeroPlaces.Details(p,false)[4].Contains("Not navigable")&&
             JezeroPlaces.Details(p,true).Length==5),"every place says it is not a travel target");
+        check(JezeroPlaceStories.All.Count==29&&JezeroPlaces.All.All(p=>JezeroPlaceStories.All.TryGetValue(p.Id,out var s)&&s.DateFr!=""&&s.DateEn!=""&&s.WhyFr!=""&&s.WhyEn!=""&&
+            (s.FactFr=="")==(s.FactEn=="")&&(s.MoreFr=="")==(s.MoreEn=="")&&s.Lines(true).Length==s.Lines(false).Length&&s.Lines(true).Length is >=2 and <=5),"every place has its date and its reason, in both languages");
+        check(JezeroPlaceStories.All[MarsSite.CheyavaFalls].Lines(true).Any(l=>l.StartsWith("Interprétation : ",StringComparison.Ordinal)&&l.EndsWith("Ce n’est pas une preuve de vie",StringComparison.Ordinal)),"what is only interpreted says so");
         JezeroPlaces.Enabled=true;
         try
         {
@@ -57,6 +60,10 @@ internal static class JezeroPlacesCheck
             foreach(var (w,h) in Views)
             {
                 int most=0,numbered=29;bool bounded=true,apart=true;
+                var card=LocationPopover.Card(LocationWorld.Mars,w,h);bool wide=card.Width>=JezeroPlaceStories.NarrowestCard;
+                check(wide==(w>=1280),$"the story has a column of its own only on a wide card {w}x{h}");
+                check(!wide||JezeroPlaces.All.All(p=>JezeroPlaces.Details(p,font.IsFrench).Select((t,i)=>font.Layout(t,i==0?14:12).Width).Max()<=JezeroPlaceStories.Column-21&&
+                    JezeroPlaceStories.All[p.Id].Lines(font.IsFrench).Select(t=>font.Layout(t,12)).All(t=>t.Missing==0&&t.Width<=card.Width-JezeroPlaceStories.Column-10)),$"no line of a place reaches its story, no story leaves the card {w}x{h}");
                 foreach(var id in JezeroPlaces.All.Select(p=>(MarsSite?)p.Id).Prepend(null))
                 {
                     var view=sample with {Width=w,Height=h,Selected=id};

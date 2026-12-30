@@ -12,9 +12,9 @@ F, G, W, H = A + "Ingenuity/DroneFlight.Rocks.cs", A + "Ingenuity/DroneFlight.cs
 C, S, N = A + "Ingenuity/RoverDrive.Climb.cs", A + "Ingenuity/RoverSuspension.cs", A + "Ingenuity/RoverDrive.Wheels.cs"
 faults = [
     ("the list misses the first stones", T, "mesh.Skip(firstRockVertex)", "mesh.Skip(firstRockVertex + 6000)"),
-    ("the buried part counts as height", R, "if (ground(p.X, -p.Z) is { } g) height = MathF.Max(height, p.Y - g);", "height = high.Y - low.Y;"),
-    ("only rocks of 25 cm stop the rover", D, "new(.05f, .15f, LargestGap)", "new(.25f, .15f, .25f)"),
-    ("every pebble stops it", D, "new(.05f, .15f, LargestGap)", "new(.05f, 0, LargestGap)"),
+    ("the buried part counts as height", R, "if (ground(p.X, -p.Z) is { } g) height = MathF.Max(height, p.Y - g);\n                }\n\n            if (!float.IsFinite(low.X + low.Y + low.Z + high.X + high.Y + high.Z)) throw new InvalidDataException(\"A stone", "height = high.Y - low.Y;\n                }\n\n            if (!float.IsFinite(low.X + low.Y + low.Z + high.X + high.Y + high.Z)) throw new InvalidDataException(\"A stone"),
+    ("only rocks of 25 cm stop the rover", D, "new(.05f, .15f, LargestGap, .05f)", "new(.25f, .15f, .25f, .05f)"),
+    ("every pebble stops it", D, "new(.05f, .15f, LargestGap, .05f)", "new(.05f, 0, LargestGap, .05f)"),
     ("only the end of a step is looked at", D, "Math.Max(1, (int)MathF.Ceiling((Vector2.Distance(from, to)", "Math.Min(1, (int)MathF.Ceiling((Vector2.Distance(from, to)"),
     ("a refused turn still turns", D, "            if (block != RoverBlock.None) return block;\n        }\n\n        Roll(", "            if (block != RoverBlock.None) { Heading = heading; return block; }\n        }\n\n        Roll("),
     ("the wheels move on while the body is refused", D, "            if (block != RoverBlock.None) return block;\n        }\n\n        Roll(", "            if (block != RoverBlock.None) { Motion = _fromParked * pose; return block; }\n        }\n\n        Roll("),
@@ -94,6 +94,20 @@ faults = [
     ("climbing comes with the rocks", S, "Enabled => RobotSwitches.On(Variable)", "Enabled => RobotSwitches.On(SolidRocks.Variable)"),
     ("the walker's switch is the drone's", R, "RobotSwitches.On(RobotSwitches.Walker)", "RobotSwitches.On(RobotSwitches.Drone)"),
     ("one switch out is not kept out", R, '        _ => false,\n    };\n}', '        _ => Environment.GetEnvironmentVariable(All) == "1",\n    };\n}'),
+    ("only the high part of a dune is kept", R, "if (height > 0) pieces.Add", "if (height > .25f) pieces.Add"),
+    ("a dune stops the rover like a rock", C, "RoverSuspension.Highest, float.PositiveInfinity)", "RoverSuspension.Highest, 0)"),
+    ("no wheel feels a dune", R, "rock.Sand ? rock.Height >= Sand : rock.Name", "rock.Sand ? false : rock.Name"),
+    ("a dune over 30 cm stops the rover", C, "HighestDune = .6f", "HighestDune = .3f"),
+    ("any dune is gone over", C, "HighestDune = .6f", "HighestDune = 6f"),
+    ("a rover parked on a stone or a dune stays in it", D, "if (Suspension is not null) StandOnThem();", ""),
+    ("only a dune lifts the parked rover", C, "(ReadOnlySpan<bool>)[false, true]", "(ReadOnlySpan<bool>)[true]"),
+    ("a stone it can't stand on keeps it in the dune", C, "(ReadOnlySpan<bool>)[false, true]", "(ReadOnlySpan<bool>)[false]"),
+    ("a parked rover is put on any stone or wall", C, "(!onlySand && rock.Name is null && rock.Height <= LargestGap)", "!onlySand"),
+    ("the walker wades through the dunes", W, "Rocks?.Top(x, z, sand: true) is { } sand ? MathF.Max(ground, sand) : ground", "ground"),
+    ("the walker steps onto every stone", R, "if ((sand && !rock.Sand) || x", "if (x"),
+    ("a dune is called a rock", R, 'Sand ? "dune" : french', 'Sand && !french ? "rock" : french'),
+    ("Ingenuity lands in a dune", F, "new(.05f, 0, .05f, .05f)", "new(.05f, 0, .05f, 9f)"),
+    ("the dunes are there by default", A + "Sites/SiteStones.cs", "Dunes => RobotSwitches.On(DunesVariable)", 'Dunes => Environment.GetEnvironmentVariable(DunesVariable) != "0"'),
 ]
 
 def run(slot, jobs):

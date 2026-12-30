@@ -126,7 +126,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     public VulkanRenderer(GlfwWindow window, TerrainShaders shaders, VkSampleCountFlags samples = SceneMultisampling.Off, WeatherMotion? weatherMotion = null)
     {
         sceneSamples = samples;
-        hdrEnabled=HdrComposite.Parse(Environment.GetEnvironmentVariable(HdrComposite.Variable),samples);
+        hdrEnabled=HdrComposite.Parse(Environment.GetEnvironmentVariable(HdrComposite.Variable),Environment.GetEnvironmentVariable(HdrComposite.ClearVariable),samples);
         var glfwExtensions = Glfw.GetRequiredInstanceExtensions(out var extensionCount);
         var extensions = new HashSet<string>();
         for (var i = 0; i < extensionCount; i++)
@@ -160,7 +160,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         var gpuProperties=physical.GetProperties();
         Console.WriteLine($"GPU type {gpuProperties.DeviceType}; Vulkan physical device {VulkanApiPolicy.Version.Decode(gpuProperties.ApiVersion)}; effective core API {VulkanApiPolicy.Effective(api,gpuProperties.ApiVersion)}");
         var rockMode=RockIndirectPlan.Parse(Environment.GetEnvironmentVariable(RockIndirectPlan.Variable));
-        if (MultisamplingRefusal(physical, samples) is { } refusal)
+        if (MultisamplingRefusal(physical, samples, hdrEnabled ? HdrComposite.Format : ColorFormat) is { } refusal)
         {
             instance.DestroySurfaceKHR(surface, null);
             instance.Dispose();
@@ -210,7 +210,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             throw new NotSupportedException("The window offers no sRGB BGRA format");
         }
 
-        renderPass = hdrEnabled?CreateHdrScenePass(device):CreateRenderPass(device, samples);
+        renderPass = hdrEnabled?CreateHdrScenePass(device,samples):CreateRenderPass(device, samples);
         InitializeHdrComposite();
         CreateSwapchain(physical.GetSurfaceCapabilitiesKHR(surface));
 
@@ -601,6 +601,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             cb.PushConstants(layout, VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, offset: 0, new ReadOnlySpan<byte>(&push, sizeof(TerrainPush)));
         }
 
+        // Labels and map share one depth and the first drawn stays: the open catalogue map goes first, the scene's notice behind it. HDR already does so.
+        if(JezeroPlaces.Enabled&&LocationMapOpen&&!hdrEnabled&&moonDestination is null)DrawMarsHud(cb);
         DrawMeshes(cb, push, sceneColor: true);
         if (moonDestination is null && materialHelicopter is not null && !Wireframe && (sampledFlight is null || flightMaterialParts is null))
         {
@@ -807,7 +809,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         device.GetSwapchainImagesKHR_Write(swapchain, images);
 
         CreateSceneColor();
-        depthImage = device.CreateImage(DepthImage(extent.Width, extent.Height) with { Samples = sceneSamples }, null);
+        depthImage = device.CreateImage(DepthImage(extent.Width, extent.Height) with { Samples = WindowMultisampled ? sceneSamples : SceneMultisampling.Off }, null);
         depthMemory = device.AllocateMemory(physical, depthImage, VkMemoryPropertyFlags.DeviceLocalBit, null);
         device.BindImageMemory(depthImage, depthMemory, ByteSize.Zero);
         depthView = device.CreateImageView(View(depthImage, DepthFormat, VkImageAspectFlags.DepthBit), null);
@@ -819,12 +821,12 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         for (var i = 0; i < images.Length; i++)
         {
             views[i] = device.CreateImageView(View(images[i], ColorFormat, VkImageAspectFlags.ColorBit), null);
-            attached[0] = Multisampled ? sceneColorView : views[i];
+            attached[0] = WindowMultisampled ? sceneColorView : views[i];
             attached[2] = views[i]; // read only when multisampled
             framebuffers[i] = device.CreateFramebuffer(new VkFramebufferCreateInfo
             {
                 RenderPass = DisplayPass,
-                AttachmentCount = Multisampled ? 3 : 2,
+                AttachmentCount = WindowMultisampled ? 3 : 2,
                 Attachments = attached,
                 Width = extent.Width,
                 Height = extent.Height,
@@ -1030,7 +1032,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     /// A mesh pipeline uses its pass's sample count. Without a fragment shader it writes biased shadow depths at 1x.
     /// addLight adds light; veil also dims what is behind by its alpha. Neither writes depth.
     /// </summary>
-    private VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill, bool addLight=false, bool veil=false, bool instancePose=false, bool fictionalSurface=false,bool vertexless=false)
+    private VkPipeline Pipeline(Device device, VkPipelineLayout layout, VkRenderPass renderPass, VkShaderModule vertex, VkShaderModule? fragment, VkPolygonMode polygons = VkPolygonMode.Fill, bool addLight=false, bool veil=false, bool instancePose=false, bool fictionalSurface=false,bool vertexless=false,bool oneSample=false)
     {
         if(instancePose&&fictionalSurface||vertexless&&(instancePose||fictionalSurface))throw new ArgumentException("Exclusive vertex binding variants.");
         var entry = "main"u8;
@@ -1079,7 +1081,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
                 DepthBiasConstantFactor = 2f,
                 DepthBiasSlopeFactor = 2.5f,
             };
-            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = SceneMultisampling.PipelineSamples(fragment is not null, sceneSamples) };
+            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = SceneMultisampling.PipelineSamples(fragment is not null && !oneSample, sceneSamples) };
             var depth = new VkPipelineDepthStencilStateCreateInfo { DepthTestEnable = true, DepthWriteEnable = !(addLight || veil), DepthCompareOp = VkCompareOp.Less };
             var blendAttachment = new VkPipelineColorBlendAttachmentState
             {

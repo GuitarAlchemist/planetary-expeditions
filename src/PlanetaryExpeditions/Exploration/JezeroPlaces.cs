@@ -23,7 +23,7 @@ internal static class JezeroPlaces
     public const string SourceSha="c336803fb415315ebc4a7d9adc4e7db64a9c79286e3aacb871cff8d4a2742319";
     public static bool Enabled { get; internal set; }=Environment.GetEnvironmentVariable(Variable)=="1";
     /// <summary>Vertices kept for the whole Mars HUD when the catalogue is on. The renderer refuses to draw past its capacity.</summary>
-    internal const int HudCapacity=131072;
+    internal const int HudCapacity=163840;
     // Accepted for display only, in local approximate Mars metres from the landing waypoint.
     internal const float West=-15000,East=1400,South=-1500,North=4100;
 

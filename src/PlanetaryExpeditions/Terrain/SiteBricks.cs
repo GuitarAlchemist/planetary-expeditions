@@ -28,7 +28,7 @@ internal sealed class SiteBricks
         "SITE_SKY_LIGHT", "SITE_ROUGH", "SITE_SHEEN", "SITE_PEBBLES", "SITE_PEBBLE_SHARE", "SITE_PEBBLE_FROM"];
     // Newer settings. A folder that does not name them keeps the picture it had.
     internal static readonly string[] Newer = ["SITE_STONE_GRAIN", "SITE_STONE_FLUTES", "SITE_FLUTES_TOWARDS", "SITE_STONE_SKIRT", "SITE_STONE_TAIL", "SITE_TAIL_TOWARDS",
-        "SITE_BEDS", "SITE_BED_DIP", "SITE_BED_TOWARDS", "SITE_GRAVEL", "SITE_CHIPS", "SITE_BOUNCE", "SITE_CLEAN_SAND", "SITE_FOOT_SKY", "SITE_SKY_SIDE"];
+        "SITE_BEDS", "SITE_BED_DIP", "SITE_BED_TOWARDS", "SITE_GRAVEL", "SITE_CHIPS", "SITE_BOUNCE", "SITE_CLEAN_SAND", "SITE_FOOT_SKY", "SITE_SKY_SIDE", "SITE_RIPPLE_FAR", "SITE_STONE_SUNK", "SITE_GRAVEL_CALM", "SITE_KEEP_MEAN", "SITE_SHADE_CALM", "SITE_PEBBLE_PLANE", "SITE_PEBBLED", "SITE_SOIL_RELIEF", "SITE_COBBLES", "SITE_POLYGONS"];
     internal static readonly string[] Colors = ["SITE_SAND", "SITE_ROCK", "SITE_BARE", "SITE_DUSTY"];
     private static readonly string[] Steps = ["soil-color", "large-ripples", "slabs", "small-ripples", "stones", "far-soil"];
 
@@ -39,6 +39,8 @@ internal sealed class SiteBricks
     /// <summary>Everything a live change leaves alone: tile, files, shapes and the constants tied to them.</summary>
     public required string Kept { get; init; }
     public required string Glsl { get; init; }
+    /// <summary>What the place asks its SITE_GAIN to be multiplied by, live changes included. 1: the brightness read from orbit, as everywhere.</summary>
+    public float Exposure { get; private init; } = 1;
     public required Map Near { get; init; }
     public required Map Far { get; init; }
     public required Map StoneCells { get; init; }
@@ -58,9 +60,12 @@ internal sealed class SiteBricks
     }
 
     /// <summary>From files that are held open and known to the byte, the description among them. None is read again from the disk.</summary>
-    public static SiteBricks Load(PinnedFolder held, string tileSha256)
+    public static SiteBricks Load(PinnedFolder held, string tileSha256, float exposure = 1) => Load(held, held.Bytes(SitePins.SiteFile), tileSha256, exposure);
+
+    /// <summary>The same with the description apart, so that a check can hand over one that is wrong about files that are right.</summary>
+    internal static SiteBricks Load(PinnedFolder held, byte[] description, string tileSha256, float exposure = 1)
     {
-        using var file = JsonDocument.Parse(held.Bytes(SitePins.SiteFile));
+        using var file = JsonDocument.Parse(description);
         var root = file.RootElement;
         string Text(string name) => root.GetProperty(name).GetString() ?? throw new InvalidDataException($"site bricks: {name} is missing");
         if (Text("schema") != Schema) throw new InvalidDataException("site bricks: unknown schema");
@@ -87,9 +92,23 @@ internal sealed class SiteBricks
         var (cells, shapes) = (Texture("stones.rgba16f"), root.GetProperty("shapes").GetArrayLength() - 1);
         if (constants.GetProperty("SITE_STONE_SLOTS").GetSingle() is not (1 or 2 or 3) || cells.Size / 48 is var across && cells.Layers < 6 + ((shapes + (across * across) - 1) / (across * across)))
             throw new InvalidDataException("site bricks: the map of stones does not hold the shapes it names");
-        return new SiteBricks { Id = Text("id"), Kept = Keep(root), Glsl = glsl, Near = Texture("near.rgba16f"), Far = Texture("far.rgba16f"), StoneCells = cells, Stones = stones,
+        var made = new SiteBricks { Id = Text("id"), Kept = Keep(root), Glsl = Exposed(glsl, exposure), Exposure = exposure, Near = Texture("near.rgba16f"), Far = Texture("far.rgba16f"), StoneCells = cells, Stones = stones,
             Dunes = files.TryGetProperty("dunes.f32", out _) && stones.Length > 0 ? Heap(Floats(Bytes("dunes.f32"), DuneFloats), null) : [],
             Ledges = files.TryGetProperty("ledges.f32", out _) && stones.Length > 0 ? Heap(Floats(Bytes("ledges.f32"), LedgeFloats), 6) : [] };
+        if (stones.Length == 0) return made; // stopped before the stones: nothing of them was read
+        // Triangles as they are drawn: for the two files of the stones, once every stone is set down.
+        Counted("stones.f32", stones);
+        Counted("stone-shapes.f32", stones);
+        if (made.Dunes.Length > 0) Counted("dunes.f32", made.Dunes);
+        if (made.Ledges.Length > 0) Counted("ledges.f32", made.Ledges);
+        return made;
+
+        // The picture never depended on these numbers. Whoever reads them without the app does.
+        void Counted(string name, Vertex[] drawn)
+        {
+            if (!files.TryGetProperty(name, out var named) || !named.TryGetProperty("triangles", out var said) || said.ValueKind != JsonValueKind.Number || !said.TryGetInt32(out var count) || count != drawn.Length / 3)
+                throw new InvalidDataException($"site bricks: {name} makes {drawn.Length / 3} triangles, and its description says otherwise");
+        }
     }
 
     /// <summary>
@@ -101,7 +120,17 @@ internal sealed class SiteBricks
     {
         using var file = JsonDocument.Parse(text);
         if (Keep(file.RootElement) != Kept) throw new InvalidDataException("site bricks: only settings change while the scene runs; start again for new files");
-        return Settings(file.RootElement, out _);
+        return Exposed(Settings(file.RootElement, out _), Exposure);
+    }
+
+    // One number of the settings, multiplied where the shaders read it. At 1 not a letter changes.
+    private static string Exposed(string glsl, float exposure)
+    {
+        if (exposure == 1) return glsl;
+        const string gain = "const float SITE_GAIN = ";
+        var from = glsl.IndexOf(gain, StringComparison.Ordinal) + gain.Length;
+        var to = glsl.IndexOf(';', from);
+        return glsl[..from] + (float.Parse(glsl[from..to], CultureInfo.InvariantCulture) * exposure).ToString("0.0#####", CultureInfo.InvariantCulture) + glsl[to..];
     }
 
     private static string Keep(JsonElement root) => string.Join('\n', new[] { "schema", "id", "units", "frame", "tileSha256", "files", "shapes", "soil" }

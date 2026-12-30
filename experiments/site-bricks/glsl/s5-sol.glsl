@@ -60,7 +60,7 @@ vec3 soilAround(vec2 p)
 {
     if (SITE_BOUNCE <= 0.0) return mix(SITE_SAND, SITE_ROCK, 0.3);
     SiteRead s; vec4 read = textureLod(siteTone, SITE_AT(p / (2.0 * SITE_HALF) + 0.5), 3.0);
-    s.inside = 1.0; s.hollow = 0.0; s.tone = read.r; s.rock = read.g;
+    s.inside = 1.0; s.hollow = 0.0; s.dune = 0.0; s.tone = read.r; s.rock = read.g;
     vec3 c = mix(sandColor(s), rockColor(s), s.rock);
     return mix(c, hueOf(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.6 + 0.45 * dustOf(s.tone)), SITE_TINT);
 }
@@ -124,6 +124,54 @@ vec3 stripBand(vec2 p, vec2 turn, vec2 shift, vec2 dx, vec2 dy, float cell)
                  + turnedBand(p + 0.125 * along, turn, shift, width, cell) + turnedBand(p + 0.375 * along, turn, shift, width, cell));
 }
 
+// SITE_PEBBLED: the finest crumbs, 4 to 10 mm, too small to be stood up one by one: a pale spot each, rounded for the light. Returns how much of the
+// pixel they take, 0.09 of the ground on the mean, and adds their slope. INVENTED, but for the look of the photo named in s3-cailloux.glsl.
+float crumbsAt(vec2 p, float print, float share, inout vec2 slope)
+{
+    float cover = 0.0, seen = 1.0 - smoothstep(0.0018, 0.0045, print);
+    float strewn = clamp(0.58 + 1.5 * turnedBand(p, vec2(0.71, 0.70), vec2(2.3, -9.1), 0.0, 1.3).x + 0.9 * turnedBand(p, vec2(-0.55, 0.83), vec2(5.9, 7.7), 0.0, 0.31).x, 0.10, 1.0);
+    for (int k = 0; k < 2; k++)
+    {
+        float side = k == 0 ? 0.0135 : 0.0215; vec2 grid = p / side + (k == 0 ? vec2(3.7, 8.3) : vec2(-6.9, 1.1)); ivec2 cell = ivec2(floor(grid));
+        vec4 a = pebbleDice(cell, uint(k) + 71u);
+        if (a.w > strewn) continue;
+        float r = side * mix(0.17, 0.27, a.z) , turn = 6.2832 * fract(a.z * 13.7), flat_ = 0.62 + 0.3 * fract(a.w * 17.3);
+        vec2 d = (grid - vec2(cell) - 0.5 - 0.44 * (a.xy - 0.5)) * side, c = vec2(cos(turn), sin(turn)), o = vec2(dot(d, c), dot(d, vec2(-c.y, c.x)) / flat_) / r;
+        float away = max(max(abs(o.x), abs(o.y)), 0.76 * (abs(o.x) + abs(o.y))), in_ = 1.0 - smoothstep(1.0 - clamp(print / r, 0.1, 0.9), 1.0 + clamp(print / r, 0.1, 0.9), away);
+        slope -= seen * share * in_ * 0.55 * (o.x * c + o.y * vec2(-c.y, c.x) / flat_) * min(away, 1.0);
+        cover = max(cover, in_ * (0.55 + 0.75 * a.x));
+    }
+    return share * mix(0.09, cover, seen);
+}
+
+// SITE_POLYGONS: width in metres of the ground's polygons, 0 where there are none. PUBLISHED for Phoenix: 3 to 6 m
+// (Mellon and others 2008, Periglacial landforms at the Phoenix landing site). Only its abstract was read: it gives no relief. Where each one lies, its outline and the depth of 1 to 9 cm drawn here are INVENTED. For the light only.
+// Gives the slope (xy) and how deep in a trough p is, 0 to 1 (z).
+vec3 polygonTroughs(vec2 p, float across)
+{
+    float keep = 1.0 - smoothstep(0.12, 0.45, across);
+    if (keep <= 0.0) return vec3(0.0);
+    p += 0.35 * vec2(looseBand(p, vec2(2.1, 4.3), 0.0, 1.9).x, looseBand(p, vec2(-6.1, 0.7), 0.0, 2.3).x);
+    vec2 grid = p / SITE_POLYGONS; ivec2 home = ivec2(floor(grid)); vec2 own = vec2(0.0); float least = 9.0;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++)
+    {
+        ivec2 c = home + ivec2(x, y); vec2 at = vec2(c) + 0.5 + 0.72 * (pebbleDice(c, 57u).xy - 0.5) - grid; float d = dot(at, at);
+        if (d < least) { least = d; own = at; }
+    }
+    float edge = 9.0; vec2 to = vec2(1.0, 0.0);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++)
+    {
+        ivec2 c = home + ivec2(x, y); vec2 at = vec2(c) + 0.5 + 0.72 * (pebbleDice(c, 57u).xy - 0.5) - grid, apart = at - own;
+        if (dot(apart, apart) < 1e-5) continue;
+        vec2 way = normalize(apart); float d = dot(0.5 * (own + at), way);
+        if (d < edge) { edge = d; to = way; }
+    }
+    float away = edge * SITE_POLYGONS, wide = 0.46 + 0.24 * looseBand(p, vec2(9.3, 3.1), 0.0, 3.7).x, deep = max(0.050 + 0.075 * looseBand(p, vec2(0.9, 7.7), 0.0, 4.1).x, 0.006);
+    float in_ = exp(-(away * away) / (wide * wide));
+    // The dome: highest in the middle, a slope that grows towards the trough.
+    return keep * vec3(-to * (2.0 * deep * away / (wide * wide) * in_ + 0.018 * smoothstep(0.55, 0.0, edge)), in_);
+}
+
 vec3 siteGround(vec3 n, vec3 toSun, float visibility, float sky)
 {
     if (isStone(vColor)) return standingStone(n, toSun, visibility, sky);
@@ -160,9 +208,40 @@ vec3 siteGround(vec3 n, vec3 toSun, float visibility, float sky)
         vec3 rough = stripBand(p, vec2(0.94, -0.34), vec2(-3.9, 6.1), dx, dy, 0.19);
         float pits = rock.solid * smoothstep(0.20, 0.38, turnedBand(p, vec2(0.43, 0.90), vec2(8.7, 2.9), print, 0.055).x);
         float crumbs = 1.0 - SITE_CLEAN_SAND * (1.0 - smoothstep(0.15, 0.60, s.rock)); // sand the wind moves is sorted: no crumbs in it, only its ripples
-        slope += (1.0 - rock.solid) * crumbs * (0.0040 * grit.yz + 0.0018 * dust.yz) + rock.solid * (0.0065 * grit.yz + 0.0022 * dust.yz + 0.016 * rough.yz); // grains, crumbs and a worn, pitted rock, invented
-        sand = mix(sand, hueOf(dot(sand, weigh) * (1.0 - 0.13 * s.hollow + 0.22 * wide * crumbs + 0.20 * hand * crumbs + 0.16 * fine * crumbs + 0.20 * grit.x * crumbs + 0.16 * dust.x * crumbs), soil), SITE_TINT);
-        stone = mix(stone, hueOf(dot(stone, weigh) * (1.0 + 0.30 * hand + 0.30 * fine + 0.34 * grit.x + 0.22 * dust.x + 0.30 * rough.x) * (1.0 - 0.30 * pits), coat), SITE_TINT);
+        // SITE_KEEP_MEAN: the photo's tone, read at 1 m, already holds what is darker in a hollow and what small pits take away. 0: both were
+        // taken off twice. 1: a hollow changes the soil's hue only, and the pits are drawn around their own mean (0.106 where they show whole).
+        float once = 1.0 - SITE_KEEP_MEAN, usual = SITE_KEEP_MEAN * rock.solid * 0.106 * pow(max((0.57 - smoothstep(0.35, 1.0, print / 0.055)) / 0.57, 0.0), 1.6);
+        // SITE_PEBBLED: the grit above is drawn on squares, and low sun wove them into a cloth. Fine soil instead, uneven at 1, 3 and 9 cm. INVENTED.
+        vec2 soilGrain = 0.0040 * grit.yz + 0.0018 * dust.yz;
+        float crumb = 0.0; vec2 crumbSlope = vec2(0.0);
+        if (SITE_PEBBLED > 0.0)
+        {
+            vec3 low = looseBand(vec2(0.80 * p.x - 0.60 * p.y, 0.60 * p.x + 0.80 * p.y), vec2(9.1, 1.7), print, 0.029), small = looseBand(p, vec2(3.7, 8.3), print, 0.0105);
+            crumb = SITE_PEBBLED * (1.0 - 0.8 * s.dune);
+            if (print < 0.0045) crumb = crumbsAt(p, print, crumb, crumbSlope); else crumb *= 0.09;
+            soilGrain = crumbSlope + mix(soilGrain, 0.00040 * small.yz + 0.0010 * vec2(0.80 * low.y + 0.60 * low.z, 0.80 * low.z - 0.60 * low.y) + 0.0034 * looseBand(p, vec2(-5.3, 6.1), print, 0.088).yz, SITE_PEBBLED);
+        }
+        slope += (1.0 - rock.solid) * crumbs * soilGrain + rock.solid * (0.0065 * grit.yz + 0.0022 * dust.yz + 0.016 * rough.yz); // grains, crumbs and a worn, pitted rock, invented
+        sand = mix(sand, hueOf(dot(sand, weigh) * (1.0 - 0.13 * once * s.hollow + 0.22 * wide * crumbs + 0.20 * hand * crumbs + 0.16 * fine * crumbs + 0.20 * grit.x * crumbs + 0.16 * dust.x * crumbs), soil), SITE_TINT);
+        sand *= (1.0 + 0.75 * crumb) / (1.0 + 0.068 * SITE_PEBBLED * (1.0 - 0.8 * s.dune)); // the pale crumbs, around the same mean
+        stone = mix(stone, hueOf(dot(stone, weigh) * (1.0 + 0.30 * hand + 0.30 * fine + 0.34 * grit.x + 0.22 * dust.x + 0.30 * rough.x) * (1.0 - 0.30 * (pits - usual)), coat), SITE_TINT);
+    }
+    if (SITE_POLYGONS > 0.0)
+    {
+        vec3 trough = polygonTroughs(p, mix(min(length(dx), length(dy)), max(length(dx), length(dy)), 0.35));
+        slope += (1.0 - 0.8 * rock.solid) * trough.xy; sand *= 1.0 - 0.07 * trough.z;
+    }
+    // SITE_SOIL_RELIEF: the survey says nothing below a metre or two, so the soil between the stones lay as flat as a sheet. Swells and hollows of 0.2 to 5 m,
+    // each about 8 % as high as it is wide, for the light only; fine dust stays on the crests, coarser and darker grains in the hollows. INVENTED.
+    if (SITE_SOIL_RELIEF > 0.0)
+    {
+        float print = max(length(dx), length(dy)), least = min(length(dx), length(dy)), seenAs = mix(least, print, 0.35);
+        vec2 q = vec2(0.86 * p.x - 0.51 * p.y, 0.51 * p.x + 0.86 * p.y);
+        vec3 a = looseBand(p, vec2(2.7, 5.1), seenAs, 0.23), b = looseBand(q, vec2(-7.7, 3.9), seenAs, 0.61), c = looseBand(p, vec2(8.9, -4.3), seenAs, 1.7), d = looseBand(q, vec2(1.3, 6.7), seenAs, 4.7);
+        vec2 turned = 0.050 * b.yz + 0.34 * d.yz;
+        float calm = clamp(0.75 + 1.1 * looseBand(p, vec2(5.7, 0.9), 0.0, 11.0).x, 0.25, 1.2) * SITE_SOIL_RELIEF * (1.0 - 0.85 * rock.solid) * (1.0 - 0.7 * s.dune);
+        slope += calm * (0.019 * a.yz + 0.13 * c.yz + vec2(0.86 * turned.x + 0.51 * turned.y, 0.86 * turned.y - 0.51 * turned.x));
+        sand *= 1.0 + calm * (0.12 * a.x + 0.20 * b.x + 0.24 * c.x + 0.14 * d.x);
     }
     vec3 material = mix(sand, stone, rock.solid);
     // SITE_FINE: grains of 5, 2 and 1 mm, for a camera close to the ground or a zoom. Each goes before it is a pixel wide. INVENTED.
@@ -171,6 +250,7 @@ vec3 siteGround(vec3 n, vec3 toSun, float visibility, float sky)
     {
         vec3 g1 = turnedBand(p, vec2(0.81, 0.59), vec2(1.9, -7.3), close, 0.0052), g2 = turnedBand(p, vec2(-0.53, 0.85), vec2(-4.1, 2.7), close, 0.0021), g3 = turnedBand(p, vec2(0.17, 0.985), vec2(6.3, 3.1), close, 0.0009);
         float grain = smoothstep(0.14, 0.36, g1.x) * (1.0 - smoothstep(0.0021, 0.0050, close)); // coarser grains, standing out of the fine soil
+        if (SITE_PEBBLED > 0.0) g1.yz *= 1.0 - 0.75 * SITE_PEBBLED * (1.0 - rock.solid); // drawn on squares too
         slope += SITE_FINE * mix(0.0015 * g1.yz + 0.0006 * g2.yz + 0.00026 * g3.yz, 0.0019 * g1.yz + 0.0008 * g2.yz + 0.00026 * g3.yz, rock.solid);
         material *= 1.0 + SITE_FINE * (0.16 * g1.x + 0.13 * g2.x + 0.10 * g3.x + 0.16 * grain * (g2.x + 0.15) * (1.0 - rock.solid));
     }
@@ -180,6 +260,7 @@ vec3 siteGround(vec3 n, vec3 toSun, float visibility, float sky)
     // Where sand gathers: dark in the photo, low in the relief. The two are read; that ripples follow them is a guess.
     float gathers = clamp(0.54 + 1.25 * (1.0 - s.tone) + 0.55 * s.hollow - 0.9 * s.rock + 0.35 * turnedBand(p, vec2(0.55, -0.83), vec2(1.7, 4.3), 0.0, 3.7).x, 0.0, 1.0);
     float sandy = mix((1.0 - rock.solid) * (1.0 - 0.75 * smoothstep(0.1, 0.5, s.rock)) * mix(smoothstep(0.02, 0.20, turnedBand(p, vec2(0.55, -0.83), vec2(1.7, 4.3), 0.0, 3.7).x), 1.0, SITE_SMALL_RIPPLES), (1.0 - rock.solid) * gathers, SITE_RIPPLE_REACH);
+    if (SITE_PEBBLED > 0.0) sandy *= mix(1.0, s.dune, SITE_PEBBLED); // the soil between the dunes shows none on the photos
     vec4 small = sandRipples(p, dx, dy, sandy, toSun);
     material *= 1.0 + small.z;
     slope += small.xy;
@@ -205,11 +286,13 @@ vec3 siteGround(vec3 n, vec3 toSun, float visibility, float sky)
     if (SITE_STEP >= 4 && SITE_PEBBLES > 0.0)
     {
         float sunHere = visibility;
-        Pebbles few = pebbles(p, n, siteView(), toSun, s.rock, min(length(dx), length(dy)));
+        Pebbles few = pebbles(p, drawnPlane(n, vPos), siteView(), toSun, s.rock, s.dune, min(length(dx), length(dy)));
         visibility *= few.lit; rock.open *= few.open;
         vec3 soil = siteLit(material, SITE_SKY_LIGHT > 0.0 ? normal : n, normal, toSun, siteView(), visibility, rock.open, material, 0.0, large);
         if (few.cover <= 0.0) return SITE_GAIN * soil;
-        vec3 lit = stoneFace(few.face, few.normal, rockColor(s) * (0.62 + 0.55 * few.tone), close, toSun, siteView(), sunHere, 0.5 + 0.5 * few.normal.y, 0.35); // dust as pale as the soil around made a small stone look like a hollow
+        vec3 own = rockColor(s) * (0.62 + 0.55 * few.tone);
+        if (SITE_PEBBLED > 0.0) own = mix(own, hueOf(dot(sand, weigh) * (0.85 + 1.15 * few.tone * few.tone), 0.15 + 0.6 * fract(few.tone * 7.3)), SITE_PEBBLED);
+        vec3 lit = stoneFace(few.face, few.normal, own, close, toSun, siteView(), sunHere, 0.5 + 0.5 * few.normal.y, 0.35); // dust as pale as the soil around made a small stone look like a hollow
         return SITE_GAIN * mix(soil, lit, few.cover);
     }
     return SITE_GAIN * siteLit(material, SITE_SKY_LIGHT > 0.0 ? normal : n, normal, toSun, siteView(), visibility, rock.open, material, 0.0, large);

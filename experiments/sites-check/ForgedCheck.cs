@@ -13,7 +13,7 @@ internal static class ForgedCheck
     public static void Rules(Action<string, bool, string> check)
     {
         var all = SitePins.All;
-        var wanted = SiteCatalog.All.Where(e => e.Id is not "valles-candor").Select(e => e.Id == "jezero-delta" ? e.Folder : e.Folder + "/briques").ToArray();
+        var wanted = SiteCatalog.All.Where(e => e.Id is not "valles-candor").Select(e => e.Id is "jezero-delta" or "jezero-sol-709" ? e.Folder : e.Folder + "/briques").ToArray();
         check("every place with bricks has its files known to the byte, descriptions included", wanted.All(w => all.TryGetValue(w, out var files) && files.Any(f => f.Name == SitePins.SiteFile)), $"{all.Count} folders, {all.Sum(f => f.Value.Length)} files");
         check("every known file has a plain name, a length and a whole fingerprint", all.Values.SelectMany(f => f).All(f => Path.GetFileName(f.Name) == f.Name && f.Forms is [{ Bytes: > 0, Sha256.Length: 64 }]) && all.Values.All(f => f.Select(x => x.Name).Distinct().Count() == f.Length), "");
 
@@ -57,12 +57,14 @@ internal static class ForgedCheck
     /// <summary>With the measured places: forged as somebody would who knows how the files refer to each other.</summary>
     public static void Places(string places, Action<string, bool, string> check)
     {
-        foreach (var id in new[] { "jezero-delta", "viking1", "gale-namib", "argyre-galle", "hellas-rubans", "olympus-pangboche" })
+        var links = MayLink();
+        if (!links) Console.WriteLine("NOT_RUN links in place of files and folders: this account may not make any (Windows asks for a right). The other forgeries go on.");
+        foreach (var id in new[] { "jezero-delta", "viking1", "gale-namib", "argyre-galle", "hellas-rubans", "olympus-pangboche", "insight", "victoria", "jezero-sol-709" })
         {
             var entry = SiteCatalog.All.Single(e => e.Id == id);
             var from = Path.GetFullPath(Path.Combine(places, entry.Folder));
-            var bricks = id == "jezero-delta" ? "" : "briques";
-            var tile = id switch { "jezero-delta" => "relief.json", "olympus-pangboche" => null, _ => id + ".json" };
+            var bricks = id is "jezero-delta" or "jezero-sol-709" ? "" : "briques";
+            var tile = id switch { "jezero-delta" or "jezero-sol-709" => "relief.json", "olympus-pangboche" => null, _ => id + ".json" };
             var site = Path.Combine(bricks, SitePins.SiteFile);
             var taken = new List<string>();
             var tried = 0;
@@ -109,12 +111,12 @@ internal static class ForgedCheck
                 File.WriteAllBytes(file, bytes);
                 Json(Path.Combine(c, site), j => j["files"]!["stones.f32"]!["sha256"] = Convert.ToHexStringLower(SHA256.HashData(bytes)));
             });
-            Try("a map that is a link to the right file", [Path.Combine(bricks, "far.rgba16f")], c =>
+            if (links) Try("a map that is a link to the right file", [Path.Combine(bricks, "far.rgba16f")], c =>
             {
                 File.Delete(Path.Combine(c, bricks, "far.rgba16f"));
                 File.CreateSymbolicLink(Path.Combine(c, bricks, "far.rgba16f"), Path.Combine(from, bricks, "far.rgba16f"));
             });
-            if (bricks != "") Try("bricks behind a link to the right folder", [bricks], c =>
+            if (links && bricks != "") Try("bricks behind a link to the right folder", [bricks], c =>
             {
                 Directory.Delete(Path.Combine(c, bricks), true);
                 Directory.CreateSymbolicLink(Path.Combine(c, bricks), Path.Combine(from, bricks));
@@ -122,8 +124,22 @@ internal static class ForgedCheck
             Whole();
             var whole = !Refused(() => _ = entry.Load(copy).Near.Length);
             Directory.Delete(copy, true); // the new folder only
-            check($"{id}: forged files that agree with each other, and links, are refused; whole again, it opens", taken.Count == 0 && whole, $"{tried} forgeries{(taken.Count == 0 ? "" : ", taken: " + string.Join("; ", taken))}");
+            check($"{id}: forged files that agree with each other{(links ? ", and links," : "")} are refused; whole again, it opens", taken.Count == 0 && whole, $"{tried} forgeries{(taken.Count == 0 ? "" : ", taken: " + string.Join("; ", taken))}");
         }
+    }
+
+    // Tried once, on files of its own. An account without that right cannot run the two forgeries that need links.
+    private static bool MayLink()
+    {
+        var folder = Directory.CreateTempSubdirectory("planetary-link-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "file"), "");
+            File.CreateSymbolicLink(Path.Combine(folder, "link"), Path.Combine(folder, "file"));
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        finally { Directory.Delete(folder, true); } // the new folder only
     }
 
     /// <summary>The block to put in SitePins.cs, from a folder of places that was just made and looked at.</summary>
@@ -138,6 +154,7 @@ internal static class ForgedCheck
             {
                 var listed = JsonNode.Parse(File.ReadAllText(Path.Combine(at, SitePins.SiteFile)))!["files"]!.AsObject().Select(f => f.Key).Order(StringComparer.Ordinal).ToArray();
                 names = [.. names.Where(n => n.EndsWith(".json", StringComparison.Ordinal) || files.Any(f => f.Name == Path.ChangeExtension(n, ".json"))), SitePins.SiteFile, .. listed];
+                if (folder.EndsWith("/" + MeasuredGround.DetailFolder, StringComparison.Ordinal)) names.RemoveAll(n => !File.Exists(Path.Combine(at, n))); // the rest is the place's own, one folder up
             }
 
             foreach (var name in names)

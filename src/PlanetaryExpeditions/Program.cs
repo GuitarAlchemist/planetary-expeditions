@@ -214,7 +214,7 @@ internal static partial class Program
         {
             samples = SceneMultisampling.Parse(Environment.GetEnvironmentVariable(SceneMultisampling.Variable));
             _=VulkanApiPolicy.Select(null,Environment.GetEnvironmentVariable(VulkanApiPolicy.Variable));
-            bool hdr=HdrComposite.Parse(Environment.GetEnvironmentVariable(HdrComposite.Variable),samples);
+            bool hdr=HdrComposite.Parse(Environment.GetEnvironmentVariable(HdrComposite.Variable),Environment.GetEnvironmentVariable(HdrComposite.ClearVariable),samples);
             if(hdr&&(options.NativeCouponPath is not null||options.CouponPath is not null||options.SectorPath is not null||
                 Environment.GetEnvironmentVariable("PLANETARY_ROCK_LOOK") is "ids" or "mask"||
                 Environment.GetEnvironmentVariables().Keys.Cast<string>().Any(k=>k.StartsWith("PLANETARY_",StringComparison.OrdinalIgnoreCase)&&

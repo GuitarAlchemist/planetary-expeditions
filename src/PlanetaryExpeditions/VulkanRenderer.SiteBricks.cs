@@ -80,7 +80,7 @@ internal sealed unsafe partial class VulkanRenderer
         if (site.Stones.Length > 0) siteStones = site.Dunes.Length + site.Ledges.Length == 0 ? Upload(site.Stones) : Upload([.. site.Stones, .. site.Ledges, .. site.Dunes]) with { Dunes = site.Dunes.Length };
         siteReady = true;
         Console.WriteLine($"SITE BRICKS {site.Id}: ground read in orbital photos, {site.Stones.Length / 3} triangles of invented stones; terrain mesh, contact and walking unchanged.");
-        if (site.Dunes.Length > 0) Console.WriteLine($"SITE BRICKS {site.Id}: {site.Dunes.Length / 3} triangles of small dunes, for the eye only; nothing touches them.");
+        if (site.Dunes.Length > 0) Console.WriteLine($"SITE BRICKS {site.Id}: {site.Dunes.Length / 3} triangles of small dunes{(SiteStones.Dunes ? "" : ", for the eye only; nothing touches them")}.");
         if (site.Ledges.Length > 0) Console.WriteLine($"SITE BRICKS {site.Id}: {site.Ledges.Length / 3} triangles of ledges, for the eye only; nothing touches them.");
     }
 

@@ -123,9 +123,10 @@ internal static class ReaderCheck
         foreach (var entry in SiteCatalog.All)
         {
             var folder = Path.GetFullPath(Path.Combine(places, entry.Folder));
-            var blocks = 0;
+            var (blocks, seen) = (0, new HashSet<string>());
             var clock = Stopwatch.StartNew();
-            PinnedFolder.BlockRead = (_, _) => blocks++;
+            double lastFile = 0;
+            PinnedFolder.BlockRead = (_, _) => { blocks++; lastFile = clock.Elapsed.TotalMilliseconds; };
             _ = entry.Load(folder).Near.Length;
             var whole = clock.Elapsed.TotalMilliseconds;
             PinnedFolder.BlockRead = null;

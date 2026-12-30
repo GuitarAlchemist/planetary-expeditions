@@ -10,6 +10,9 @@ namespace PlanetaryExpeditions;
 /// No file of heights changes, and nothing that measures, stands on or keeps clear of the ground knows of it.
 /// Pangboche is the same story: away from the boulders its relief agrees with neither photo at 1 to 2 m (-0.01 and -0.02), while the
 /// two photos agree with each other (0.79).
+/// Hellas goes one step further. Its survey agrees with the photos at 0.23 from 1 to 2 m, and at 0.53 from 2 to 4 m, but there the
+/// photos show ribs and ledges that are really on the ground. The noise is smoothed, and those shapes are given back their height, as
+/// told by the light on them: where they are is read, how high is worked out for a ground of one colour.
 /// </summary>
 internal static class QuietGround
 {
@@ -19,6 +22,7 @@ internal static class QuietGround
     [
         new("argyre-galle-adouci.f32", 1643524, "415aced072124069112b2532b72c4c70aa0dd312c7ed8aebc0fab766b5a9873c"),
         new("olympus-pangboche-adouci.f32", 1048576, "dd04f36d27ee0c18feb07404499f622cb9a9f12a56033d9dff92ff382e800729"),
+        new("hellas-rubans-adouci.f32", 1643524, "e9f191da90fd4ae4a454a2aa5c20909badf7bc8f90648b5dbb3553de5cb18526"),
     ];
 
     /// <summary>The metres to add, row by row from the north-west.</summary>

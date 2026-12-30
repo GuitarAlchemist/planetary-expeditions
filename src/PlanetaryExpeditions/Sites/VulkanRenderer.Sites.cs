@@ -25,6 +25,9 @@ internal sealed unsafe partial class VulkanRenderer
     // The place's air belongs to the place, whatever the ordinary scene was started with.
     private bool dustyPlace;
 
+    // How far the clear light may go here, when that is on.
+    private float placeExposure = float.PositiveInfinity;
+
     internal bool AtPlace => visited is not null;
 
     internal int ShadowTexels => shadowSize;
@@ -41,6 +44,7 @@ internal sealed unsafe partial class VulkanRenderer
         ForgetSiteBricks(); // Jezero's are kept above: a place that fails half way must not free or lose them
         (SiteTuner, texturedTerrainReady) = (null, false);
         (RockToneGain, Shadows, dustyPlace) = (1, true, scene.Look == SiteLook.Bricks && !scene.ClearAir);
+        placeExposure = PlaceExposure.AtMost(scene.Id);
         GpuMesh? near = null, around = null, sky = null;
         VkPipeline? look = null;
         try
@@ -54,13 +58,14 @@ internal sealed unsafe partial class VulkanRenderer
             {
                 _ when scene.Look == SiteLook.Plain || scene.ClearAir => ShaderSources.Compile(Path.Combine(ShaderSources.Folder, "terrain.frag"), Brutal.ShaderCApi.ShaderKind.FragmentShader),
                 SiteLook.ThinAir => PlaceAir.Fragment(ShaderSources.Folder, scene.AnchorElevation),
-                _ => PilotShaderSources.Terrain(ShaderSources.Folder, dust: false, grain: false, atmosphere: true),
+                _ => PilotShaderSources.Terrain(ShaderSources.Folder, dust: false, grain: false, atmosphere: true, cloudSky: CloudSky, skyHue: scene.Measured?.SkyHue ?? ""),
             });
             try { CardStep?.Invoke("place pipeline"); look = Pipeline(device, layout, renderPass, vertexModule, fragment); }
             finally { device.DestroyShaderModule(fragment, null); }
             if (scene.Bricks is { } bricks) SetSiteBricks(bricks);
             PlaceBytes = ((long)near.Count + (around?.Count ?? 0) + sky.Count + (siteStones?.Count ?? 0)) * sizeof(Vertex)
                 + (scene.Bricks is { } b ? b.Near.Texels.LongLength + b.Far.Texels.LongLength + b.StoneCells.Texels.LongLength : 0);
+            if (scene is { Bricks: { } under, Measured: { } measured }) PlaceBytes += SetMeasuredGround(under, measured);
             if (scene.Dress is { } dress) PlaceBytes += SetSiteDress(dress);
             visited = new(near, around, sky, look.Value, kept);
         }
@@ -83,12 +88,14 @@ internal sealed unsafe partial class VulkanRenderer
     private void Free(GpuMesh? near, GpuMesh? around, GpuMesh? sky, VkPipeline? look, BricksKept jezero)
     {
         device.WaitIdle();
+        DestroyMeasuredGround();
         DestroySiteBricks();
         DestroySiteDress();
         jezero.Textures.CopyTo(siteTextures, 0);
         (siteSampler, siteSetLayout, sitePool, siteSet, siteLayout) = (jezero.Sampler, jezero.SetLayout, jezero.Pool, jezero.Set, jezero.Layout);
         (siteGround, siteStonesLook, siteStones, siteReady, SiteTuner) = (jezero.Ground, jezero.Stones, jezero.StoneMesh, jezero.Ready, jezero.Tuner);
         (texturedTerrainReady, RockToneGain, Shadows, dustyPlace, PlaceBytes) = (jezero.LocalSoil, jezero.RockTone, jezero.Shadows, false, 0);
+        placeExposure = float.PositiveInfinity;
         Destroy(near);
         Destroy(around);
         Destroy(sky);
@@ -140,6 +147,7 @@ internal sealed unsafe partial class VulkanRenderer
     {
         if (visited is not { } place) return false;
         Draw(cb, place.Near);
+        if (measuredGround is not null) Draw(cb, measuredGround);
         if (siteStones is not null) Draw(cb, siteStones);
         if (dressStones is not null) Draw(cb, dressStones);
         return true;
@@ -160,6 +168,7 @@ internal sealed unsafe partial class VulkanRenderer
         }
 
         if (!DrawDressed(cb, push, place.Near)) Ground(push, place.Near);
+        DrawMeasuredGround(cb, push);
         if (siteReady && siteStones is not null)
         {
             BindSite(cb, push, siteStonesLook!.Value);

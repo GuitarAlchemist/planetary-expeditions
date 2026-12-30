@@ -41,11 +41,11 @@ internal static class PilotShaderSources
     public const string DirectionalSoilVariable = "PLANETARY_DIRECTIONAL_SOIL";
     public const string CloudySky="cloudySky", CloudProbe="cloudProbe", MovingCloudySky="movingCloudySky";
 
-    public static byte[] Terrain(string root,bool dust,bool grain,bool centerTap=false,bool probe=false,bool shift=false,bool soil=false,bool relief=false,bool atmosphere=false,string? cloudSky=null,bool geologyPocketMaterial=false) =>
+    public static byte[] Terrain(string root,bool dust,bool grain,bool centerTap=false,bool probe=false,bool shift=false,bool soil=false,bool relief=false,bool atmosphere=false,string? cloudSky=null,bool geologyPocketMaterial=false,string skyHue="") =>
         ShaderSources.Compile(PathOf(root,"jezero-look.frag"),ShaderKind.FragmentShader,source =>
             WithDefines(source,
                 $"#define JEZERO_CONFIGURED\n#define JEZERO_DUST {Literal(dust)}\n#define JEZERO_GRAIN {Literal(grain)}\n" +
-                $"#define JEZERO_CENTER_TAP {Literal(centerTap)}\n#define JEZERO_PROBE {Literal(probe)}\n#define JEZERO_SHADOW_SHIFT {(shift?"0.5":"0.0")}\n" + (cloudSky == MovingCloudySky ? "#define WEATHER_MOVING_CLOUDS\n" : "") +
+                $"#define JEZERO_CENTER_TAP {Literal(centerTap)}\n#define JEZERO_PROBE {Literal(probe)}\n#define JEZERO_SHADOW_SHIFT {(shift?"0.5":"0.0")}\n" + (cloudSky == MovingCloudySky ? "#define WEATHER_MOVING_CLOUDS\n" : "") + (cloudSky is not null && Environment.GetEnvironmentVariable("PLANETARY_MARS_CLOUDS") == "2" ? "#define CLOUDY_DAY\n" : "") +
                 (Environment.GetEnvironmentVariable(RegionalLithologyVariable)=="1" && !probe ? "#define REGIONAL_LITHOLOGY\n" : "") +
                 (soil && Environment.GetEnvironmentVariable(ScopeFootprintVariable) == "1" &&
                     Environment.GetEnvironmentVariable("PLANETARY_ROCK_LOOK") is not ("mask" or "ids") ? "#define SCOPE_FOOTPRINT\n" : "") +
@@ -55,13 +55,13 @@ internal static class PilotShaderSources
                     Environment.GetEnvironmentVariable("PLANETARY_ROCK_LOOK") is not ("mask" or "ids") ? "#define DIRECTIONAL_SOIL\n" : ""))
             .Replace("// @DaySkyGradient.DustTransitionGlsl@",DaySkyGradient.DustTransitionGlsl,StringComparison.Ordinal)
             .Replace("// @ATMOSPHERE_DECLARATIONS@",atmosphere?DaySkyGradient.PalettesGlsl+"\n#include \"mars-atmosphere.glsl\""+(cloudSky is null?"":"\n#include \"mars-clouds.glsl\""):"",StringComparison.Ordinal)
-            .Replace("// @ATMOSPHERE_SKY@",atmosphere?$"if (isSkyPass()) {{ outColor = vec4({cloudSky??"dustySky"}(normalize(viewRay(vPos.xy)), -normalize(pc.LightDepth.xyz)), 1.0); return; }}":"",StringComparison.Ordinal)
+            .Replace("// @ATMOSPHERE_SKY@",atmosphere?$"if (isSkyPass()) {{ outColor = vec4({cloudSky??"dustySky"}(normalize(viewRay(vPos.xy)), -normalize(pc.LightDepth.xyz)){skyHue}, 1.0); return; }}":"",StringComparison.Ordinal)
             .Replace("// @ATMOSPHERE_BLEND@",atmosphere?"litTerrain = throughAir(litTerrain, toSun);":"",StringComparison.Ordinal)
             .Replace("// @SOIL_DECLARATIONS@",soil?(relief?PebbleLayout.Glsl+RockLook.Glsl+(geologyPocketMaterial?GeologyPocketMaterial.Glsl:""):"")+GravelPrototype.Chosen?.Glsl+"#include \"local-soil.glsl\"":"",StringComparison.Ordinal)
             .Replace("// @SOIL_BLEND@",soil?"litTerrain = localSurface(litTerrain,n,toSun,visibility,sky);":"",StringComparison.Ordinal));
 
     /// <summary>The same look with one site's bricks in place of the local soil. Constants come first, so none has a default.</summary>
-    public static byte[] SiteTerrain(string root,string constants,string blend,bool atmosphere) =>
+    public static byte[] SiteTerrain(string root,string constants,string blend,bool atmosphere,string more="") =>
         ShaderSources.Compile(PathOf(root,"jezero-look.frag"),ShaderKind.FragmentShader,source =>
         {
             const string declarations="// @SOIL_DECLARATIONS@", at="// @SOIL_BLEND@";
@@ -71,7 +71,7 @@ internal static class PilotShaderSources
                 .Replace("// @DaySkyGradient.DustTransitionGlsl@",DaySkyGradient.DustTransitionGlsl,StringComparison.Ordinal)
                 .Replace("// @ATMOSPHERE_DECLARATIONS@",atmosphere?DaySkyGradient.PalettesGlsl+"\n#include \"mars-atmosphere.glsl\"":"",StringComparison.Ordinal)
                 .Replace("// @ATMOSPHERE_BLEND@",atmosphere?"litTerrain = throughAir(litTerrain, toSun);":"",StringComparison.Ordinal)
-                .Replace(declarations,constants+"#include \"site/site-bricks.glsl\"",StringComparison.Ordinal)
+                .Replace(declarations,constants+"#include \"site/site-bricks.glsl\""+(more.Length==0?"":"\n"+more),StringComparison.Ordinal)
                 .Replace(at,$"litTerrain = {blend};",StringComparison.Ordinal);
         });
 

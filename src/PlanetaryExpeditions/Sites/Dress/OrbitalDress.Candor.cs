@@ -80,7 +80,7 @@ internal sealed partial class OrbitalDress
         var mesh = new List<Vertex>(native.Length);
         foreach (var v in native) mesh.Add(v with { Position = v.Position - origin, Normal = v.Normal / MeasuredPlace.AirMark });
         var (ground, stones, hills) = dress.Dress(mesh, Ground);
-        return new(Placed(ground), Placed(stones), Placed(hills), dress.Beyond(place, origin), origin + new Vector3(.8f, 0, 2.8f), root => Fragment(root, known.ElevationMeters, dress.Glsl + finer?.Glsl, origin)) { Pictures = finer?.Pictures ?? [] };
+        return new(Placed(ground), Placed(stones), Placed(hills), dress.Beyond(place, origin), origin + new Vector3(.8f, 0, 2.8f), root => Fragment(root, known.ElevationMeters, dress.Glsl + finer?.Glsl, origin)) { Pictures = finer is null ? [] : [.. finer.Pictures, dress.Shade(finer, Geometry.SunDirection(known.Sun), Ground)] };
 
         Vertex[] Placed(List<Vertex> made)
         {

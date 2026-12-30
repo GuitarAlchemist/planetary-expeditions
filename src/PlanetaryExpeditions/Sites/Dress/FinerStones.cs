@@ -13,6 +13,16 @@ internal static class FinerStones
     private const int Shapes = 72;
     private static readonly ConcurrentDictionary<(int Shape, int Level), Vertex[]> Cache = new();
 
+    /// <summary>How high a stone stands above its place, in metres: drawn as <see cref="Add"/> draws it.</summary>
+    public static float Tall(OrbitalDress.Stone stone, float? measured)
+    {
+        if (measured is { } read) return read;
+        var random = new Random(stone.Seed);
+        var slab = random.NextSingle() < .25f + (.55f * (stone.Light >= 0 ? stone.Light : .5f));
+        random.Next(Shapes / 2);
+        return stone.Width * stone.Height * (slab ? .30f + (.30f * random.NextSingle()) : .42f + (.36f * random.NextSingle()));
+    }
+
     /// <summary>The same coding of colours as <see cref="StoneShapes.Add"/>; the shader tells the two apart by nothing else than the look it belongs to.</summary>
     public static void Add(List<Vertex> mesh, OrbitalDress.Stone stone, float seen, float? measured, Func<float, float, float?> ground)
     {

@@ -27,6 +27,7 @@
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\LocationPopover.cs" Link="App\LocationPopover.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\MarsReferenceMap.cs" Link="App\MarsReferenceMap.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\JezeroPlaces.cs" Link="App\JezeroPlaces.cs" />
+    <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\JezeroPlaceStories.cs" Link="App\JezeroPlaceStories.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\MarsTopography.cs" Link="App\MarsTopography.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\MarsGlobeOverlay.cs" Link="App\MarsGlobeOverlay.cs" />
     <Compile Include="..\..\src\PlanetaryExpeditions\Exploration\CastEntry.cs" Link="App\CastEntry.cs" />

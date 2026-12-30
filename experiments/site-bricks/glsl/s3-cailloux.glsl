@@ -11,6 +11,14 @@
 //   SITE_CHIPS         0: gravel as it falls. 1: it gathers around the wide stones, as if they had shed it. INVENTED.
 //   SITE_FOOT_SKY      0: the sky lost at a small stone's foot is a round patch, wider than the stone: a dark ring in the shade. 1: it
 //                      follows the stone's own outline and fades as the sky does beside a low bump. WORKED OUT, not measured.
+//   SITE_GRAVEL_CALM   0: the edge of a small stone is as sharp as its shape makes it, down to half a pixel: it flickers when the eye turns. 1: every edge,
+//                      outline, cut and shade, takes about two pixels, worked out from how fast it comes. A filter, no new detail.
+//   SITE_PEBBLE_PLANE  0: a small stone stands on the measured ground's slope. A small dune is drawn on top of it without telling the shader, so a stone
+//                      on its side was drawn up to twice too tall. 1: it stands on the slope that is drawn, wherever the two differ by some degrees.
+//   SITE_PEBBLED       0: gravel in clumps, as before. 1: soil strewn with small pale broken stones, as on the first photo Perseverance took on the ground
+//                      (PIA24430): 1 to 4.5 cm wide, about 6 % of the ground, half again to twice as bright as the soil. The share and the contrast were
+//                      READ by eye and by a filter in that one photo, whose scale is not measured; every place is INVENTED. None on the small dunes.
+//   SITE_COBBLES       0: only what the law of sizes leaves out of the mesh. 1: loose fields of stones 4.5 to 20 cm wide on top of that, INVENTED.
 //   SITE_CLEAN_SAND    0: sand carries stones and gravel, as before. 1: none where the picture from orbit shows loose sand, as on a dune the wind moves.
 struct Pebbles { float cover; vec3 normal; vec3 face; float tone; float lit; float open; };
 
@@ -25,7 +33,7 @@ vec4 pebbleDice(ivec2 cell, uint salt)
 struct Egg { vec2 middle; float width; float turn; vec2 thin; float tone; vec3 cuts; };
 
 // Side of the cells, metres, and the narrowest stone of each kind; the widest is twice that.
-vec2 pebbleKind(int kind) { return kind == 0 ? vec2(0.45, 0.045) : kind == 1 ? vec2(0.95, 0.10) : kind == 2 ? vec2(0.19, 0.022) : kind == 3 ? vec2(0.10, 0.011) : vec2(0.074, 0.013); }
+vec2 pebbleKind(int kind) { return kind == 0 ? vec2(0.45, 0.045) : kind == 1 ? vec2(0.95, 0.10) : kind == 2 ? vec2(SITE_PEBBLED > 0.0 ? 0.105 : 0.19, 0.022) : kind == 3 ? vec2(SITE_PEBBLED > 0.0 ? 0.052 : 0.10, 0.011) : vec2(0.074, 0.013); }
 
 // How near a wide stone of the mesh stands, 0 far, 1 at its foot.
 float nearStone(vec2 at)
@@ -45,7 +53,7 @@ float nearStone(vec2 at)
 }
 
 // One stone at most in each cell. Few in open sand, more among slabs, in clumps.
-bool pebbleIn(ivec2 cell, int kind, float rock, out Egg egg)
+bool pebbleIn(ivec2 cell, int kind, float rock, float dune, out Egg egg)
 {
     vec2 size = pebbleKind(kind); float side = size.x, least = size.y, most = 2.0 * least;
     vec4 a = pebbleDice(cell, uint(kind) * 2u + 11u), b = pebbleDice(cell, uint(kind) * 2u + 12u);
@@ -58,9 +66,17 @@ bool pebbleIn(ivec2 cell, int kind, float rock, out Egg egg)
     egg.middle = (vec2(cell) + 0.5 + 0.6 * (a.xy - 0.5)) * side;
     egg.turn = 6.2832 * b.x; egg.thin = vec2(0.62 + 0.33 * b.y, 0.55 + 0.40 * b.z); egg.tone = b.w; egg.cuts = pebbleDice(cell, uint(kind) + 31u).xyz;
     if (SITE_CLEAN_SAND > 0.0 && b.w * 0.999 < SITE_CLEAN_SAND * (1.0 - smoothstep(0.15, 0.60, rock))) return false;
+    // SITE_COBBLES: broken stones 4.5 to 20 cm wide in loose fields, wherever the mesh has few of them.
+    if (kind < 2 && SITE_COBBLES > 0.0 && a.w < SITE_COBBLES * (kind == 0 ? 0.42 : 0.26) * (1.0 - 0.92 * dune) * clamp(0.40 + 1.7 * turnedBand(egg.middle, vec2(0.93, 0.37), vec2(-3.3, 7.1), 0.0, 5.3).x + 1.1 * turnedBand(egg.middle, vec2(0.18, 0.98), vec2(6.7, 1.9), 0.0, 1.4).x, 0.04, 1.0)) return true;
     if (kind < 2) return a.w < SITE_PEBBLES * missing * law * clamp(2.2 * clump - 0.2, 0.08, 2.4) * (0.35 + 0.9 * rock);
     if (kind == 4) return a.w < 0.85 * SITE_CHIPS * nearStone(egg.middle); // chips only
     float small = SITE_GRAVEL * SITE_PEBBLE_SHARE * (kind == 2 ? 142.0 : 303.0) * side * side * clamp(3.4 * clump - 1.0 + 2.6 * turnedBand(egg.middle, vec2(0.91, 0.42), vec2(4.7, -6.1), 0.0, 0.8).x, 0.05, 3.4);
+    if (SITE_PEBBLED > 0.0)
+    {
+        // Strewn everywhere, thicker in patches a few steps wide and thin where sand has blown in.
+        float strewn = clamp(0.62 + 1.3 * turnedBand(egg.middle, vec2(0.77, 0.64), vec2(6.1, 2.3), 0.0, 1.7).x + 0.9 * turnedBand(egg.middle, vec2(-0.28, 0.96), vec2(-8.7, 4.9), 0.0, 0.37).x, 0.10, 1.0);
+        small = mix(small, max(small, strewn * (kind == 2 ? 0.30 : 0.80)), SITE_PEBBLED) * (1.0 - 0.92 * dune);
+    }
     if (a.w < small) return true;
     return SITE_CHIPS > 0.0 && a.w < 0.7 * SITE_CHIPS && a.w < small + 0.7 * SITE_CHIPS * nearStone(egg.middle);
 }
@@ -81,7 +97,7 @@ float skyHidden(Egg egg, vec2 p)
 
 // Ray from the ground at p, straight up part "climb" for each metre along "along". Returns how deep it goes into the egg,
 // 1 through the middle, below 0 outside; and the place where it first comes out when it is followed upwards.
-float throughEgg(Egg egg, vec2 p, vec2 along, float climb, out vec3 out_, out float far)
+float throughEgg(Egg egg, vec2 p, vec2 along, float climb, float across, out vec3 out_, out float far, out float pixels)
 {
     vec2 c = vec2(cos(egg.turn), sin(egg.turn)), d = p - egg.middle;
     vec3 radius = 0.5 * egg.width * vec3(1.0, egg.thin.y * 1.15, egg.thin.x);
@@ -90,6 +106,7 @@ float throughEgg(Egg egg, vec2 p, vec2 along, float climb, out vec3 out_, out fl
     float rr = dot(r, r), t = -dot(o, r) / rr;
     vec3 nearest = o + r * t; float off = dot(nearest, nearest), half_ = sqrt(max(1.0 - off, 0.0) / rr);
     float enters = t - half_, whole = 1.0 - off; far = t + half_;
+    float steepIn = 0.0, steepOut = 0.0, rim = whole / (2.0 * length(nearest / radius)); // for SITE_GRAVEL_CALM: how fast each edge comes, per metre across the ray
     vec3 q = o + r * far, face = q / radius;
     // Four flat cuts, as broken rock has: the ray leaves by the first it meets.
     for (int k = 0; k < 4; k++)
@@ -100,16 +117,41 @@ float throughEgg(Egg egg, vec2 p, vec2 along, float climb, out vec3 out_, out fl
         float along_ = dot(r, cut), room = deep - dot(o, cut);
         if (abs(along_) < 1e-5) { if (room < 0.0) whole = -1.0; continue; }
         float meets = room / along_;
+        if (SITE_GRAVEL_CALM > 0.0)
+        {
+            float steep = length(cut / radius) / abs(along_);
+            if (along_ > 0.0)
+            {
+                // Two cuts met at nearly the same place share the pixel.
+                float share = smoothstep(-0.5, 0.5, (far - meets) / (2.0 * across * max(steep, 1.0)));
+                face = mix(face, mix(cut / radius, face, 0.25), share);
+                if (meets < far) { far = meets; steepOut = steep; }
+            }
+            else if (meets > enters) { enters = meets; steepIn = steep; }
+            continue;
+        }
         if (along_ > 0.0) { if (meets < far) { far = meets; face = mix(cut / radius, face, 0.25); } }
         else enters = max(enters, meets);
     }
+    if (enters < 0.0) steepIn = 0.0;
+    pixels = whole <= -1.0 ? -9.0 : min(rim, (far - max(enters, 0.0)) / max(steepIn + steepOut, 1.0)) / max(across, 1e-5);
     whole = min(whole, 2.0 * (far - max(enters, 0.0)) * sqrt(rr));
     out_ = vec3(face.x * c.x - face.z * c.y, face.y, face.x * c.y + face.z * c.x);
     return far > 0.0 ? whole : -1.0;
 }
 
+// The normal of the ground as it is drawn under this pixel, at, where it is not the one the light uses. Read from the triangle itself: near the
+// same slope, n stays, so that rounding far from the place of arrival moves nothing.
+vec3 drawnPlane(vec3 n, vec3 at)
+{
+    if (SITE_PEBBLE_PLANE <= 0.0) return n;
+    vec3 flat_ = cross(dFdx(at), dFdy(at)); if (abs(flat_.y) < 1e-12) return n;
+    vec2 drawn = clamp(flat_.xz / flat_.y, -2.0, 2.0), told = n.xz / max(n.y, 0.3);
+    return normalize(vec3(mix(told, drawn, SITE_PEBBLE_PLANE * smoothstep(0.03, 0.08, length(drawn - told))), 1.0).xzy);
+}
+
 // view: towards the eye. Everything is measured from the ground's own plane, whose normal is n.
-Pebbles pebbles(vec2 p, vec3 n, vec3 view, vec3 toSun, float rock, float across)
+Pebbles pebbles(vec2 p, vec3 n, vec3 view, vec3 toSun, float rock, float dune, float across)
 {
     Pebbles o = Pebbles(0.0, n, vec3(0.0), 1.0, 1.0, 1.0);
     if (SITE_PEBBLES <= 0.0 || across > 0.06) return o;
@@ -130,18 +172,18 @@ Pebbles pebbles(vec2 p, vec3 n, vec3 view, vec3 toSun, float rock, float across)
                 float gone = (float(k) / 3.0) * reach;
                 ivec2 cell = ivec2(floor((p + to * gone) / side));
                 if (cell == last) continue;
-                last = cell; Egg egg; vec3 at; float far;
-                if (!pebbleIn(cell, kind, rock, egg)) continue;
+                last = cell; Egg egg; vec3 at; float far, pixels;
+                if (!pebbleIn(cell, kind, rock, dune, egg)) continue;
                 float seen = smoothstep(2.0, 5.0, egg.width / max(across, 1e-5)); // gone before it flickers
-                float deep = throughEgg(egg, p, ray.xz, climb, at, far), soft = clamp(4.0 * across / egg.width, 0.02, 0.6);
+                float deep = throughEgg(egg, p, ray.xz, climb, across, at, far, pixels), soft = clamp(4.0 * across / egg.width, 0.02, 0.6);
                 if (pass == 0)
                 {
-                    float cover = seen * smoothstep(0.0, soft, deep);
+                    float cover = seen * (SITE_GRAVEL_CALM > 0.0 ? smoothstep(-0.7, 1.3, pixels) : smoothstep(0.0, soft, deep));
                     if (cover > best) { best = cover; o.cover = cover; o.normal = normalize(at); o.face = vec3(p.x + ray.x * far, climb * far, p.y + ray.z * far); o.tone = egg.tone; }
                     vec2 away = p - egg.middle;
                     o.open = min(o.open, 1.0 - seen * (SITE_FOOT_SKY > 0.0 ? skyHidden(egg, p) : 0.55 * (1.0 - smoothstep(0.42, 0.75, length(away) / egg.width))));
                 }
-                else o.lit = min(o.lit, 1.0 - seen * smoothstep(0.0, clamp(3.0 * soft, 0.12, 0.8), deep));
+                else o.lit = min(o.lit, 1.0 - seen * min(smoothstep(0.0, clamp(3.0 * soft, 0.12, 0.8), deep), SITE_GRAVEL_CALM > 0.0 ? smoothstep(-0.7, 1.3, pixels) : 1.0));
             }
         }
     }
