@@ -1,6 +1,6 @@
 # MAGI-2 as an offline artistic reference for BRUTAL site bricks
 
-**Status:** Experimental, successful image-to-video proof of concept on one Pangboche coupon. Not a native hybrid-rendering result; no production feature is enabled.
+**Status:** Experimental, successful image-to-video proof of concept on Pangboche and replicated on Gavarnie, with mixed artistic value. Not a native hybrid-rendering result; no production feature is enabled.
 
 ## Goal
 
@@ -35,6 +35,16 @@ Reject unknown node inputs, invalid assets and resource shortfall before submitt
 - In frames 12 and 24, the terrain is visibly more granular, the mound shows fine fissures and the rocks have stronger local contrast. Rock layout is broadly recognizable, but some stones, silhouettes and shadows change. These examples are suggestive art references, not an accuracy benchmark, and are not ground truth.
 - **No improvement to BRUTAL's native shader, splat renderer, frame rate or collision behavior was measured.** No MAGI output was used for training or fitting a model.
 
+## Cross-site replication: Gavarnie (2027-01-02)
+
+An existing native Earth Expeditions RTX summer-noon capture (1920×1080, IGN-derived terrain and illustrative foliage; **not a photograph**) was cropped 960×528 at x=960, y=0 and Lanczos-scaled to 640×352. The input differed from Pangboche, but the local model, seed 42, eight denoising steps, sampler, two-second duration and 12.5 fps were retained; the prompt requested limestone detail and stable terrain framing.
+
+- The single offline run succeeded in 1,969.880 seconds, with 25 decoded H.264 video frames (640×352), no audio stream.
+- Sampled system GPU peak 8,724 MiB; process working set peak 26.07 GiB. The physical disk read counter increased by approximately 751 GB and process read bytes by approximately 754 GB; these are different counters.
+- The first-frame SSIM proxy against the source crop was 0.908857 (YUV444, not a geometry or temporal fidelity metric).
+- Qualitative inspection of frames 0, 12 and 24: the cliff silhouette and framing remained broadly recognizable, but foliage brightened/changed and some fine rock detail softened. This is less persuasive than Pangboche as inspiration for rock microdetail, and does not establish a visual improvement. Preserve the native ground geometry and use independent real references.
+- No native BRUTAL shader/splat changes, geometry, physics or performance were validated by this generative experiment. No output used for training, fitting or optimization targets; private provenance and raw artifacts retained separately.
+
 ## Proposed BRUTAL/IX/ComfyUI loop
 
 A future read-only `planetary.brick.coupon.v1` contract should export a canonical brick manifest, content digests and actual camera/render witness, with optional GLB mesh/texture and normal/depth views only when genuinely exported. ComfyUI should consume verified reference images; no claim MAGI-2 directly accepts GLB or 3D coordinates. IX can orchestrate deterministic candidate parameter changes and compare fresh BRUTAL captures to immutable real references. Blood can verify graph structure independently, never authorize effects. Keep the same camera/exposure/light, reference and region mask. Record CPU/GPU cost; compare image detail and temporal stability, preserve terrain/collision semantics and require native RTX tests and independent review before any promotion. A/B/A comparison at the same camera pose and 60 FPS target are future acceptance goals, not this experiment's result.
@@ -45,4 +55,4 @@ Potential adjustments for human review: subscale color and normal variation in p
 
 [MAGI-2 official model card](https://huggingface.co/sand-ai/MAGI-2) and [MAGI Model Community License](https://github.com/SandAI-org/MAGI-2#license): noncommercial research only under current terms; commercial use needs a separate license and using MAGI-2 outputs to train/fine-tune/distill other models requires written permission. Use generated references for **human artistic inspection only**. Do not train/fine-tune a renderer, neural model or fit Gaussian splats from these generated frames without the necessary permission. Use independently licensed, real reference assets for any such fitting. No generated media, weights, host paths or raw telemetry are published here.
 
-Next: qualify an analogous Gavarnie coupon; implement and verify a bounded brick contract in IX/ComfyUI; run native BRUTAL comparisons only as separately authorized experiments.
+Next: verify the bounded brick/material/splat contracts on native BRUTAL comparisons, with a sealed fixed-camera harness and independent review. The Gavarnie replication is complete; its visual value remains mixed.
